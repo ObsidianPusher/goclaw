@@ -1,0 +1,272 @@
+package agent
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/store"
+)
+
+// nopSessionStore is a minimal no-op implementation of store.SessionStore
+// for testing maybeSummarize without a real database.
+// All methods return zero values except GetHistory and GetLastPromptTokens,
+// which return controlled fixture data.
+type nopSessionStore struct {
+	history          []providers.Message
+	lastPromptTokens int
+	lastMsgCount     int
+	setHistoryCalls  [][]providers.Message
+	summary          string
+}
+
+// SessionCoreStore methods
+func (n *nopSessionStore) GetOrCreate(_ context.Context, _ string) *store.SessionData {
+	return &store.SessionData{}
+}
+func (n *nopSessionStore) Get(_ context.Context, _ string) *store.SessionData          { return nil }
+func (n *nopSessionStore) AddMessage(_ context.Context, _ string, _ providers.Message) {}
+func (n *nopSessionStore) GetHistory(_ context.Context, _ string) []providers.Message {
+	return n.history
+}
+func (n *nopSessionStore) GetSummary(_ context.Context, _ string) string                   { return n.summary }
+func (n *nopSessionStore) SetSummary(_ context.Context, _, summary string)                 { n.summary = summary }
+func (n *nopSessionStore) GetLabel(_ context.Context, _ string) string                     { return "" }
+func (n *nopSessionStore) SetLabel(_ context.Context, _, _ string)                         {}
+func (n *nopSessionStore) SetAgentInfo(_ context.Context, _ string, _ uuid.UUID, _ string) {}
+func (n *nopSessionStore) TruncateHistory(_ context.Context, _ string, _ int)              {}
+func (n *nopSessionStore) SetHistory(_ context.Context, _ string, history []providers.Message) {
+	n.history = append([]providers.Message(nil), history...)
+	snapshot := append([]providers.Message(nil), history...)
+	n.setHistoryCalls = append(n.setHistoryCalls, snapshot)
+}
+func (n *nopSessionStore) Reset(_ context.Context, _ string)        {}
+func (n *nopSessionStore) Delete(_ context.Context, _ string) error { return nil }
+func (n *nopSessionStore) Save(_ context.Context, _ string) error   { return nil }
+
+// SessionMetadataStore methods
+func (n *nopSessionStore) UpdateMetadata(_ context.Context, _, _, _, _ string)           {}
+func (n *nopSessionStore) AccumulateTokens(_ context.Context, _ string, _, _ int64)      {}
+func (n *nopSessionStore) IncrementCompaction(_ context.Context, _ string)               {}
+func (n *nopSessionStore) GetCompactionCount(_ context.Context, _ string) int            { return 0 }
+func (n *nopSessionStore) GetMemoryFlushCompactionCount(_ context.Context, _ string) int { return 0 }
+func (n *nopSessionStore) SetMemoryFlushDone(_ context.Context, _ string)                {}
+func (n *nopSessionStore) GetSessionMetadata(_ context.Context, _ string) map[string]string {
+	return nil
+}
+func (n *nopSessionStore) SetSessionMetadata(_ context.Context, _ string, _ map[string]string) {}
+func (n *nopSessionStore) SetSpawnInfo(_ context.Context, _, _ string, _ int)                  {}
+func (n *nopSessionStore) SetContextWindow(_ context.Context, _ string, _ int)                 {}
+func (n *nopSessionStore) GetContextWindow(_ context.Context, _ string) int                    { return 0 }
+func (n *nopSessionStore) SetLastPromptTokens(_ context.Context, _ string, _, _ int)           {}
+func (n *nopSessionStore) GetLastPromptTokens(_ context.Context, _ string) (int, int) {
+	return n.lastPromptTokens, n.lastMsgCount
+}
+
+// SessionListingStore methods
+func (n *nopSessionStore) List(_ context.Context, _ string) []store.SessionInfo { return nil }
+func (n *nopSessionStore) ListPaged(_ context.Context, _ store.SessionListOpts) store.SessionListResult {
+	return store.SessionListResult{Sessions: []store.SessionInfo{}}
+}
+func (n *nopSessionStore) ListPagedRich(_ context.Context, _ store.SessionListOpts) store.SessionListRichResult {
+	return store.SessionListRichResult{Sessions: []store.SessionInfoRich{}}
+}
+func (n *nopSessionStore) LastUsedChannel(_ context.Context, _ string) (string, string) {
+	return "", ""
+}
+
+// signallingProvider wraps capturingProvider and signals a channel when Chat is called.
+type signallingProvider struct {
+	capturingProvider
+	done chan struct{}
+}
+
+func (s *signallingProvider) Chat(ctx context.Context, req providers.ChatRequest) (*providers.ChatResponse, error) {
+	resp, err := s.capturingProvider.Chat(ctx, req)
+	select {
+	case s.done <- struct{}{}:
+	default:
+	}
+	return resp, err
+}
+
+// TestMaybeSummarize_MaxTokensDynamic verifies that maybeSummarize passes
+// max_tokens == dynamicSummaryMax(estimatedInputTokens) to the provider.
+func TestMaybeSummarize_MaxTokensDynamic(t *testing.T) {
+	const contextWindow = 10000
+
+	// Build history large enough to exceed the compaction threshold.
+	// threshold = contextWindow * DefaultHistoryShare = 10000 * 0.85 = 8500.
+	// EstimateTokens uses ~4 chars/token; 9000 tokens * 4 = 36000 chars of content.
+	// Use 5 user-assistant pairs each carrying ~9000 chars so EstimateTokens > threshold.
+	longContent := makeLongString(9000)
+	history := make([]providers.Message, 10)
+	for i := range history {
+		if i%2 == 0 {
+			history[i] = providers.Message{Role: "user", Content: longContent}
+		} else {
+			history[i] = providers.Message{Role: "assistant", Content: longContent}
+		}
+	}
+
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+
+	sessions := &nopSessionStore{
+		history:          history,
+		lastPromptTokens: 0, // no calibration → falls back to EstimateTokens
+		lastMsgCount:     0,
+	}
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: contextWindow,
+		sessions:      sessions,
+		// hasMemory = false → shouldRunMemoryFlush returns false (skip memory flush)
+		hasMemory: false,
+		// compactionCfg nil → uses DefaultHistoryShare (0.85), keepLast=4
+		compactionCfg: nil,
+		// tokenCounter nil → estimateSummaryInputTokens uses rune/3 fallback
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	// Wait for background goroutine to call provider.Chat (up to 5s).
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	if len(sp.captured) == 0 {
+		t.Fatal("provider.Chat was not called")
+	}
+
+	req := sp.captured[0]
+	maxTokensRaw, ok := req.Options["max_tokens"]
+	if !ok {
+		t.Fatal("Options[\"max_tokens\"] not set in ChatRequest from maybeSummarize")
+	}
+
+	maxTokens, ok := maxTokensRaw.(int)
+	if !ok {
+		t.Fatalf("Options[\"max_tokens\"] type = %T, want int", maxTokensRaw)
+	}
+
+	// Compute expected using the same formula the implementation uses.
+	// keepLast=4, history has 10 messages → toSummarize = history[:6].
+	// tokenCounter nil → rune/3 fallback on the fixture content.
+	toSummarize := history[:len(history)-4]
+	expectedIn := loop.estimateSummaryInputTokens(toSummarize)
+	wantMax := dynamicSummaryMax(expectedIn)
+	if maxTokens != wantMax {
+		t.Errorf("max_tokens = %d, want %d (dynamicSummaryMax(%d))", maxTokens, wantMax, expectedIn)
+	}
+}
+
+func TestMaybeSummarize_KeepsToolChainAtomic(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "summarized tool work"},
+		done:              done,
+	}
+
+	toolID := "call_879"
+	history := []providers.Message{
+		{Role: "user", Content: makeLongString(12000)},
+		{
+			Role:    "assistant",
+			Content: "",
+			ToolCalls: []providers.ToolCall{{
+				ID:        toolID,
+				Name:      "search_query",
+				Arguments: map[string]any{"q": "latest news"},
+			}},
+		},
+		{Role: "tool", Content: "tool payload", ToolCallID: toolID},
+		{Role: "assistant", Content: "根据工具结果继续"},
+		{Role: "user", Content: "继续"},
+		{Role: "assistant", Content: "收到"},
+	}
+
+	sessions := &nopSessionStore{
+		history:          history,
+		lastPromptTokens: 0,
+		lastMsgCount:     0,
+	}
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: 1000,
+		sessions:      sessions,
+		hasMemory:     false,
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sessions.setHistoryCalls) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(sessions.setHistoryCalls) == 0 {
+		t.Fatal("expected SetHistory to be called")
+	}
+
+	got := sessions.setHistoryCalls[len(sessions.setHistoryCalls)-1]
+	if len(got) != 5 {
+		t.Fatalf("kept history length = %d, want 5", len(got))
+	}
+	if got[0].Role != "assistant" || len(got[0].ToolCalls) != 1 || got[0].ToolCalls[0].ID != toolID {
+		t.Fatalf("kept history starts at wrong boundary: %#v", got[0])
+	}
+	if got[1].Role != "tool" || got[1].ToolCallID != toolID {
+		t.Fatalf("kept history lost tool result pairing: %#v", got[1])
+	}
+	if got[2].Role != "assistant" || got[2].Content != "根据工具结果继续" {
+		t.Fatalf("kept history lost post-tool assistant reply: %#v", got[2])
+	}
+	if got[3].Role != "user" || got[3].Content != "继续" {
+		t.Fatalf("kept history user boundary mismatch: %#v", got[3])
+	}
+	if got[4].Role != "assistant" || got[4].Content != "收到" {
+		t.Fatalf("kept history final assistant mismatch: %#v", got[4])
+	}
+
+	if len(sp.captured) != 1 {
+		t.Fatalf("provider.Chat called %d time(s), want 1", len(sp.captured))
+	}
+	prompt := sp.captured[0].Messages[0].Content
+	inPrompt := strings.Contains(prompt, "assistant_tool_use["+toolID+"]") ||
+		strings.Contains(prompt, "tool_result["+toolID+"]") ||
+		strings.Contains(prompt, "assistant_after_tool: 根据工具结果继续")
+	inKept := len(got) >= 3 &&
+		got[0].Role == "assistant" && len(got[0].ToolCalls) == 1 && got[0].ToolCalls[0].ID == toolID &&
+		got[1].Role == "tool" && got[1].ToolCallID == toolID &&
+		got[2].Role == "assistant" && got[2].Content == "根据工具结果继续"
+	if inPrompt == inKept {
+		t.Fatalf("tool chain must be either summarized or kept atomically, prompt=%q kept=%#v", prompt, got)
+	}
+}
+
+// makeLongString returns a string of n ASCII characters ('a').
+func makeLongString(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = 'a'
+	}
+	return string(b)
+}

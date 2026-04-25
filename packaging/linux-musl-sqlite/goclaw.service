@@ -1,0 +1,21 @@
+[Unit]
+Description=GoClaw (Linux musl + SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=goclaw
+Group=goclaw
+WorkingDirectory=/opt/goclaw/current
+EnvironmentFile=/etc/goclaw/goclaw.env
+ExecStart=/opt/goclaw/current/goclaw
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+
+# SQLite 更适合单机本地磁盘，避免落到只读或临时目录
+ReadWritePaths=/var/lib/goclaw
+
+[Install]
+WantedBy=multi-user.target
