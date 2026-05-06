@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { PageShell } from "@/components/shared/page-shell";
 import { AgentExportPanel } from "./agent-export-panel";
 import { AgentImportPanel } from "./agent-import-panel";
 import { TeamExportPanel } from "./team-export-panel";
@@ -32,7 +33,7 @@ export function ImportExportPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10 space-y-6">
+    <PageShell contentClassName="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -106,6 +107,6 @@ export function ImportExportPage() {
           </TabsContent>
         </Tabs>
       </div>
-    </div>
+    </PageShell>
   );
 }

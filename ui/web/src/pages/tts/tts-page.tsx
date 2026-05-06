@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { useTtsConfig, type TtsConfig, type TtsProviderConfig } from "./hooks/use-tts-config";
 import { useTtsCapabilities } from "@/api/tts-capabilities";
@@ -161,15 +162,15 @@ export function TtsPage() {
 
   if (showSkeleton) {
     return (
-      <div className="p-4 sm:p-6 pb-10">
+      <PageShell contentClassName="space-y-4">
         <PageHeader title={t("title")} description={t("description")} />
         <div className="mt-4"><TableSkeleton rows={3} /></div>
-      </div>
+      </PageShell>
     );
   }
 
   return (
-    <div className="p-4 sm:p-6 pb-10 space-y-4">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -273,6 +274,6 @@ export function TtsPage() {
           </Button>
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }

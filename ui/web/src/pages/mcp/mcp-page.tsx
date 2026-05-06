@@ -4,6 +4,7 @@ import { Plug, Plus, RefreshCw, RotateCcw, Pencil, Trash2, Users, Wrench, KeyRou
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { Pagination } from "@/components/shared/pagination";
@@ -76,7 +77,7 @@ export function MCPPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -286,6 +287,6 @@ export function MCPPage() {
           />
         </Suspense>
       )}
-    </div>
+    </PageShell>
   );
 }

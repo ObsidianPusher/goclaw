@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router";
 import { Plus, Bot, LayoutGrid, List, ArrowLeftRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { Pagination } from "@/components/shared/pagination";
@@ -93,7 +94,7 @@ export function AgentsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -291,6 +292,6 @@ export function AgentsPage() {
           onCancel={cancelSummonAgent}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

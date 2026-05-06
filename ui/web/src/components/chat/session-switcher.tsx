@@ -110,6 +110,7 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
                   }}
                   className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 max-sm:opacity-100"
                   title={t("deleteChat")}
+                  aria-label={t("deleteChat")}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </span>
@@ -123,7 +124,10 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("deleteChat")}</DialogTitle>
-            <DialogDescription>{t("deleteChatConfirm")}</DialogDescription>
+            <DialogDescription>
+              {t("deleteChatConfirm")}
+              {deleteTarget ? ` ${sessionLabel(deleteTarget)}.` : ""}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>{tc("cancel")}</Button>

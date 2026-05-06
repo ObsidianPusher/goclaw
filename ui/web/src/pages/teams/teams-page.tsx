@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useParams, useNavigate } from "react-router";
 import { Users, Link2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { TeamDetailPage } from "./team-detail-page";
 import { TeamsListTab } from "./teams-list-tab";
 import { TeamLinksTab } from "./links/team-links-tab";
@@ -26,7 +27,7 @@ export function TeamsPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader title={t("title")} description={t("description")} />
 
       {/* Tab bar */}
@@ -55,6 +56,6 @@ export function TeamsPage() {
           <TeamLinksTab />
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -35,7 +36,7 @@ export function NodesPage() {
   const [denyTarget, setDenyTarget] = useState<PendingPairing | null>(null);
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -193,6 +194,6 @@ export function NodesPage() {
           }}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

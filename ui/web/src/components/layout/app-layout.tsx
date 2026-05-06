@@ -51,14 +51,14 @@ export function AppLayout() {
           {/* Backdrop */}
           {mobileSidebarOpen && (
             <div
-              className="fixed inset-0 z-40 bg-black/50 transition-opacity"
+              className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] transition-opacity"
               onClick={() => setMobileSidebarOpen(false)}
             />
           )}
           {/* Slide-out sidebar */}
           <div
             className={cn(
-              "fixed inset-y-0 left-0 z-50 safe-top safe-bottom safe-left transition-transform duration-200 ease-in-out",
+              "fixed inset-y-0 left-0 z-50 w-[min(20rem,calc(100vw-1.5rem))] safe-top safe-bottom safe-left transition-transform duration-200 ease-in-out",
               mobileSidebarOpen ? "translate-x-0" : "-translate-x-full",
             )}
           >
@@ -72,14 +72,14 @@ export function AppLayout() {
         <Topbar settingsOpen={settingsOpen} onSettingsOpenChange={setSettingsOpen} />
         <BackgroundErrorBanner settingsOpen={settingsOpen} onOpenSettings={() => setSettingsOpen(true)} />
         {!connected && (
-          <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+          <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive safe-left safe-right">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>{t("disconnectedGateway")}</span>
+            <span className="break-anywhere">{t("disconnectedGateway")}</span>
           </div>
         )}
         <main
           className={cn(
-            "h-full min-h-0 min-w-0 flex-1 overscroll-y-contain",
+            "h-full min-h-0 min-w-0 flex-1 overscroll-y-contain touch-scroll",
             isChatRoute ? "overflow-hidden" : "overflow-y-auto",
           )}
         >

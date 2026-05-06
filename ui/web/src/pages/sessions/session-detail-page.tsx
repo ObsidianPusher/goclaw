@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Trash2, RotateCcw, Eye, Pencil, Check, X } from "lucide-react";
+import { ArrowLeft, Trash2, RotateCcw, Eye, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SessionRenameDialog } from "./session-rename-dialog";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { Events } from "@/api/protocol";
@@ -57,10 +58,13 @@ export function SessionDetailPage({
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState("");
+  const [renameOpen, setRenameOpen] = useState(false);
 
   const parsed = parseSessionKey(session.key);
+  const displayTitle = useMemo(
+    () => session.label || session.metadata?.chat_title || session.metadata?.display_name || parsed.scope,
+    [parsed.scope, session.label, session.metadata?.chat_title, session.metadata?.display_name],
+  );
 
   const loadMessages = useCallback(() => {
     onPreview(session.key)
@@ -132,56 +136,22 @@ export function SessionDetailPage({
   return (
     <div className="flex h-full flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between border-b p-4">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+      <div className="flex flex-col gap-4 border-b px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+        <div className="flex min-w-0 items-start gap-3">
+          <Button variant="ghost" size="icon" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div>
-            {editingTitle ? (
-              <div className="flex items-center gap-1">
-                <input
-                  autoFocus
-                  className="h-7 rounded border bg-background px-2 text-base md:text-sm font-medium outline-none focus:ring-1 focus:ring-ring"
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      onPatch?.(session.key, { label: titleDraft });
-                      setEditingTitle(false);
-                    } else if (e.key === "Escape") {
-                      setEditingTitle(false);
-                    }
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
-                  onClick={() => {
-                    onPatch?.(session.key, { label: titleDraft });
-                    setEditingTitle(false);
-                  }}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                </Button>
-                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingTitle(false)}>
-                  <X className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ) : (
-              <h3
-                className="group flex cursor-pointer items-center gap-1.5 font-medium hover:text-primary"
-                onClick={() => {
-                  setTitleDraft(session.label || session.metadata?.chat_title || session.metadata?.display_name || "");
-                  setEditingTitle(true);
-                }}
-              >
-                {session.metadata?.chat_title || session.metadata?.display_name || session.label || parsed.scope}
-                <Pencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-50" />
-              </h3>
-            )}
-            <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="min-w-0">
+            <button
+              type="button"
+              className="group flex max-w-full items-center gap-1.5 text-left font-medium text-foreground transition-colors hover:text-primary"
+              onClick={() => setRenameOpen(true)}
+              title={t("detail.rename")}
+            >
+              <span className="truncate text-base sm:text-lg">{displayTitle}</span>
+              <Pencil className="h-3.5 w-3.5 shrink-0 opacity-40 transition-opacity group-hover:opacity-80" />
+            </button>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Badge variant="outline">{session.agentName || parsed.agentId}</Badge>
               {session.channel && session.channel !== "ws" && (
                 <Badge variant="secondary" className="gap-1">
@@ -205,7 +175,10 @@ export function SessionDetailPage({
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <Button variant="outline" size="sm" onClick={() => setRenameOpen(true)} className="gap-1">
+            <Pencil className="h-3.5 w-3.5" /> {t("detail.rename")}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setConfirmReset(true)} className="gap-1">
             <RotateCcw className="h-3.5 w-3.5" /> {t("detail.reset")}
           </Button>
@@ -221,7 +194,7 @@ export function SessionDetailPage({
       )}
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         {loading && messages.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
@@ -247,7 +220,7 @@ export function SessionDetailPage({
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={t("detail.deleteTitle")}
-        description={t("detail.deleteDescription")}
+        description={`${t("detail.deleteDescription")} ${displayTitle}`}
         confirmLabel={t("detail.confirmDelete")}
         variant="destructive"
         onConfirm={async () => {
@@ -268,7 +241,16 @@ export function SessionDetailPage({
           setMessages([]);
         }}
       />
+
+      <SessionRenameDialog
+        open={renameOpen}
+        initialValue={session.label || session.metadata?.chat_title || session.metadata?.display_name || ""}
+        onOpenChange={setRenameOpen}
+        onConfirm={async (label) => {
+          if (!onPatch) return;
+          await onPatch(session.key, { label });
+        }}
+      />
     </div>
   );
 }
-

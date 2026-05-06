@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { History, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { Pagination } from "@/components/shared/pagination";
@@ -68,7 +69,7 @@ export function SessionsPage() {
   });
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader title={t("title")} description={t("description")} />
 
       <div className="mt-4">
@@ -122,7 +123,7 @@ export function SessionsPage() {
           </div>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }
 

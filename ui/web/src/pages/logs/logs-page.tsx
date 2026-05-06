@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { useLogs, type LogEntry, type LogLevel } from "./hooks/use-logs";
 
 const levelColors: Record<string, string> = {
@@ -45,7 +46,7 @@ export function LogsPage() {
   }, [logs, filterLevel, search]);
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <PageShell contentClassName="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         title={t("title")}
         description={
@@ -102,7 +103,7 @@ export function LogsPage() {
       />
 
       {/* Filters */}
-      <div className="mt-3 flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
           <input
@@ -136,7 +137,7 @@ export function LogsPage() {
       {/* Log output */}
       <div
         ref={scrollRef}
-        className="mt-2 flex-1 overflow-y-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs text-zinc-300"
+        className="flex-1 overflow-y-auto rounded-xl border border-border/60 bg-zinc-950 p-4 font-mono text-xs text-zinc-300 shadow-sm"
       >
         {error ? (
           <div className="flex items-center justify-center py-12 text-zinc-500">
@@ -164,7 +165,7 @@ export function LogsPage() {
           ))
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }
 

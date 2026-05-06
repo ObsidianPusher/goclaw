@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { UserPickerCombobox } from "@/components/shared/user-picker-combobox";
@@ -95,11 +96,11 @@ export function TenantDetailPage() {
   };
 
   if (tenantLoading) {
-    return <div className="p-4 sm:p-6 pb-10"><TableSkeleton rows={3} /></div>;
+    return <PageShell contentClassName="space-y-4"><TableSkeleton rows={3} /></PageShell>;
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <PageShell contentClassName="space-y-6">
       <PageHeader
         title={tenant?.name ?? t("detail")}
         description=""
@@ -227,7 +228,7 @@ export function TenantDetailPage() {
         onConfirm={handleRemove}
         loading={removing}
       />
-    </div>
+    </PageShell>
   );
 }
 

@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { toast } from "@/stores/use-toast-store";
@@ -108,7 +109,7 @@ export function ContactsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -219,7 +220,7 @@ export function ContactsPage() {
           refresh();
         }}
       />
-    </div>
+    </PageShell>
   );
 }
 

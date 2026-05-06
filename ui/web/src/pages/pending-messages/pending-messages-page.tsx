@@ -4,6 +4,7 @@ import { Inbox, RefreshCw, Trash2, Archive, Loader2, Info, ChevronDown, ChevronU
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { formatDate } from "@/lib/format";
@@ -97,7 +98,7 @@ export function PendingMessagesPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -222,7 +223,7 @@ export function PendingMessagesPage() {
           onCancel={() => setConfirmClear(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 

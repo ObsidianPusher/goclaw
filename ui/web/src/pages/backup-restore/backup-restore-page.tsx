@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { useTenants } from "@/hooks/use-tenants";
 import { SystemBackupPanel } from "./system-backup-panel";
 import { SystemRestorePanel } from "./system-restore-panel";
@@ -22,7 +23,7 @@ export function BackupRestorePage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10 space-y-6">
+    <PageShell contentClassName="space-y-6">
       <PageHeader title={t("title")} description={t("description")} />
 
       <div className="mx-auto max-w-3xl">
@@ -52,6 +53,6 @@ export function BackupRestorePage() {
           )}
         </Tabs>
       </div>
-    </div>
+    </PageShell>
   );
 }

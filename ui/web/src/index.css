@@ -136,6 +136,8 @@
     height: 100%;
     min-height: 100%;
     overflow-x: hidden;
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
   }
   * {
     @apply border-border;
@@ -146,15 +148,35 @@
     @apply bg-background text-foreground;
     height: 100%;
     min-height: 100%;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    -webkit-text-size-adjust: 100%;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     overflow-x: hidden;
     overscroll-behavior-y: none;
     text-rendering: optimizeLegibility;
+    color-scheme: light dark;
+    background-image:
+      radial-gradient(circle at top left, color-mix(in oklab, var(--primary) 8%, transparent) 0, transparent 28%),
+      radial-gradient(circle at top right, color-mix(in oklab, var(--primary) 6%, transparent) 0, transparent 24%),
+      linear-gradient(to bottom, color-mix(in oklab, var(--background) 94%, white) 0%, var(--background) 32%);
+    background-attachment: fixed;
   }
   #root {
     height: 100%;
     min-height: 100%;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+  :focus-visible {
+    outline: none;
   }
 }
 
@@ -172,6 +194,18 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+}
+
+@utility touch-manipulation {
+  touch-action: manipulation;
+}
+
+@utility page-surface {
+  @apply rounded-2xl border bg-card/90 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/80;
+}
+
+@utility page-shell {
+  @apply mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 sm:py-6;
 }
 
 @utility font-mono-code {
@@ -197,6 +231,15 @@
 /* Landscape compact mode for phones */
 @media (orientation: landscape) and (max-height: 500px) {
   .landscape-compact { padding-block: 0.25rem; }
+}
+
+@media (pointer: coarse) {
+  .touch-safe {
+    min-height: 2.75rem;
+  }
+  .touch-safe-sm {
+    min-height: 2.5rem;
+  }
 }
 
 /* Wobble animation for active tool calls — gentler than spin */

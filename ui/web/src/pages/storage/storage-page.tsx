@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { buildTree, mergeSubtree, setNodeLoading, formatSize, isTextFile } from "@/lib/file-helpers";
 import { FileBrowser } from "@/components/shared/file-browser";
+import { PageShell } from "@/components/shared/page-shell";
 import { useStorage, useStorageSize } from "./hooks/use-storage";
 import { useHttp } from "@/hooks/use-ws";
 
@@ -180,7 +181,7 @@ export function StoragePage() {
   }, [baseDir, totalSize, sizeLoading, t]);
 
   return (
-    <div className="flex flex-col h-full p-4 sm:p-6">
+    <PageShell contentClassName="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         title={t("title")}
         description={
@@ -212,7 +213,7 @@ export function StoragePage() {
         }
       />
 
-      <div className="mt-4 flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0">
         <FileBrowser
           tree={tree}
           filesLoading={loading}
@@ -260,6 +261,6 @@ export function StoragePage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageShell>
   );
 }

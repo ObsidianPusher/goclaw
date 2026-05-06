@@ -23,7 +23,7 @@ export function SidebarItem({
   const active = !external && (location.pathname === to || location.pathname.startsWith(to + "/"));
 
   const className = cn(
-    "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+    "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors touch-manipulation touch-safe-sm",
     "hover:bg-accent hover:text-accent-foreground",
     active && "bg-accent text-accent-foreground font-medium",
     collapsed && "justify-center px-2",
@@ -32,7 +32,7 @@ export function SidebarItem({
   const content = (
     <>
       <Icon className="h-4 w-4 shrink-0" />
-      {!collapsed && <span className="truncate">{label}</span>}
+      {!collapsed && <span className="truncate break-anywhere">{label}</span>}
       {!collapsed && badge != null && badge > 0 && (
         <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-medium text-destructive-foreground">
           {badge}

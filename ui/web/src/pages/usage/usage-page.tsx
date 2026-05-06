@@ -5,6 +5,7 @@ import { useUiStore } from "@/stores/use-ui-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Pagination } from "@/components/shared/pagination";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
@@ -86,7 +87,7 @@ function AnalyticsDashboard() {
   const apiError = error instanceof Error ? error.message : error ? String(error) : null;
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 p-3 sm:space-y-5 sm:p-5 lg:space-y-6 lg:p-6">
+    <PageShell contentClassName="space-y-4 sm:space-y-5 lg:space-y-6">
       <PageHeader
         title={t("analytics.title")}
         description={t("description")}
@@ -192,7 +193,7 @@ function AnalyticsDashboard() {
           </div>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }
 

@@ -4,6 +4,7 @@ import { Radar, Trash2, Pause, Play, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useTeamEventStore } from "@/stores/use-team-event-store";
 import { useWs } from "@/hooks/use-ws";
@@ -142,7 +143,7 @@ export function EventsPage() {
   }, []);
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -276,6 +277,6 @@ export function EventsPage() {
           </div>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }

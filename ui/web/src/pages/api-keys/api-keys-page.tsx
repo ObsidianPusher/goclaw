@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { Pagination } from "@/components/shared/pagination";
@@ -94,7 +95,7 @@ export function ApiKeysPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -258,6 +259,6 @@ export function ApiKeysPage() {
       <Suspense fallback={null}>
         <ApiKeyCodeDialog open={codeOpen} onOpenChange={setCodeOpen} />
       </Suspense>
-    </div>
+    </PageShell>
   );
 }

@@ -17,6 +17,11 @@
     "compacted": "Compacted {{count}} time(s)"
   },
   "detail": {
+    "rename": "Rename",
+    "renameTitle": "Rename Session",
+    "renameDescription": "Give this conversation a clearer title so it is easier to find later.",
+    "renamePlaceholder": "Enter a new title",
+    "confirmRename": "Save title",
     "reset": "Reset",
     "delete": "Delete",
     "deleteTitle": "Delete Session",

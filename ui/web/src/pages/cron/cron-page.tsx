@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Clock, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
@@ -72,7 +73,7 @@ export function CronPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -162,6 +163,6 @@ export function CronPage() {
         />
       )}
 
-    </div>
+    </PageShell>
   );
 }

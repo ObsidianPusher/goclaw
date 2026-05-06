@@ -17,6 +17,11 @@
     "compacted": "已压缩 {{count}} 次"
   },
   "detail": {
+    "rename": "重命名",
+    "renameTitle": "重命名Session",
+    "renameDescription": "给这段对话设置一个更清晰的标题，方便以后查找。",
+    "renamePlaceholder": "请输入新的标题",
+    "confirmRename": "保存标题",
     "reset": "重置",
     "delete": "删除",
     "deleteTitle": "删除Session",

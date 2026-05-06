@@ -5,6 +5,7 @@ import { Webhook, Plus, RefreshCw, ArrowLeft, Pencil, Trash2 } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageShell } from "@/components/shared/page-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchInput } from "@/components/shared/search-input";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
@@ -180,7 +181,7 @@ export function HooksPage() {
     }
 
     return (
-      <div className="p-4 sm:p-6 pb-10">
+      <PageShell contentClassName="space-y-4">
         <div className="mb-4 flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => navigate("/hooks")} className="gap-1">
             <ArrowLeft className="h-3.5 w-3.5" /> {tc("back") ?? "Back"}
@@ -243,13 +244,13 @@ export function HooksPage() {
             }}
           />
         )}
-      </div>
+      </PageShell>
     );
   }
 
   // List view
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("subtitle")}
@@ -371,6 +372,6 @@ export function HooksPage() {
           </DialogContent>
         </Dialog>
       )}
-    </div>
+    </PageShell>
   );
 }

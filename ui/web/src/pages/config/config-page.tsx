@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailSkeleton } from "@/components/shared/loading-skeleton";
+import { PageShell } from "@/components/shared/page-shell";
 import { useConfig } from "./hooks/use-config";
 import { useMinLoading } from "@/hooks/use-min-loading";
 import { useDeferredLoading } from "@/hooks/use-deferred-loading";
@@ -31,18 +32,18 @@ export function ConfigPage() {
 
   if (showSkeleton) {
     return (
-      <div className="p-4 sm:p-6 pb-10">
+      <PageShell contentClassName="space-y-4">
         <PageHeader title={t("title")} description={t("description")} />
         <div className="mt-6">
           <DetailSkeleton />
         </div>
-      </div>
+      </PageShell>
     );
   }
 
   if (!config) {
     return (
-      <div className="p-4 sm:p-6 pb-10">
+      <PageShell contentClassName="space-y-4">
         <PageHeader title={t("title")} description={t("description")} />
         <div className="mt-6">
           <EmptyState
@@ -56,12 +57,12 @@ export function ConfigPage() {
             }
           />
         </div>
-      </div>
+      </PageShell>
     );
   }
 
   return (
-    <div className="p-4 sm:p-6 pb-10">
+    <PageShell contentClassName="space-y-4">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -169,6 +170,6 @@ export function ConfigPage() {
           />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageShell>
   );
 }
