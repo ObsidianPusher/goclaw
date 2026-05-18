@@ -49,7 +49,7 @@ func (t *SendFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to send (relative to workspace, or absolute)",
+				"description": "Path to the file to send. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
 			},
 			"caption": map[string]any{
 				"type":        "string",

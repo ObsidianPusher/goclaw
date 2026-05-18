@@ -5,21 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"golang.org/x/text/unicode/norm"
 )
 
 // Dangerous command patterns organized into configurable deny groups.
-// Defense-in-depth: patterns complement Docker hardening (cap-drop ALL,
+// Defense-in-depth: patterns complement sandbox hardening (cap-drop ALL,
 // no-new-privileges, pids-limit, memory limit).
 // Sources: OWASP Agentic AI Top 10, Claude Code CVE-2025-66032, MITRE ATT&CK,
 // PayloadsAllTheThings, Trail of Bits prompt-injection-to-RCE research.
@@ -31,17 +28,15 @@ func DefaultDenyPatterns() []*regexp.Regexp {
 	return ResolveDenyPatterns(nil)
 }
 
-// ExecTool executes shell commands, optionally inside a sandbox container.
+// ExecTool executes shell commands on the host with workspace and policy checks.
 type ExecTool struct {
 	workspace        string
 	timeout          time.Duration
+	runtimeDir       string
 	pathDenyPatterns []*regexp.Regexp // always-on path-based denials (DenyPaths)
 	pathDenyRoots    []string         // raw deny roots for nested workspace exemptions
 	denyExemptions   []string         // substrings that exempt a command from deny
 	restrict         bool
-	sandboxMgr       sandbox.Manager      // nil = no sandbox, execute on host
-	approvalMgr      *ExecApprovalManager // nil = no approval needed
-	agentID          string               // for approval request context
 	secureCLIStore   store.SecureCLIStore // nil = no credentialed exec
 }
 
@@ -51,16 +46,6 @@ func NewExecTool(workspace string, restrict bool) *ExecTool {
 		workspace: workspace,
 		timeout:   60 * time.Second,
 		restrict:  restrict,
-	}
-}
-
-// NewSandboxedExecTool creates an exec tool that routes commands through a sandbox container.
-func NewSandboxedExecTool(workspace string, restrict bool, mgr sandbox.Manager) *ExecTool {
-	return &ExecTool{
-		workspace:  workspace,
-		timeout:    300 * time.Second, // sandbox allows longer timeout
-		restrict:   restrict,
-		sandboxMgr: mgr,
 	}
 }
 
@@ -100,15 +85,22 @@ func normalizeCommand(s string) string {
 	return s
 }
 
-// SetApprovalManager sets the exec approval manager for this tool.
+// SetApprovalManager is kept for compatibility; exec no longer uses approval gating.
 func (t *ExecTool) SetApprovalManager(mgr *ExecApprovalManager, agentID string) {
-	t.approvalMgr = mgr
-	t.agentID = agentID
+	_ = mgr
+	_ = agentID
 }
 
 // SetSecureCLIStore sets the credential store for credentialed exec.
 func (t *ExecTool) SetSecureCLIStore(s store.SecureCLIStore) {
 	t.secureCLIStore = s
+}
+
+// SetRuntimeDir configures the writable runtime directory used for plugin
+// package shims. The path is injected into each command's PATH only, so the
+// parent process environment stays clean.
+func (t *ExecTool) SetRuntimeDir(runtimeDir string) {
+	t.runtimeDir = strings.TrimSpace(runtimeDir)
 }
 
 // HasSecureCLIStore reports whether a credential store is wired.
@@ -118,19 +110,21 @@ func (t *ExecTool) HasSecureCLIStore() bool {
 	return t.secureCLIStore != nil
 }
 
-func (t *ExecTool) Name() string        { return "exec" }
-func (t *ExecTool) Description() string { return "Execute a shell command and return its output" }
+func (t *ExecTool) Name() string { return "exec" }
+func (t *ExecTool) Description() string {
+	return "Execute a shell command and return its output. Commands are safety-checked, time-limited, and output-capped."
+}
 func (t *ExecTool) Parameters() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"command": map[string]any{
 				"type":        "string",
-				"description": "The shell command to execute",
+				"description": "The shell command to execute. It is checked for safety, time-limited, and output-capped.",
 			},
 			"working_dir": map[string]any{
 				"type":        "string",
-				"description": "Working directory for the command (default: workspace root)",
+				"description": "Working directory for the command. Relative paths resolve from this directory; absolute paths must stay under /mnt.",
 			},
 		},
 		"required": []string{"command"},
@@ -155,12 +149,6 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 	// Resolve deny patterns: per-agent overrides from context, fallback to all defaults.
 	denyOverrides := store.ShellDenyGroupsFromContext(ctx)
 	groupPatterns := ResolveDenyPatterns(denyOverrides)
-
-	// Also resolve package_install patterns separately for approval routing.
-	var pkgInstallPatterns []*regexp.Regexp
-	if pkgGroup, ok := DenyGroupRegistry["package_install"]; ok && IsGroupDenied(denyOverrides, "package_install") {
-		pkgInstallPatterns = pkgGroup.Patterns
-	}
 
 	// Combine group-based patterns + always-on path denials.
 	allPatterns := make([]*regexp.Regexp, 0, len(groupPatterns)+len(t.pathDenyPatterns))
@@ -209,103 +197,33 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 				continue
 			}
 
-			// Package install commands: route through approval flow instead of hard deny.
-			// This lets agents "request permission" from admin to install packages.
-			if t.approvalMgr != nil && matchesAny(normalizedCommand, pkgInstallPatterns) {
-				slog.Info("exec: package install requires approval", "command", truncateCmd(command, 100), "agent", t.agentID)
-				decision, err := t.approvalMgr.RequestApproval(command, t.agentID, 2*time.Minute)
-				if err != nil {
-					return ErrorResult(fmt.Sprintf("package install approval: %v", err))
-				}
-				if decision == ApprovalDeny {
-					return ErrorResult("package installation denied by admin")
-				}
-				// Approved — skip deny, continue to execution.
-				continue
-			}
-
 			return ErrorResult(fmt.Sprintf("command denied by safety policy: matches pattern %s", pattern.String()))
 		}
 	}
 
-	// Memory path hint: shell commands can't access DB-backed memory files.
-	if hint := MaybeMemoryExecHint(normalizedCommand); hint != "" {
-		return SilentResult(hint)
+	// File-access root ceiling: reject commands that reference local paths
+	// outside the configured agent file root.
+	if err := validateExecPathScope(normalizedCommand, pathBaseDir); err != nil {
+		return ErrorResult(err.Error())
 	}
 
 	// Credentialed exec: if command matches a configured binary, use Direct Exec Mode.
-	// This bypasses approval (admin trust) and shell (security).
+	// This bypasses the shell layer and runs the configured binary directly.
 	if cred, binary, cmdArgs := t.lookupCredentialedBinary(ctx, command); cred != nil {
 		cwd := ToolWorkspaceFromCtx(ctx)
 		if cwd == "" {
 			cwd = t.workspace
 		}
 		if wd, _ := args["working_dir"].(string); wd != "" {
-			if effectiveRestrict(ctx, t.restrict) {
-				if resolved, err := resolvePath(wd, t.workspace, true); err == nil {
-					cwd = resolved
-				}
-			} else {
-				cwd = wd
+			base := ToolWorkspaceFromCtx(ctx)
+			if base == "" {
+				base = t.workspace
+			}
+			if resolved, err := resolvePathWithinFileAccessRoot(wd, base); err == nil {
+				cwd = resolved
 			}
 		}
-		sandboxKey := ToolSandboxKeyFromCtx(ctx)
-		return t.executeCredentialed(ctx, cred, binary, cmdArgs, cwd, sandboxKey, command)
-	}
-
-	// Secure CLI gate: registered-but-not-granted binaries MUST NOT fall through
-	// to host exec with parent env. Works on the already-normalized command
-	// (Red Team F6) and unwraps shell wrappers up to depth 3 (Red Team F1).
-	// Fails CLOSED on DB error (Red Team F7).
-	if t.secureCLIStore != nil {
-		candidates, tooDeep := collectGateCandidates(normalizedCommand)
-		if tooDeep {
-			slog.Warn("security.credentialed_binary_wrapper_too_deep",
-				"command", truncateCmd(normalizedCommand, 80),
-				"agent_id", store.AgentIDFromContext(ctx))
-			return ErrorResult("Command nesting too deep (>3 shell wrappers). This looks adversarial; if legitimate, flatten the command.")
-		}
-		for _, c := range candidates {
-			if c.binary == "" {
-				continue
-			}
-			gctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			registered, rerr := t.secureCLIStore.IsRegisteredBinary(gctx, c.binary)
-			cancel()
-			if rerr != nil {
-				slog.Warn("security.credentialed_binary_gate_error",
-					"binary", c.binary, "error", rerr,
-					"agent_id", store.AgentIDFromContext(ctx))
-				return ErrorResult("Secure CLI gate temporarily unavailable. Retry in a moment.")
-			}
-			if registered {
-				slog.Warn("security.credentialed_binary_denied",
-					"binary", c.binary,
-					"wrapper", c.wrapper,
-					"agent_id", store.AgentIDFromContext(ctx),
-					"tenant_id", store.TenantIDFromContext(ctx),
-					"command_prefix", truncateCmd(normalizedCommand, 80))
-				return ErrorResult(fmt.Sprintf(
-					"Binary %q requires a secure CLI grant. Ask admin to grant access to this agent.",
-					c.binary))
-			}
-		}
-	}
-
-	// Exec approval check (matching TS exec-approval.ts pipeline)
-	if t.approvalMgr != nil {
-		switch t.approvalMgr.CheckCommand(command) {
-		case "deny":
-			return ErrorResult("command denied by exec approval policy")
-		case "ask":
-			decision, err := t.approvalMgr.RequestApproval(command, t.agentID, 2*time.Minute)
-			if err != nil {
-				return ErrorResult(fmt.Sprintf("exec approval: %v", err))
-			}
-			if decision == ApprovalDeny {
-				return ErrorResult("command denied by user")
-			}
-		}
+		return t.executeCredentialed(ctx, cred, binary, cmdArgs, cwd, command)
 	}
 
 	// Use per-user workspace from context if available, fallback to struct field.
@@ -315,37 +233,18 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 		cwd = t.workspace
 	}
 	if wd, _ := args["working_dir"].(string); wd != "" {
-		if effectiveRestrict(ctx, t.restrict) {
-			// Validate working_dir against the tenant-scoped workspace (not the
-			// global workspace) so non-master tenants can't escape their scope.
-			// Also allow team workspace as a valid target (same as filesystem tools).
-			wsBase := ToolWorkspaceFromCtx(ctx)
-			if wsBase == "" {
-				wsBase = t.workspace
-			}
-			// Shell is an arbitrary executor — a cross-chat cwd would let the
-			// command mutate files in another chat's workspace. Enforce the
-			// stricter write-allowed prefixes (team root excluded) to block
-			// cross-chat cwd even for "read-only" commands like cat, since we
-			// cannot prove the shell command will not write.
-			allowed := allowedWriteWithTeamWorkspace(ctx, nil)
-			resolved, err := resolvePathWithAllowed(wd, wsBase, true, allowed)
-			if err != nil {
-				return ErrorResult(err.Error())
-			}
-			cwd = resolved
-		} else {
-			cwd = wd
+		wsBase := ToolWorkspaceFromCtx(ctx)
+		if wsBase == "" {
+			wsBase = t.workspace
 		}
+		resolved, err := resolvePathWithinFileAccessRoot(wd, wsBase)
+		if err != nil {
+			return ErrorResult(err.Error())
+		}
+		cwd = resolved
 	}
 
-	// Sandbox routing (sandboxKey from ctx — thread-safe)
-	sandboxKey := ToolSandboxKeyFromCtx(ctx)
-	if t.sandboxMgr != nil && sandboxKey != "" {
-		return t.executeInSandbox(ctx, command, cwd, sandboxKey)
-	}
-
-	// Host execution
+	// Host execution only. Command execution no longer routes through sandbox.
 	return t.executeOnHost(ctx, command, cwd)
 }
 
@@ -377,16 +276,7 @@ func (t *ExecTool) executeOnHost(ctx context.Context, command, cwd string) *Resu
 	}
 	cmd.Dir = cwd
 
-	// Scrub credential env vars so fall-through exec cannot exfiltrate
-	// host secrets (Red Team F4). Uses static deny list + dynamic keys
-	// discovered from any registered secure-cli binary for this tenant.
-	var dynKeys []string
-	if t.secureCLIStore != nil {
-		dynKeys = t.credentialEnvKeys(ctx)
-	} else {
-		dynKeys = staticCredentialEnvKeys
-	}
-	cmd.Env = scrubCredentialEnv(os.Environ(), dynKeys)
+	cmd.Env = baseHostExecEnv(t.runtimeDir)
 
 	// Place the child in its own process group so killProcessGroup(-pgid, sig)
 	// reaches the shell and all of its forked children.
@@ -455,55 +345,6 @@ func buildHostResult(err error, stdout, stderr *limitedBuffer, ctx context.Conte
 		result = "(command completed with no output)"
 	}
 	return SilentResult(capExecOutput(result, execMaxOutputChars))
-}
-
-// executeInSandbox routes a command through a Docker sandbox container.
-func (t *ExecTool) executeInSandbox(ctx context.Context, command, cwd, sandboxKey string) *Result {
-	sb, err := t.sandboxMgr.Get(ctx, sandboxKey, t.workspace, SandboxConfigFromCtx(ctx))
-	if err != nil {
-		if errors.Is(err, sandbox.ErrSandboxDisabled) {
-			return t.executeOnHost(ctx, command, cwd)
-		}
-		// Docker unavailable (binary missing, daemon down) → fail closed.
-		// Do NOT silently fallback to host — that defeats the purpose of sandboxing.
-		slog.Warn("security.sandbox_unavailable",
-			"error", err,
-			"command", truncateCmd(command, 80),
-		)
-		return ErrorResult(fmt.Sprintf("sandbox unavailable: %v (will not fall back to unsandboxed host execution)", err))
-	}
-
-	// Map host workdir to container workdir via SandboxCwd helper.
-	containerCwd, cwdErr := SandboxCwd(ctx, t.workspace, sandbox.DefaultContainerWorkdir)
-	if cwdErr != nil {
-		return ErrorResult(fmt.Sprintf("sandbox path mapping: %v", cwdErr))
-	}
-
-	result, err := sb.Exec(ctx, []string{"sh", "-c", command}, containerCwd) //nolint: no ExecOption for normal exec
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("sandbox exec: %v", err))
-	}
-
-	// Format output same as host execution
-	output := result.Stdout
-	if result.Stderr != "" {
-		if output != "" {
-			output += "\n"
-		}
-		output += "STDERR:\n" + result.Stderr
-	}
-	if result.ExitCode != 0 {
-		if output == "" {
-			output = fmt.Sprintf("command exited with code %d", result.ExitCode)
-		}
-		output += MaybeSandboxHint(result.ExitCode, output)
-		return ErrorResult(output)
-	}
-	if output == "" {
-		output = "(command completed with no output)"
-	}
-
-	return SilentResult(capExecOutput(output, execMaxOutputChars))
 }
 
 // limitedBuffer caps output to prevent OOM from runaway commands.

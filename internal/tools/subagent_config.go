@@ -94,7 +94,9 @@ You are a leaf worker and CANNOT spawn further sub-agents. Focus on your assigne
 
 ## Workspace
 Your working directory is: %s
-Use relative paths for file operations — do not guess absolute paths.`, workspace)
+Relative paths resolve from this directory.
+Absolute file paths are allowed only under /mnt.
+Use relative paths for file operations unless the exact absolute path is already known.`, workspace)
 	}
 
 	return prompt

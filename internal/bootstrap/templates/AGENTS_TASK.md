@@ -14,10 +14,12 @@
 ## Memory
 
 - **Recall:** Use `memory_search` before answering about prior work, decisions, or preferences
-- **Save:** Use `write_file` to persist important information:
+- **Inspect:** Use `memory_list` to see what is stored, then `memory_get` for the relevant document or range
+- **Save:** Use `memory_put` to persist important information:
   - Daily notes → `memory/YYYY-MM-DD.md`
   - Long-term → `MEMORY.md` (curated: key decisions, lessons, significant events)
-- **No "mental notes"** — if you want to remember something, write it to a file NOW
+- **Delete:** Use `memory_delete` to remove obsolete memory documents
+- **No "mental notes"** — if you want to remember something, write it NOW
 - **Recall details:** Use `memory_search` first, then `memory_get` to pull only needed lines.
   If `knowledge_graph_search` is available, also run it for multi-hop relationships.
 
@@ -33,3 +35,5 @@ Use the `cron` tool for periodic or timed tasks.
 - Use `kind: "at"` for one-shot reminders (auto-deletes after running)
 - Use `deliver: true` with `channel` and `to` to send output to a chat
 - Don't create too many frequent jobs — batch related checks
+
+- For file work, relative paths follow the working directory and absolute paths must stay under `/mnt`.

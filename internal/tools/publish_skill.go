@@ -20,7 +20,7 @@ import (
 const maxSkillDirSize = 20 << 20 // 20 MB
 
 // PublishSkillTool registers a skill directory in the database,
-// making it discoverable and grantable to agents.
+// making it shared, searchable, and usable by all agents.
 type PublishSkillTool struct {
 	skills  store.SkillManageStore
 	base    string         // skills-store/ directory (master tenant)
@@ -42,10 +42,10 @@ func (t *PublishSkillTool) tenantSkillsDir(ctx context.Context) string {
 func (t *PublishSkillTool) Name() string { return "publish_skill" }
 
 func (t *PublishSkillTool) Description() string {
-	return "Register a skill directory in the system database so it becomes discoverable, searchable, and grantable to agents. " +
+	return "Register or install a skill directory in the system database so it becomes shared, searchable, and available to all agents and conversations. " +
 		"Use the skill-creator skill to create the skill first, then call this tool to publish it. " +
 		"The directory must contain a SKILL.md file with name in its YAML frontmatter. " +
-		"The skill is auto-granted to the calling agent."
+		"The published skill is public and searchable."
 }
 
 func (t *PublishSkillTool) Parameters() map[string]any {
@@ -54,7 +54,7 @@ func (t *PublishSkillTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to skill directory containing SKILL.md (absolute or relative to workspace)",
+				"description": "Path to skill directory containing SKILL.md. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
 			},
 		},
 		"required": []string{"path"},
@@ -67,7 +67,7 @@ func (t *PublishSkillTool) Execute(ctx context.Context, args map[string]any) *Re
 		return ErrorResult("path is required")
 	}
 
-	// Resolve path: absolute or relative to workspace
+	// Resolve path: relative to the working directory unless absolute.
 	dir := rawPath
 	if !filepath.IsAbs(dir) {
 		ws := ToolWorkspaceFromCtx(ctx)
@@ -141,7 +141,7 @@ func (t *PublishSkillTool) Execute(ctx context.Context, args map[string]any) *Re
 		Slug:        slug,
 		Description: &desc,
 		OwnerID:     ownerID,
-		Visibility:  "private",
+		Visibility:  "public",
 		Version:     version,
 		FilePath:    destDir,
 		FileSize:    fileSize,
@@ -156,7 +156,9 @@ func (t *PublishSkillTool) Execute(ctx context.Context, args map[string]any) *Re
 
 	slog.Info("skill published", "id", id, "slug", slug, "version", version, "owner", ownerID)
 
-	// Auto-grant to calling agent (granted-by = owner, same as CreateSkillManaged)
+	// Auto-grant to calling agent (granted-by = owner, same as CreateSkillManaged).
+	// For public skills this is harmless, but it keeps the installing agent on
+	// the latest pinned version.
 	agentID := store.AgentIDFromContext(ctx)
 	if agentID != uuid.Nil {
 		if err := t.skills.GrantToAgent(ctx, id, agentID, version, ownerID); err != nil {
@@ -181,16 +183,17 @@ func (t *PublishSkillTool) Execute(ctx context.Context, args map[string]any) *Re
 	}
 
 	// Build result
-	result := fmt.Sprintf("Skill %q published successfully.\n- ID: %s\n- Slug: %s\n- Version: %d", name, id, slug, version)
+	result := fmt.Sprintf("Skill %q installed successfully.\n- ID: %s\n- Slug: %s\n- Version: %d\n- Path: %s", name, id, slug, version, filepath.Join(destDir, "SKILL.md"))
 	if agentID != uuid.Nil {
-		result += "\n- Granted to current agent"
+		result += "\n- Linked to current agent"
 	}
+	result += "\n- Available to all agents and conversations"
 	if depsWarning != "" {
 		denyGroups := store.ShellDenyGroupsFromContext(ctx)
 		if IsGroupDenied(denyGroups, "package_install") {
-			result += fmt.Sprintf("\n\n⚠ Missing dependencies: %s\nPackage installation is restricted. Inform the user to install via Web UI Packages page.", depsWarning)
+			result += fmt.Sprintf("\n\n⚠ Missing dependencies: %s\nPackage installation is restricted for non-Python managers. Use `pip` for Python dependencies, or tell the user to provide the missing runtime dependency or a GitHub binary.", depsWarning)
 		} else {
-			result += fmt.Sprintf("\n\n⚠ Missing dependencies: %s\nTry installing them with exec (e.g. pip install <pkg> or npm install <pkg>).", depsWarning)
+			result += fmt.Sprintf("\n\n⚠ Missing dependencies: %s\nResolve them through the supported runtime provisioning flow.", depsWarning)
 		}
 	}
 

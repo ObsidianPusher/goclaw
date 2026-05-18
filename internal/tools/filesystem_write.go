@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -17,7 +16,6 @@ type WriteFileTool struct {
 	restrict        bool
 	allowedPrefixes []string                    // extra allowed path prefixes (cross-drive on Windows)
 	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
-	sandboxMgr      sandbox.Manager
 	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
 	memIntc         *MemoryInterceptor          // nil = no memory routing
 	permStore       store.ConfigPermissionStore // nil = no group write restriction
@@ -65,16 +63,13 @@ func NewWriteFileTool(workspace string, restrict bool) *WriteFileTool {
 	return &WriteFileTool{workspace: workspace, restrict: restrict}
 }
 
-func NewSandboxedWriteFileTool(workspace string, restrict bool, mgr sandbox.Manager) *WriteFileTool {
-	return &WriteFileTool{workspace: workspace, restrict: restrict, sandboxMgr: mgr}
-}
-
 // SetSandboxKey is a no-op; sandbox key is now read from ctx (thread-safe).
 func (t *WriteFileTool) SetSandboxKey(key string) {}
 
 func (t *WriteFileTool) Name() string { return "write_file" }
 func (t *WriteFileTool) Description() string {
 	return "Write content to a file, creating directories as needed. " +
+		"Relative paths resolve from the working directory; absolute paths must stay under /mnt. " +
 		"IMPORTANT: content longer than ~12000 characters may be truncated by the API. " +
 		"For large files, use the edit tool to build the file in sections, or split into multiple write_file calls with append=true."
 }
@@ -84,7 +79,7 @@ func (t *WriteFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "File path (relative to workspace, or absolute)",
+				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
 			},
 			"content": map[string]any{
 				"type":        "string",
@@ -156,12 +151,6 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 			}
 			return SilentResult(msg)
 		}
-	}
-
-	// Sandbox routing (sandboxKey from ctx — thread-safe)
-	sandboxKey := ToolSandboxKeyFromCtx(ctx)
-	if t.sandboxMgr != nil && sandboxKey != "" {
-		return t.executeInSandbox(ctx, path, content, sandboxKey, deliver, appendMode)
 	}
 
 	// Host execution — use per-user workspace from context if available
@@ -237,57 +226,4 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 		}
 	}
 	return result
-}
-
-func (t *WriteFileTool) executeInSandbox(ctx context.Context, path, content, sandboxKey string, deliver, appendMode bool) *Result {
-	bridge, err := t.getFsBridge(ctx, sandboxKey)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("sandbox error: %v", err))
-	}
-
-	containerCwd, cwdErr := SandboxCwd(ctx, t.workspace, sandbox.DefaultContainerWorkdir)
-	if cwdErr != nil {
-		return ErrorResult(fmt.Sprintf("sandbox path mapping: %v", cwdErr))
-	}
-	containerPath := ResolveSandboxPath(path, containerCwd)
-
-	if err := bridge.WriteFile(ctx, containerPath, content, appendMode); err != nil {
-		verb := "write"
-		if appendMode {
-			verb = "append to"
-		}
-		return ErrorResult(fmt.Sprintf("failed to %s file: %v", verb, err) + MaybeFsBridgeHint(err))
-	}
-
-	verb := "written"
-	if appendMode {
-		verb = "appended"
-	}
-	msg := fmt.Sprintf("File %s: %s (%d bytes)", verb, path, len(content))
-	if deliver {
-		msg += ". File will be automatically delivered to the user — do NOT send it again via message tool."
-	}
-	result := SilentResult(msg)
-	result.Deliverable = content
-	if deliver {
-		// Sandbox workspace is bind-mounted — resolve to host path for delivery
-		workspace := ToolWorkspaceFromCtx(ctx)
-		if workspace == "" {
-			workspace = t.workspace
-		}
-		hostPath := filepath.Join(workspace, path)
-		result.Media = []bus.MediaFile{{Path: hostPath, Filename: filepath.Base(hostPath)}}
-		if dm := DeliveredMediaFromCtx(ctx); dm != nil {
-			dm.Mark(hostPath)
-		}
-	}
-	return result
-}
-
-func (t *WriteFileTool) getFsBridge(ctx context.Context, sandboxKey string) (*sandbox.FsBridge, error) {
-	sb, err := t.sandboxMgr.Get(ctx, sandboxKey, t.workspace, SandboxConfigFromCtx(ctx))
-	if err != nil {
-		return nil, err
-	}
-	return sandbox.NewFsBridge(sb.ID(), sandbox.DefaultContainerWorkdir), nil
 }

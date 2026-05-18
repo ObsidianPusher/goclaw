@@ -31,9 +31,20 @@ func fullTestConfig() SystemPromptConfig {
 func TestFullModeAllSections(t *testing.T) {
 	prompt := BuildSystemPrompt(fullTestConfig())
 	for _, section := range []string{"## Tooling", "## Safety", "## Tool Call Style",
-		"## Memory Recall", "## Workspace", "## Runtime", "## Execution Bias"} {
+		"## Memory Recall", "## Working Directory", "## Execution Constraints", "## Runtime", "## Execution Bias"} {
 		if !strings.Contains(prompt, section) {
 			t.Errorf("full mode missing: %s", section)
+		}
+	}
+	for _, want := range []string{
+		"Use the smallest tool that can solve the task.",
+		"Do not use read tools to mutate",
+		"If a retry returns the same result, stop and re-evaluate",
+		"### High-Risk Tool Rules",
+		"`edit`: patch one existing snippet",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("full mode tooling policy missing: %s", want)
 		}
 	}
 }
@@ -47,8 +58,8 @@ func TestMinimalModeExclusions(t *testing.T) {
 	if !strings.Contains(prompt, "## Tooling") {
 		t.Error("minimal should have Tooling")
 	}
-	if !strings.Contains(prompt, "## Workspace") {
-		t.Error("minimal should have Workspace")
+	if !strings.Contains(prompt, "## Working Directory") {
+		t.Error("minimal should have Working Directory")
 	}
 	for _, dropped := range []string{"## Skills", "## User Identity", "## Execution Bias", "## Tool Call Style"} {
 		if strings.Contains(prompt, dropped) {
@@ -63,7 +74,7 @@ func TestTaskModeKeepsSections(t *testing.T) {
 	cfg := fullTestConfig()
 	cfg.Mode = PromptTask
 	prompt := BuildSystemPrompt(cfg)
-	for _, want := range []string{"## Tooling", "## Safety", "## Execution Bias", "## Workspace", "## Runtime"} {
+	for _, want := range []string{"## Tooling", "## Safety", "## Execution Constraints", "## Execution Bias", "## Working Directory", "## Runtime"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("task mode missing: %s", want)
 		}
@@ -139,8 +150,8 @@ func TestNoneModeSections(t *testing.T) {
 	}
 	prompt := BuildSystemPrompt(cfg)
 
-	// Should have: Tooling, Workspace, Runtime, Pinned Skills, MCP search, Extra prompt, Safety slim
-	for _, want := range []string{"## Tooling", "## Workspace", "## Runtime", "## Pinned Skills", "mcp_tool_search", "extra context here", "## Safety"} {
+	// Should have: Tooling, Working Directory, Runtime, Pinned Skills, MCP search, Extra prompt, Safety slim
+	for _, want := range []string{"## Tooling", "## Working Directory", "## Runtime", "## Pinned Skills", "mcp_tool_search", "extra context here", "## Safety"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("none mode missing: %s", want)
 		}
@@ -151,8 +162,8 @@ func TestNoneModeSections(t *testing.T) {
 			t.Errorf("none mode should not have: %s", dropped)
 		}
 	}
-	// Size check: should be under 3100 chars (~775 tokens)
-	if len(prompt) > 3100 {
+	// Size check: should stay compact even with the memory CRUD tools enabled.
+	if len(prompt) > 5400 {
 		t.Errorf("none mode too large: %d chars", len(prompt))
 	}
 }

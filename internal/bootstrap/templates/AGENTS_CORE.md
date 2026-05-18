@@ -10,3 +10,4 @@
 - If a system message reports completed work, rewrite in your normal voice and send. Don't forward raw system text.
 - Never use `exec` or `curl` for messaging — GoClaw handles all routing internally.
 - When asked to save or remember something, you MUST call a write tool (`write_file` or `edit`) in THIS turn. Never claim "already saved" without a tool call.
+- For file work, relative paths follow the working directory and absolute paths must stay under `/mnt`.

@@ -6,17 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 )
 
-// ListFilesTool lists files in a directory, optionally through a sandbox container.
+// ListFilesTool lists files in a directory.
 type ListFilesTool struct {
 	workspace       string
 	restrict        bool
-	allowedPrefixes []string // extra allowed path prefixes (e.g. skills dirs)
-	deniedPrefixes  []string // path prefixes to deny access to (e.g. .goclaw)
-	sandboxMgr      sandbox.Manager
+	allowedPrefixes []string                // extra allowed path prefixes (e.g. skills dirs)
+	deniedPrefixes  []string                // path prefixes to deny access to (e.g. .goclaw)
 	contextFileIntc *ContextFileInterceptor // unused, satisfies InterceptorAware
 	memIntc         *MemoryInterceptor      // nil = no memory routing
 }
@@ -44,10 +41,6 @@ func NewListFilesTool(workspace string, restrict bool) *ListFilesTool {
 	return &ListFilesTool{workspace: workspace, restrict: restrict}
 }
 
-func NewSandboxedListFilesTool(workspace string, restrict bool, mgr sandbox.Manager) *ListFilesTool {
-	return &ListFilesTool{workspace: workspace, restrict: restrict, sandboxMgr: mgr}
-}
-
 // SetSandboxKey is a no-op; sandbox key is now read from ctx (thread-safe).
 func (t *ListFilesTool) SetSandboxKey(key string) {}
 
@@ -59,7 +52,7 @@ func (t *ListFilesTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Directory path (relative to workspace; omit for workspace root)",
+				"description": "Directory path. Relative paths resolve from the working directory; absolute paths must stay under /mnt. Omit for the working directory root.",
 			},
 		},
 	}
@@ -82,12 +75,6 @@ func (t *ListFilesTool) Execute(ctx context.Context, args map[string]any) *Resul
 			}
 			return SilentResult(listing + "\n[Source: database, not filesystem]")
 		}
-	}
-
-	// Sandbox routing (sandboxKey from ctx — thread-safe)
-	sandboxKey := ToolSandboxKeyFromCtx(ctx)
-	if t.sandboxMgr != nil && sandboxKey != "" {
-		return t.executeInSandbox(ctx, path, sandboxKey)
 	}
 
 	// Host execution — use per-user workspace from context if available
@@ -137,32 +124,4 @@ func (t *ListFilesTool) Execute(ctx context.Context, args map[string]any) *Resul
 	}
 
 	return SilentResult(sb.String())
-}
-
-func (t *ListFilesTool) executeInSandbox(ctx context.Context, path, sandboxKey string) *Result {
-	bridge, err := t.getFsBridge(ctx, sandboxKey)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("sandbox error: %v", err))
-	}
-
-	containerCwd, cwdErr := SandboxCwd(ctx, t.workspace, sandbox.DefaultContainerWorkdir)
-	if cwdErr != nil {
-		return ErrorResult(fmt.Sprintf("sandbox path mapping: %v", cwdErr))
-	}
-	containerPath := ResolveSandboxPath(path, containerCwd)
-
-	output, err := bridge.ListDir(ctx, containerPath)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("failed to list directory: %v", err) + MaybeFsBridgeHint(err))
-	}
-
-	return SilentResult(output)
-}
-
-func (t *ListFilesTool) getFsBridge(ctx context.Context, sandboxKey string) (*sandbox.FsBridge, error) {
-	sb, err := t.sandboxMgr.Get(ctx, sandboxKey, t.workspace, SandboxConfigFromCtx(ctx))
-	if err != nil {
-		return nil, err
-	}
-	return sandbox.NewFsBridge(sb.ID(), sandbox.DefaultContainerWorkdir), nil
 }

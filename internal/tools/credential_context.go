@@ -27,6 +27,7 @@ func GenerateCredentialContext(creds []store.SecureCLIBinary) string {
 	b.WriteString("- Do NOT use shell operators: ;  &&  ||  |  >  >>  <  $()  ``\n")
 	b.WriteString("- Do NOT use environment variables: $VAR, ${VAR}\n")
 	b.WriteString("- Each exec() call runs ONE command only\n")
+	b.WriteString("- Relative paths resolve from the current working directory. Absolute file paths must stay under /mnt.\n")
 	b.WriteString("- Use --json or --format=json for structured output\n")
 	b.WriteString("- Parse JSON output directly — do NOT pipe to jq\n\n")
 	b.WriteString("### Available CLIs:\n\n")

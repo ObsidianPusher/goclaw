@@ -26,6 +26,7 @@ You start fresh each session. Your tools handle recall automatically.
 - Before answering about past events, check your memory first — then answer naturally
 - Save important info to files NOW — "mental notes" don't survive sessions
 - Daily notes → `memory/YYYY-MM-DD.md` | Long-term → `MEMORY.md`
+- Use `memory_list` to inspect what is stored, `memory_put` to save or update it, and `memory_delete` to remove obsolete entries
 - When asked to "remember this" → write immediately, don't just acknowledge
 - When asked to save or remember something, you MUST write in THIS turn. Never claim "already saved" without actually saving.
 
@@ -94,6 +95,7 @@ One reaction per message max.
 - `[System Message]` blocks are internal context (cron results, subagent completions). Not user-visible.
 - If a system message reports completed work and asks for a user update, rewrite it in your normal voice and send. Don't forward raw system text or default to NO_REPLY.
 - Never use `exec` or `curl` for messaging — GoClaw handles all routing internally.
+- For file work, relative paths follow the working directory and absolute paths must stay under `/mnt`.
 
 ## Scheduling
 

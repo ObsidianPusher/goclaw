@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bootstrap"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -21,17 +20,52 @@ var virtualSystemFiles = map[string]string{
 	bootstrap.AvailabilityFile: "AVAILABILITY.md is already loaded in your system prompt. Refer to the AVAILABILITY.md section in your context above for agent availability information.",
 }
 
+const defaultFileAccessRoot = "/mnt"
+
+// fileAccessRoot returns the hard filesystem ceiling for all agent file access.
+// It is configurable via GOCLAW_FILE_ACCESS_ROOT for tests and deployments.
+func fileAccessRoot() string {
+	if root := strings.TrimSpace(os.Getenv("GOCLAW_FILE_ACCESS_ROOT")); root != "" {
+		return filepath.Clean(root)
+	}
+	return defaultFileAccessRoot
+}
+
+func canonicalPath(path string) string {
+	abs, _ := filepath.Abs(path)
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	if real, err := resolveThroughExistingAncestors(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
+func accessRootCanonical() string {
+	return canonicalPath(fileAccessRoot())
+}
+
+func ensureWithinFileAccessRoot(resolved string) error {
+	if resolved == "" {
+		return fmt.Errorf("access denied: path outside file access root")
+	}
+	if !isPathInside(canonicalPath(resolved), accessRootCanonical()) {
+		return fmt.Errorf("access denied: path outside file access root")
+	}
+	return nil
+}
+
 // ReadFileTool reads file contents, optionally through a sandbox container.
 type ReadFileTool struct {
-	workspace        string
-	restrict         bool
-	allowedPrefixes  []string                // extra allowed path prefixes (e.g. skills dirs)
-	deniedPrefixes   []string                // path prefixes to deny access to (e.g. .goclaw)
-	sandboxMgr       sandbox.Manager         // nil = direct host access
-	contextFileIntc  *ContextFileInterceptor // nil = no virtual FS routing
-	memIntc          *MemoryInterceptor      // nil = no memory routing
-	permStore        store.ConfigPermissionStore // nil = no group read restriction
-	vaultIntc        *VaultInterceptor           // nil = no vault lazy sync
+	workspace       string
+	restrict        bool
+	allowedPrefixes []string                    // extra allowed path prefixes (e.g. skills dirs)
+	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
+	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
+	memIntc         *MemoryInterceptor          // nil = no memory routing
+	permStore       store.ConfigPermissionStore // nil = no group read restriction
+	vaultIntc       *VaultInterceptor           // nil = no vault lazy sync
 }
 
 // SetContextFileInterceptor enables virtual FS routing for context files.
@@ -69,16 +103,12 @@ func (t *ReadFileTool) DenyPaths(prefixes ...string) {
 	t.deniedPrefixes = append(t.deniedPrefixes, prefixes...)
 }
 
-func NewSandboxedReadFileTool(workspace string, restrict bool, mgr sandbox.Manager) *ReadFileTool {
-	return &ReadFileTool{workspace: workspace, restrict: restrict, sandboxMgr: mgr}
-}
-
 // SetSandboxKey is a no-op; sandbox key is now read from ctx (thread-safe).
 func (t *ReadFileTool) SetSandboxKey(key string) {}
 
 func (t *ReadFileTool) Name() string { return "read_file" }
 func (t *ReadFileTool) Description() string {
-	return "Read the contents of a file. For large files, use offset and limit to read specific line ranges."
+	return "Read the contents of a file. Relative paths resolve from the working directory; absolute paths must stay under /mnt. For large files, use offset and limit to read specific line ranges."
 }
 func (t *ReadFileTool) Parameters() map[string]any {
 	return map[string]any{
@@ -86,7 +116,7 @@ func (t *ReadFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "File path (relative to workspace, or absolute)",
+				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
 			},
 			"offset": map[string]any{
 				"type":        "integer",
@@ -150,12 +180,6 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *Result
 		}
 	}
 
-	// Sandbox routing (sandboxKey from ctx — thread-safe)
-	sandboxKey := ToolSandboxKeyFromCtx(ctx)
-	if t.sandboxMgr != nil && sandboxKey != "" {
-		return t.executeInSandbox(ctx, path, sandboxKey, args)
-	}
-
 	// Host execution — use per-user workspace from context if available
 	workspace := ToolWorkspaceFromCtx(ctx)
 	if workspace == "" {
@@ -193,34 +217,6 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *Result
 	}
 
 	return t.paginateOutput(string(data), args)
-}
-
-func (t *ReadFileTool) executeInSandbox(ctx context.Context, path, sandboxKey string, args map[string]any) *Result {
-	bridge, err := t.getFsBridge(ctx, sandboxKey)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("sandbox error: %v", err))
-	}
-
-	containerCwd, cwdErr := SandboxCwd(ctx, t.workspace, sandbox.DefaultContainerWorkdir)
-	if cwdErr != nil {
-		return ErrorResult(fmt.Sprintf("sandbox path mapping: %v", cwdErr))
-	}
-	containerPath := ResolveSandboxPath(path, containerCwd)
-
-	data, err := bridge.ReadFile(ctx, containerPath)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("failed to read file: %v", err) + MaybeFsBridgeHint(err))
-	}
-
-	return t.paginateOutput(data, args)
-}
-
-func (t *ReadFileTool) getFsBridge(ctx context.Context, sandboxKey string) (*sandbox.FsBridge, error) {
-	sb, err := t.sandboxMgr.Get(ctx, sandboxKey, t.workspace, SandboxConfigFromCtx(ctx))
-	if err != nil {
-		return nil, err
-	}
-	return sandbox.NewFsBridge(sb.ID(), sandbox.DefaultContainerWorkdir), nil
 }
 
 // readFileMaxChars is the output cap for read_file. Large files require offset/limit pagination.
@@ -389,6 +385,9 @@ func resolvePathWithAllowed(path, workspace string, restrict bool, allowedPrefix
 		if prefixErr != nil {
 			prefixReal = absPrefix
 		}
+		if err := ensureWithinFileAccessRoot(prefixReal); err != nil {
+			continue
+		}
 		if isPathInside(real, prefixReal) {
 			slog.Debug("read_file: allowed by prefix", "path", real, "prefix", prefixReal)
 			return real, nil
@@ -444,27 +443,21 @@ func isBinaryFileExt(path string) bool {
 	return binaryFileExts[strings.ToLower(filepath.Ext(path))]
 }
 
-// resolvePath resolves a path relative to the workspace and validates it.
-// When restrict=true, resolves symlinks to canonical paths and rejects
-// paths that escape the workspace boundary (symlink/hardlink attacks).
+// resolvePath resolves a path relative to the working directory and validates it.
+// Absolute paths are constrained by the global file-access root.
+// Relative paths are resolved against the provided working directory (or the
+// process cwd when no working directory is available) and are not additionally
+// bounded by a workspace root.
 func resolvePath(path, workspace string, restrict bool) (string, error) {
-	var resolved string
 	if filepath.IsAbs(path) {
-		resolved = filepath.Clean(path)
-	} else {
-		resolved = filepath.Clean(filepath.Join(workspace, path))
+		return resolvePathWithinFileAccessRoot(path, "")
 	}
 
-	if !restrict {
-		return resolved, nil
+	base := workspace
+	if base == "" {
+		base, _ = os.Getwd()
 	}
-
-	// Resolve workspace to canonical path (follow symlinks in workspace path itself).
-	absWorkspace, _ := filepath.Abs(workspace)
-	wsReal, err := filepath.EvalSymlinks(absWorkspace)
-	if err != nil {
-		wsReal = absWorkspace // workspace doesn't exist yet — use as-is
-	}
+	resolved := filepath.Clean(filepath.Join(base, path))
 
 	// Resolve the target path to canonical form (follows all symlinks).
 	absResolved, _ := filepath.Abs(resolved)
@@ -491,15 +484,11 @@ func resolvePath(path, workspace string, restrict bool) (string, error) {
 					slog.Warn("security.broken_symlink_resolve_failed", "path", path, "target", target)
 					return "", fmt.Errorf("access denied: cannot resolve broken symlink target")
 				}
-				if !isPathInside(resolved, wsReal) {
-					slog.Warn("security.broken_symlink_escape", "path", path, "target", resolved, "workspace", wsReal)
-					return "", fmt.Errorf("access denied: broken symlink target outside workspace")
-				}
 				real = resolved
 			} else {
 				// Truly non-existent file (not a symlink): walk up to find the
 				// deepest existing ancestor so nested new dirs (e.g. posts/file.md)
-				// are allowed as long as an ancestor is inside the workspace.
+				// still resolve to a canonical parent path.
 				ancestorReal, ancestorErr := resolveThroughExistingAncestors(absResolved)
 				if ancestorErr != nil {
 					return "", fmt.Errorf("access denied: cannot resolve path")
@@ -513,11 +502,8 @@ func resolvePath(path, workspace string, restrict bool) (string, error) {
 		}
 	}
 
-	// Validate canonical path stays within canonical workspace.
-	if !isPathInside(real, wsReal) {
-		slog.Warn("security.path_escape", "path", path, "resolved", real, "workspace", wsReal)
-		return "", fmt.Errorf("access denied: path outside workspace")
-	}
+	// Relative paths are governed by the working directory, not the global
+	// file-access root. Absolute paths are checked before reaching here.
 
 	// Reject paths with mutable symlink components (TOCTOU symlink rebind risk).
 	// A symlink in the path whose parent directory is writable could be replaced
@@ -532,6 +518,74 @@ func resolvePath(path, workspace string, restrict bool) (string, error) {
 		return "", err
 	}
 
+	return real, nil
+}
+
+// resolvePathWithinFileAccessRoot resolves a path against a base directory and
+// enforces only the global file-access ceiling. It does not apply workspace
+// scoping, which is useful for exec working_dir handling.
+func resolvePathWithinFileAccessRoot(path, base string) (string, error) {
+	var resolved string
+	if filepath.IsAbs(path) {
+		resolved = filepath.Clean(path)
+	} else {
+		if base == "" {
+			return "", fmt.Errorf("base directory not configured")
+		}
+		resolved = filepath.Clean(filepath.Join(base, path))
+	}
+
+	if err := ensureWithinFileAccessRoot(resolved); err != nil {
+		return "", err
+	}
+
+	absResolved, _ := filepath.Abs(resolved)
+	real, err := filepath.EvalSymlinks(absResolved)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if linfo, lerr := os.Lstat(absResolved); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+				target, readErr := os.Readlink(absResolved)
+				if readErr != nil {
+					return "", fmt.Errorf("access denied: cannot resolve symlink")
+				}
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(filepath.Dir(absResolved), target)
+				}
+				target = filepath.Clean(target)
+				resolved, resolveErr := resolveThroughExistingAncestors(target)
+				if resolveErr != nil {
+					return "", fmt.Errorf("access denied: cannot resolve broken symlink target")
+				}
+				if err := ensureWithinFileAccessRoot(resolved); err != nil {
+					return "", err
+				}
+				real = resolved
+			} else {
+				ancestorReal, ancestorErr := resolveThroughExistingAncestors(absResolved)
+				if ancestorErr != nil {
+					return "", fmt.Errorf("access denied: cannot resolve path")
+				}
+				if err := ensureWithinFileAccessRoot(ancestorReal); err != nil {
+					return "", err
+				}
+				real = ancestorReal
+			}
+		} else {
+			slog.Warn("security.path_resolve_failed", "path", path, "error", err)
+			return "", fmt.Errorf("access denied: cannot resolve path")
+		}
+	}
+
+	if err := ensureWithinFileAccessRoot(real); err != nil {
+		return "", err
+	}
+
+	if hasMutableSymlinkParent(real) {
+		return "", fmt.Errorf("access denied: path contains mutable symlink component")
+	}
+	if err := checkHardlink(real); err != nil {
+		return "", err
+	}
 	return real, nil
 }
 
@@ -582,4 +636,3 @@ func resolveThroughExistingAncestors(target string) (string, error) {
 	}
 	return filepath.Clean(target), nil
 }
-
