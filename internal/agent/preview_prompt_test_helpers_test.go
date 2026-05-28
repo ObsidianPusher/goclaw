@@ -76,3 +76,39 @@ type mockSkillAccessStore struct {
 func (m *mockSkillAccessStore) ListAccessible(_ context.Context, _ uuid.UUID, _ string) ([]store.SkillInfo, error) {
 	return m.accessible, m.err
 }
+
+// mockMCPStore returns canned MCP server lists for preview prompt tests.
+type mockMCPStore struct {
+	servers []store.MCPServerData
+}
+
+func (m *mockMCPStore) CreateServer(context.Context, *store.MCPServerData) error { return nil }
+func (m *mockMCPStore) GetServer(context.Context, uuid.UUID) (*store.MCPServerData, error) { return nil, nil }
+func (m *mockMCPStore) GetServerByName(context.Context, string) (*store.MCPServerData, error) { return nil, nil }
+func (m *mockMCPStore) ListServers(context.Context) ([]store.MCPServerData, error) { return m.servers, nil }
+func (m *mockMCPStore) UpdateServer(context.Context, uuid.UUID, map[string]any) error { return nil }
+func (m *mockMCPStore) DeleteServer(context.Context, uuid.UUID) error { return nil }
+func (m *mockMCPStore) GrantToAgent(context.Context, *store.MCPAgentGrant) error { return nil }
+func (m *mockMCPStore) RevokeFromAgent(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (m *mockMCPStore) ListAgentGrants(context.Context, uuid.UUID) ([]store.MCPAgentGrant, error) {
+	return nil, nil
+}
+func (m *mockMCPStore) ListServerGrants(context.Context, uuid.UUID) ([]store.MCPAgentGrant, error) {
+	return nil, nil
+}
+func (m *mockMCPStore) GrantToUser(context.Context, *store.MCPUserGrant) error { return nil }
+func (m *mockMCPStore) RevokeFromUser(context.Context, uuid.UUID, string) error { return nil }
+func (m *mockMCPStore) CountAgentGrantsByServer(context.Context) (map[uuid.UUID]int, error) { return nil, nil }
+func (m *mockMCPStore) ListAccessible(context.Context, uuid.UUID, string) ([]store.MCPAccessInfo, error) {
+	return nil, nil
+}
+func (m *mockMCPStore) CreateRequest(context.Context, *store.MCPAccessRequest) error { return nil }
+func (m *mockMCPStore) ListPendingRequests(context.Context) ([]store.MCPAccessRequest, error) { return nil, nil }
+func (m *mockMCPStore) ReviewRequest(context.Context, uuid.UUID, bool, string, string) error { return nil }
+func (m *mockMCPStore) GetUserCredentials(context.Context, uuid.UUID, string) (*store.MCPUserCredentials, error) {
+	return nil, nil
+}
+func (m *mockMCPStore) SetUserCredentials(context.Context, uuid.UUID, string, store.MCPUserCredentials) error {
+	return nil
+}
+func (m *mockMCPStore) DeleteUserCredentials(context.Context, uuid.UUID, string) error { return nil }

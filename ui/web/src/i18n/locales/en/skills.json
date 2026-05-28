@@ -99,15 +99,16 @@
     "itemSuccess": "Installed",
     "itemError": "Failed",
     "missingTitle": "Missing Dependencies",
-    "systemLabel": "System",
+    "unsupportedLabel": "Unsupported dependencies",
     "pythonLabel": "Python",
-    "nodeLabel": "Node.js",
+    "nodeLabel": "Node.js (disabled)",
+    "reportOnly": "report only",
     "statusActive": "Active",
     "statusArchived": "Missing deps",
     "runtimeMissing": "Runtime Prerequisites Missing",
-    "runtimeMissingDesc": "Core skills require Python and/or Node.js runtimes inside the GoClaw runtime container. Host-installed runtimes are not used here. If you are using the published latest image, missing runtimes can be expected there.",
-    "runtimeMissingAction": "Open Packages to verify or install runtimes in this container.",
-    "runtimeRequired": "Install container runtimes first"
+    "runtimeMissingDesc": "Core skills require Python to be available on the system PATH. GoClaw does not rewrite PATH, and GitHub-installed binaries are kept under runtime data. If Python itself is not installed or not visible on PATH, these dependencies will stay missing.",
+    "runtimeMissingAction": "Open Packages to verify system PATH runtime and GitHub binaries.",
+    "runtimeRequired": "Make Python visible on PATH first"
   },
   "detail": {
     "title": "Skill Detail",

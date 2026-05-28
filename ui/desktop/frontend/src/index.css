@@ -67,6 +67,12 @@
 }
 
 /* Floating panel design system */
+.canvas-bg {
+  background:
+    radial-gradient(circle at top, oklch(0.26 0.04 42 / 0.28), transparent 40%),
+    radial-gradient(circle at bottom right, oklch(0.38 0.05 120 / 0.12), transparent 28%),
+    linear-gradient(180deg, var(--color-surface-primary), var(--color-surface-primary));
+}
 .canvas-dots {
   background-image: radial-gradient(circle, oklch(0.22 0.01 45) 0.5px, transparent 0.5px);
   background-size: 36px 36px;
@@ -89,6 +95,10 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+}
+
+#root {
+  min-height: 100dvh;
 }
 
 /* All interactive elements get pointer cursor */

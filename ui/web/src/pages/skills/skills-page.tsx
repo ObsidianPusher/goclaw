@@ -33,7 +33,7 @@ export function SkillsPage() {
   const { t } = useTranslation("skills");
   const {
     skills, loading, refresh, getSkill, uploadSkill, updateSkill, deleteSkill,
-    getSkillVersions, getSkillFiles, getSkillFileContent, rescanDeps, installSingleDep, toggleSkill,
+    getSkillVersions, getSkillFiles, getSkillFileContent, rescanDeps, toggleSkill,
     setTenantConfig, deleteTenantConfig,
   } = useSkills();
   const { runtimes } = useRuntimes();
@@ -145,7 +145,7 @@ export function SkillsPage() {
       </div>
 
       <div className="mt-4">
-        <MissingDepsPanel missing={allMissing} onInstallItem={installSingleDep} runtimes={tab === "core" ? runtimes : undefined} />
+        <MissingDepsPanel missing={allMissing} runtimes={tab === "core" ? runtimes : undefined} />
         <SearchInput value={search} onChange={setSearch} placeholder={t("searchPlaceholder")} className="max-w-sm" />
       </div>
 

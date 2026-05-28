@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { EventsOn } from '../../../wailsjs/runtime/runtime'
-import { wails, type UpdateInfo } from '../../lib/wails'
+import { runtime, wails, type UpdateInfo } from '../../lib/wails'
 
 type BannerState = 'idle' | 'available' | 'downloading' | 'done' | 'error'
 
@@ -12,7 +11,7 @@ export function UpdateBanner() {
   const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
-    const cancel = EventsOn('update:available', (info: UpdateInfo) => {
+    const cancel = runtime.eventsOn('update:available', (info: UpdateInfo) => {
       if (info?.available) {
         setUpdate(info)
         setState('available')

@@ -143,6 +143,32 @@ func TestPrivilegeEscalationGaps(t *testing.T) {
 	)
 }
 
+func TestPackageInstallAllowsPip(t *testing.T) {
+	patterns := DenyGroupRegistry["package_install"].Patterns
+
+	mustAllow(t, patterns,
+		"pip install requests",
+		"pip3 install requests",
+		"pip uninstall requests",
+		"pip3 uninstall requests",
+		"python3 -m pip install requests",
+		"python -m pip install requests",
+	)
+
+	mustDeny(t, patterns,
+		"npm install left-pad",
+		"npm i left-pad",
+		"npm uninstall left-pad",
+		"pnpm add left-pad",
+		"pnpm install",
+		"yarn add left-pad",
+		"yarn global add left-pad",
+		"apk add curl",
+		"apk del curl",
+		"doas apk add curl",
+	)
+}
+
 func TestExecute_RejectsNULByte(t *testing.T) {
 	tool := &ExecTool{} // minimal instance, no sandbox/workspace needed
 
@@ -170,6 +196,16 @@ func TestExecute_RejectsNULByte(t *testing.T) {
 				t.Errorf("unexpected NUL rejection for %q", tc.name)
 			}
 		})
+	}
+}
+
+func TestValidateExecPathScope_IgnoresRedirectDevicePaths(t *testing.T) {
+	root := fileAccessRoot()
+	if err := validateExecPathScope("grep foo "+filepath.Join(root, "input.txt")+" 2>/dev/null", root); err != nil {
+		t.Fatalf("expected /dev/null redirection to be ignored, got: %v", err)
+	}
+	if err := validateExecPathScope("sh -c 'cat "+filepath.Join(root, "input.txt")+" >/dev/stderr'", root); err != nil {
+		t.Fatalf("expected /dev/stderr redirection to be ignored, got: %v", err)
 	}
 }
 

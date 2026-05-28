@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { useOrchestration } from "@/hooks/use-orchestration";
 
 const MODE_COLORS: Record<string, string> = {
-  spawn: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
   delegate: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
   team: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
 };
@@ -57,7 +56,7 @@ export function OrchestrationSection({ agentId }: OrchestrationSectionProps) {
         </div>
       )}
 
-      {delegateTargets.length === 0 && !team && mode === "spawn" && (
+      {delegateTargets.length === 0 && !team && (
         <p className="text-xs text-muted-foreground">
           {t("detail.orchestration.noDelegates")}
         </p>

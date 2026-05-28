@@ -57,7 +57,7 @@ func (p *ClaudeCLIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 
 	cmd := exec.CommandContext(ctx, p.cliPath, args...)
 	cmd.Dir = workDir
-	cmd.Env = filterCLIEnv(os.Environ())
+	cmd.Env = filterCLIEnv(baseCLIEnv())
 	if effortLevel != "" && effortLevel != "off" {
 		// Explicit --effort flag takes precedence; drop env to avoid ambiguity.
 		cmd.Env = removeEnvKey(cmd.Env, "CLAUDE_CODE_EFFORT_LEVEL")
@@ -120,7 +120,7 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 	cmd := exec.CommandContext(ctx, p.cliPath, args...)
 	cmd.WaitDelay = 5 * time.Second // force-close pipes if process lingers after kill
 	cmd.Dir = workDir
-	cmd.Env = filterCLIEnv(os.Environ())
+	cmd.Env = filterCLIEnv(baseCLIEnv())
 	if effortLevel != "" && effortLevel != "off" {
 		cmd.Env = removeEnvKey(cmd.Env, "CLAUDE_CODE_EFFORT_LEVEL")
 	}
@@ -142,9 +142,9 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 		return nil, fmt.Errorf("claude-cli start: %w", err)
 	}
 
-	// Debug log file: only enabled when GOCLAW_DEBUG=1
+	// Debug log file: controlled by config.
 	var debugFile *os.File
-	if os.Getenv("GOCLAW_DEBUG") == "1" {
+	if p.debug {
 		debugLogPath := filepath.Join(workDir, "cli-debug.log")
 		debugFile, _ = os.OpenFile(debugLogPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if debugFile != nil {

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/google/uuid"
@@ -183,7 +184,7 @@ func bridgeContextFromOpts(opts map[string]any) BridgeContext {
 
 // defaultCLIWorkDir returns dataDir/cli-workspaces.
 func defaultCLIWorkDir() string {
-	return filepath.Join(config.ResolvedDataDirFromEnv(), "cli-workspaces")
+	return filepath.Join(config.ExecutableDir(), "data", "cli-workspaces")
 }
 
 // deriveSessionUUID creates a deterministic UUID v5 from a session key string.
@@ -315,6 +316,29 @@ func filterCLIEnv(environ []string) []string {
 		filtered = append(filtered, e)
 	}
 	return filtered
+}
+
+// baseCLIEnv returns a fixed, minimal environment for Claude CLI subprocesses.
+// This avoids inheriting process env while still providing sane defaults.
+func baseCLIEnv() []string {
+	if runtime.GOOS == "windows" {
+		return []string{
+			"PATH=C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem",
+			"HOME=C:\\Users\\Default",
+			"LANG=en_US.UTF-8",
+			"USER=goclaw",
+			"USERNAME=goclaw",
+			"SYSTEMROOT=C:\\Windows",
+			"TEMP=C:\\Windows\\Temp",
+			"TMP=C:\\Windows\\Temp",
+		}
+	}
+	return []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"HOME=/tmp",
+		"LANG=C.UTF-8",
+		"USER=goclaw",
+	}
 }
 
 // isAlphaOnly returns true if s is non-empty and contains only a-z characters.

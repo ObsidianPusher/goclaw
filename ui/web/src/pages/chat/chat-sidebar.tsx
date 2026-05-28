@@ -14,6 +14,7 @@ interface ChatSidebarProps {
   activeSessionKey: string;
   onSessionSelect: (key: string) => void;
   onDeleteSession?: (key: string) => void;
+  onRenameSession?: (key: string, updates: { label?: string }) => Promise<void> | void;
   onNewChat: () => void;
 }
 
@@ -25,6 +26,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   activeSessionKey,
   onSessionSelect,
   onDeleteSession,
+  onRenameSession,
   onNewChat,
 }: ChatSidebarProps) {
   const { t } = useTranslation("chat");
@@ -54,6 +56,7 @@ export const ChatSidebar = memo(function ChatSidebar({
           activeKey={activeSessionKey}
           onSelect={onSessionSelect}
           onDelete={onDeleteSession}
+          onRename={onRenameSession}
           loading={sessionsLoading}
         />
       </div>

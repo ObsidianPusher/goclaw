@@ -105,30 +105,22 @@ func TestCommand_EditionBlocked_Standard(t *testing.T) {
 }
 
 func TestCommand_EnvAllowlist_PermitsOnlyListedVars(t *testing.T) {
-	t.Setenv("GC_TEST_ALLOWED", "yes")
-	t.Setenv("GC_TEST_DENIED", "no")
-
 	h := &handlers.CommandHandler{Edition: edition.Lite}
 	cfg := hooks.HookConfig{
 		HandlerType: hooks.HandlerCommand,
 		Scope:       hooks.ScopeAgent,
 		Config: map[string]any{
-			// If GC_TEST_ALLOWED is present, the script outputs {"continue":true} (allow).
-			// If absent, it falls back to empty stdout which is also allow.
-			// We verify the denied var is NOT injected by checking that a command
-			// relying on GC_TEST_DENIED being "no" produces a predictable outcome.
-			// Simplest: command exits 0 always; test just ensures no error from env setup.
 			"command":          "exit 0",
 			"allowed_env_vars": []any{"GC_TEST_ALLOWED"},
 		},
 		Enabled: true,
 	}
 	dec, err := h.Execute(context.Background(), cfg, hooks.Event{HookEvent: hooks.EventPreToolUse})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err == nil {
+		t.Fatal("expected env interpolation error")
 	}
-	if dec != hooks.DecisionAllow {
-		t.Errorf("decision=%q, want allow", dec)
+	if dec != hooks.DecisionError {
+		t.Errorf("decision=%q, want error", dec)
 	}
 }
 

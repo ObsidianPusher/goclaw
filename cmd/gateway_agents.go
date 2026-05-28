@@ -11,7 +11,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/memory"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/internal/tts"
@@ -28,138 +27,11 @@ func resolveEmbeddingProvider(
 	providerReg *providers.Registry,
 	sysConfigs store.SystemConfigStore,
 ) memory.EmbeddingProvider {
-	masterCtx := store.WithTenantID(context.Background(), store.MasterTenantID) // for system_configs (tenant-scoped)
-
-	// 1. System config: embedding.provider (set via UI / API)
-	if sysConfigs != nil {
-		if name, err := sysConfigs.Get(masterCtx, "embedding.provider"); err == nil && name != "" {
-			sysModel := ""
-			if m, mErr := sysConfigs.Get(masterCtx, "embedding.model"); mErr == nil {
-				sysModel = m
-			}
-			var mcfg *config.MemoryConfig
-			if sysModel != "" {
-				mcfg = &config.MemoryConfig{EmbeddingModel: sysModel}
-			}
-			p := resolveEmbeddingFromDB(masterCtx, providerStore, name, mcfg, providerReg)
-			if p != nil {
-				slog.Info("embedding provider from system_configs", "name", name, "model", p.Model())
-				return p
-			}
-			slog.Warn("system_configs embedding.provider not found in DB", "name", name)
-		}
-	}
-
-	// 2. Auto-detect: scan DB providers for first with settings.embedding.enabled
-	allProviders, err := providerStore.ListAllProviders(context.Background())
-	if err != nil {
-		slog.Warn("failed to list providers for embedding auto-detect", "error", err)
-		return nil
-	}
-
-	for _, dbp := range allProviders {
-		if !dbp.Enabled || store.NoEmbeddingTypes[dbp.ProviderType] {
-			continue
-		}
-		es := store.ParseEmbeddingSettings(dbp.Settings)
-		if es == nil || !es.Enabled {
-			continue
-		}
-
-		ep := buildEmbeddingProvider(&dbp, es, nil, providerReg)
-		if ep != nil {
-			slog.Info("embedding provider auto-detected", "name", dbp.Name, "model", ep.Model())
-			return ep
-		}
-	}
-
-	slog.Warn("no embedding provider configured — enable embedding in a provider's settings")
+	slog.Info("embedding provider resolution disabled; using SQLite FTS5 search instead")
 	return nil
 }
 
-// resolveEmbeddingFromDB finds a specific provider by name and builds an embedding provider from it.
-func resolveEmbeddingFromDB(
-	ctx context.Context,
-	providerStore store.ProviderStore,
-	name string,
-	memCfg *config.MemoryConfig,
-	providerReg *providers.Registry,
-) memory.EmbeddingProvider {
-	dbp, err := providerStore.GetProviderByName(ctx, name)
-	if err != nil {
-		return nil
-	}
-	if !dbp.Enabled {
-		slog.Warn("embedding provider disabled", "name", name)
-		return nil
-	}
-	if store.NoEmbeddingTypes[dbp.ProviderType] {
-		slog.Warn("embedding provider type does not support embeddings", "name", name, "type", dbp.ProviderType)
-		return nil
-	}
-	es := store.ParseEmbeddingSettings(dbp.Settings)
-	return buildEmbeddingProvider(dbp, es, memCfg, providerReg)
-}
-
-// buildEmbeddingProvider creates a memory.EmbeddingProvider from a DB provider record.
-func buildEmbeddingProvider(
-	dbp *store.LLMProviderData,
-	es *store.EmbeddingSettings,
-	memCfg *config.MemoryConfig,
-	providerReg *providers.Registry,
-) memory.EmbeddingProvider {
-	// Resolve model: embedding settings → memCfg override → default
-	model := "text-embedding-3-small"
-	if es != nil && es.Model != "" {
-		model = es.Model
-	}
-	if memCfg != nil && memCfg.EmbeddingModel != "" {
-		model = memCfg.EmbeddingModel
-	}
-
-	// Resolve API base: embedding settings → provider api_base → registry
-	apiBase := dbp.APIBase
-	if es != nil && es.APIBase != "" {
-		apiBase = es.APIBase
-	}
-	if memCfg != nil && memCfg.EmbeddingAPIBase != "" {
-		apiBase = memCfg.EmbeddingAPIBase
-	}
-
-	// Dimension truncation: default to RequiredMemoryEmbeddingDimensions to match pgvector schema.
-	// Models that natively output 1536 ignore the parameter; models with larger native dims get truncated.
-	dims := store.RequiredMemoryEmbeddingDimensions
-	if es != nil && es.Dimensions > 0 && es.Dimensions != store.RequiredMemoryEmbeddingDimensions {
-		slog.Warn("ignoring incompatible provider embedding dimensions for memory schema",
-			"provider", dbp.Name, "requested", es.Dimensions, "required", store.RequiredMemoryEmbeddingDimensions)
-	}
-
-	// Try registry first for the actual API key / base (handles runtime-registered providers)
-	if providerReg != nil {
-		if regProv, regErr := providerReg.Get(context.Background(), dbp.Name); regErr == nil {
-			if op, ok := regProv.(*providers.OpenAIProvider); ok {
-				if apiBase == "" {
-					apiBase = op.APIBase()
-				}
-				ep := memory.NewOpenAIEmbeddingProvider(dbp.Name, op.APIKey(), apiBase, model)
-				ep.WithDimensions(dims)
-				return ep
-			}
-			slog.Debug("embedding provider in registry is not OpenAI-compatible, using DB record", "name", dbp.Name)
-		}
-	}
-
-	// Fallback: build directly from DB record
-	if dbp.APIKey != "" {
-		ep := memory.NewOpenAIEmbeddingProvider(dbp.Name, dbp.APIKey, apiBase, model)
-		ep.WithDimensions(dims)
-		return ep
-	}
-
-	return nil
-}
-
-func setupSubagents(providerReg *providers.Registry, cfg *config.Config, msgBus *bus.MessageBus, toolsReg *tools.Registry, workspace string, sandboxMgr sandbox.Manager, secureCLIStore store.SecureCLIStore) *tools.SubagentManager {
+func setupSubagents(providerReg *providers.Registry, cfg *config.Config, msgBus *bus.MessageBus, toolsReg *tools.Registry, workspace string, secureCLIStore store.SecureCLIStore) *tools.SubagentManager {
 	names := providerReg.List(context.Background())
 	if len(names) == 0 {
 		return nil
@@ -203,7 +75,7 @@ func setupSubagents(providerReg *providers.Registry, cfg *config.Config, msgBus 
 	// NOTE: SubagentManager.applyDenyList() handles deny lists after createTools(),
 	// so we don't apply deny lists here.
 	toolsFactory := func() *tools.Registry {
-		reg, _ := buildSubagentToolsRegistry(toolsReg, workspace, agentCfg.RestrictToWorkspace, sandboxMgr, secureCLIStore)
+		reg, _ := buildSubagentToolsRegistry(toolsReg, workspace, agentCfg.RestrictToWorkspace, secureCLIStore, cfg.ResolvedRuntimeDir())
 		return reg
 	}
 
@@ -218,24 +90,17 @@ func buildSubagentToolsRegistry(
 	parentReg *tools.Registry,
 	workspace string,
 	restrict bool,
-	sandboxMgr sandbox.Manager,
 	secureCLIStore store.SecureCLIStore,
+	runtimeDir string,
 ) (*tools.Registry, *tools.ExecTool) {
 	reg := parentReg.Clone()
 	var execTool *tools.ExecTool
-	if sandboxMgr != nil {
-		reg.Register(tools.NewSandboxedReadFileTool(workspace, restrict, sandboxMgr))
-		reg.Register(tools.NewSandboxedWriteFileTool(workspace, restrict, sandboxMgr))
-		reg.Register(tools.NewSandboxedListFilesTool(workspace, restrict, sandboxMgr))
-		execTool = tools.NewSandboxedExecTool(workspace, restrict, sandboxMgr)
-		reg.Register(execTool)
-	} else {
-		reg.Register(tools.NewReadFileTool(workspace, restrict))
-		reg.Register(tools.NewWriteFileTool(workspace, restrict))
-		reg.Register(tools.NewListFilesTool(workspace, restrict))
-		execTool = tools.NewExecTool(workspace, restrict)
-		reg.Register(execTool)
-	}
+	reg.Register(tools.NewReadFileTool(workspace, restrict))
+	reg.Register(tools.NewWriteFileTool(workspace, restrict))
+	reg.Register(tools.NewListFilesTool(workspace, restrict))
+	execTool = tools.NewExecTool(workspace, restrict)
+	reg.Register(execTool)
+	execTool.SetRuntimeDir(runtimeDir)
 	// Red Team F3: subagent ExecTool must enforce the secure-CLI gate
 	// (and env scrub on fall-through) — without this, a parent agent
 	// can spawn a subagent to bypass the gate via host-inherited env.

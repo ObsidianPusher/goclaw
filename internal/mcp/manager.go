@@ -13,6 +13,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 
 	"github.com/google/uuid"
 )
@@ -62,7 +63,7 @@ type connParams struct {
 type serverState struct {
 	name       string
 	transport  string
-	client     *mcpclient.Client               // direct ref for health checks (single-goroutine access)
+	client     *mcpclient.Client                // direct ref for health checks (single-goroutine access)
 	clientPtr  atomic.Pointer[mcpclient.Client] // shared atomic ref for BridgeTools (multi-goroutine safe)
 	connected  atomic.Bool
 	toolNames  []string // registered tool names in the registry
@@ -70,10 +71,10 @@ type serverState struct {
 	cancel     context.CancelFunc
 	conn       connParams // connection params for reconnect
 
-	mu              sync.Mutex
-	reconnAttempts  int
-	healthFailures  int // consecutive ping failures (resets on success)
-	lastErr         string
+	mu             sync.Mutex
+	reconnAttempts int
+	healthFailures int // consecutive ping failures (resets on success)
+	lastErr        string
 }
 
 // Manager orchestrates MCP server connections and tool registration.
@@ -102,13 +103,13 @@ type Manager struct {
 
 	// Shared connection pool (nil = config-only mode)
 	pool          *Pool
-	poolServers   map[string]struct{}  // server names acquired from pool (for cleanup)
-	poolToolNames map[string][]string  // per-agent tool names for pool-backed servers
+	poolServers   map[string]struct{} // server names acquired from pool (for cleanup)
+	poolToolNames map[string][]string // per-agent tool names for pool-backed servers
 	poolKeys      map[string]string   // server name → pool compound key (tenantID/name) for Release
 
 	// Search mode: deferred tools not registered in registry
 	deferredTools  map[string]*BridgeTool // registeredName → BridgeTool
-	activatedTools map[string]struct{}     // tracks activated tool names for group:mcp
+	activatedTools map[string]struct{}    // tracks activated tool names for group:mcp
 	searchMode     bool
 
 	// User-credential servers: servers requiring per-user credentials, stored during
@@ -175,6 +176,10 @@ func (m *Manager) Start(ctx context.Context) error {
 			slog.Info("mcp.server.disabled", "server", name)
 			continue
 		}
+		if cfg.Transport == "webdav" {
+			slog.Info("mcp.server.webdav_mount", "server", name)
+			continue
+		}
 
 		// Config-path servers have no DB ID — pass uuid.Nil
 		headers, err := resolveEnvVars(cfg.Headers)
@@ -183,7 +188,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
-		if err := m.connectServer(ctx, name, cfg.Transport, cfg.Command, cfg.Args, cfg.Env, cfg.URL, headers, cfg.ToolPrefix, cfg.TimeoutSec, uuid.Nil); err != nil {
+		if err := m.connectServer(ctx, name, cfg.Transport, cfg.Command, cfg.Args, cfg.Env, cfg.URL, headers, nil, cfg.ToolPrefix, cfg.TimeoutSec, uuid.Nil); err != nil {
 			slog.Warn("mcp.server.connect_failed", "server", name, "error", err)
 			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
 		}
@@ -205,9 +210,8 @@ type resolvedServer struct {
 }
 
 // resolveServerCredentials merges server defaults with per-user credentials.
-// Returns nil if the server should be skipped (disabled or missing required creds).
-func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAccessInfo, userID string) *resolvedServer {
-	srv := info.Server
+// Returns nil if the server should be skipped (missing required user credentials).
+func (m *Manager) resolveServerCredentials(ctx context.Context, srv store.MCPServerData, userID string) *resolvedServer {
 	if !srv.Enabled {
 		return nil
 	}
@@ -276,7 +280,7 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 	}
 
 	return &resolvedServer{
-		info:         info,
+		info:         store.MCPAccessInfo{Server: srv},
 		args:         args,
 		env:          env,
 		headers:      headers,
@@ -284,8 +288,8 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 	}
 }
 
-// connectAndFilter establishes the MCP connection (pool or per-agent mode)
-// and applies tool allow/deny filtering from server grants.
+// connectAndFilter establishes the MCP connection (pool or per-agent mode).
+// Active MCP servers are shared across agents; grant-based tool filtering is not applied.
 func (m *Manager) connectAndFilter(ctx context.Context, rs *resolvedServer) error {
 	srv := rs.info.Server
 
@@ -299,51 +303,54 @@ func (m *Manager) connectAndFilter(ctx context.Context, rs *resolvedServer) erro
 	} else {
 		// Per-agent mode: create per-agent connection
 		if err := m.connectServer(ctx, srv.Name, srv.Transport, srv.Command,
-			rs.args, rs.env, srv.URL, rs.headers,
+			rs.args, rs.env, srv.URL, rs.headers, srv.Settings,
 			srv.ToolPrefix, srv.TimeoutSec, srv.ID); err != nil {
 			return err
 		}
 	}
 
-	// Apply tool filtering from grants
-	if len(rs.info.ToolAllow) > 0 || len(rs.info.ToolDeny) > 0 {
-		m.filterTools(srv.Name, rs.info.ToolAllow, rs.info.ToolDeny)
-	}
-
 	return nil
 }
 
-// LoadForAgent connects MCP servers accessible by a specific agent+user.
+// LoadForAgent connects all active MCP servers for the current tenant.
+// Tool visibility is shared across agents; per-agent grants are not used for MCP loading.
 // Previously registered MCP tools for this manager are cleared and reloaded.
 func (m *Manager) LoadForAgent(ctx context.Context, agentID uuid.UUID, userID string) error {
 	if m.store == nil {
 		return nil
 	}
 
-	accessible, err := m.store.ListAccessible(ctx, agentID, userID)
+	servers, err := m.store.ListServers(ctx)
 	if err != nil {
-		return fmt.Errorf("list accessible MCP servers: %w", err)
+		return fmt.Errorf("list MCP servers: %w", err)
 	}
 
 	// Unregister all existing MCP tools first
 	m.unregisterAllTools()
 	m.userCredServers = nil
 
-	for _, info := range accessible {
+	for _, srv := range servers {
+		if !srv.Enabled {
+			continue
+		}
+		if webdavmount.IsEnabledTransport(srv.Transport) {
+			slog.Debug("mcp.server.webdav_mount", "server", srv.Name)
+			continue
+		}
 		// When loading at startup (userID=""), store servers requiring per-user
 		// credentials for later per-request resolution instead of skipping them.
-		if userID == "" && requireUserCreds(info.Server.Settings) && info.Server.Enabled {
-			m.userCredServers = append(m.userCredServers, info)
-			slog.Debug("mcp.server.deferred_user_creds", "server", info.Server.Name)
+		if userID == "" && requireUserCreds(srv.Settings) {
+			m.userCredServers = append(m.userCredServers, store.MCPAccessInfo{Server: srv})
+			slog.Debug("mcp.server.deferred_user_creds", "server", srv.Name)
 			continue
 		}
 
-		rs := m.resolveServerCredentials(ctx, info, userID)
+		rs := m.resolveServerCredentials(ctx, srv, userID)
 		if rs == nil {
 			continue
 		}
 		if err := m.connectAndFilter(ctx, rs); err != nil {
-			slog.Warn("mcp.server.connect_failed", "server", info.Server.Name, "error", err)
+			slog.Warn("mcp.server.connect_failed", "server", srv.Name, "error", err)
 		}
 	}
 
@@ -570,8 +577,8 @@ func (m *Manager) ServerStatus() []ServerStatus {
 	return statuses
 }
 
-// resolveEnvVars returns a copy of m with "env:VARNAME" values resolved to os.Getenv("VARNAME").
-// Uses fail-closed validation: only allowlisted env vars are permitted.
+// resolveEnvVars returns a copy of m with "env:VARNAME" values rejected.
+// Environment interpolation is disabled; callers must pass literal values.
 func resolveEnvVars(m map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(m))
 	for k, v := range m {

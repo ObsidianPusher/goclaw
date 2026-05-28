@@ -11,25 +11,19 @@ import (
 // compactionSummaryPrompt is the structured summarization instruction used by both
 // mid-loop compaction and background summarization. Matching OpenClaw TS compaction.ts
 // MERGE_SUMMARIES_INSTRUCTIONS + IDENTIFIER_PRESERVATION_INSTRUCTIONS.
-const compactionSummaryPrompt = `Summarize this conversation concisely for the AI agent to resume work.
+const compactionSummaryPrompt = `Summarize this conversation so the agent can resume work.
 
-MUST PRESERVE:
-- Active tasks and their current status (in-progress, blocked, pending)
-- Pending subagent tasks (IDs, labels, statuses) — agent needs to know what is still running
-- Pending team task results awaiting delivery (task IDs, assignees, statuses)
-- Any "waiting for..." state — do NOT drop expectations of future results
-- Batch operation progress (e.g., "5/17 items completed")
-- The last thing the user requested and what was being done about it
-- Decisions made and their rationale
-- TODOs, open questions, and constraints
-- Any commitments or follow-ups promised
+Preserve:
+- active tasks and status
+- pending subagent/team tasks
+- waiting-for states and future expectations
+- batch progress
+- last user request and current work
+- decisions, rationale, TODOs, open questions, constraints
+- promised follow-ups
 
-IDENTIFIER PRESERVATION:
-Preserve all opaque identifiers exactly as written (no shortening or reconstruction),
-including UUIDs, hashes, IDs, tokens, API keys, hostnames, IPs, ports, URLs, and file names.
-
-PRIORITIZE recent context over older history. The agent needs to know
-what it was doing, not just what was discussed.
+Keep opaque identifiers exactly as written: UUIDs, hashes, IDs, tokens, keys, hostnames, IPs, ports, URLs, file names.
+Prefer recent context over older history.
 
 Conversation to summarize:
 

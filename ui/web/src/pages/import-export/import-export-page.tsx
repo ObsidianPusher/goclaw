@@ -6,18 +6,14 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PageShell } from "@/components/shared/page-shell";
 import { AgentExportPanel } from "./agent-export-panel";
 import { AgentImportPanel } from "./agent-import-panel";
-import { TeamExportPanel } from "./team-export-panel";
-import { TeamImportPanel } from "./team-import-panel";
 import { CapabilitiesExportPanel } from "./capabilities-export-panel";
 import { CapabilitiesImportPanel } from "./capabilities-import-panel";
-import { useTeams } from "@/pages/teams/hooks/use-teams";
 
 export function ImportExportPage() {
   const { t } = useTranslation("import-export");
   const [params, setParams] = useSearchParams();
-  const { teams, loading: teamsLoading, load: loadTeams } = useTeams();
 
-  const scopeTab = params.get("tab") ?? "teams";
+  const scopeTab = params.get("tab") ?? "agents";
   const innerTab = params.get("inner") ?? "export";
 
   const setScopeTab = (v: string) => {
@@ -53,26 +49,9 @@ export function ImportExportPage() {
       <div className="mx-auto max-w-3xl">
         <Tabs value={scopeTab} onValueChange={setScopeTab}>
           <TabsList>
-            <TabsTrigger value="teams">{t("tabs.teams")}</TabsTrigger>
             <TabsTrigger value="agents">{t("tabs.agents")}</TabsTrigger>
             <TabsTrigger value="skills-mcp">{t("tabs.skillsMcp")}</TabsTrigger>
           </TabsList>
-
-          {/* Teams */}
-          <TabsContent value="teams" className="mt-4">
-            <Tabs value={innerTab} onValueChange={setInnerTab}>
-              <TabsList>
-                <TabsTrigger value="export">{t("tabs.export")}</TabsTrigger>
-                <TabsTrigger value="import">{t("tabs.import")}</TabsTrigger>
-              </TabsList>
-              <TabsContent value="export" className="mt-4">
-                <TeamExportPanel teams={teams} loading={teamsLoading} loadTeams={loadTeams} />
-              </TabsContent>
-              <TabsContent value="import" className="mt-4">
-                <TeamImportPanel />
-              </TabsContent>
-            </Tabs>
-          </TabsContent>
 
           {/* Agents */}
           <TabsContent value="agents" className="mt-4">

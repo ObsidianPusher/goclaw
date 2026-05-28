@@ -1,26 +1,19 @@
 {
   "title": "Runtime & Gói phần mềm",
-  "description": "Quản lý runtime và các gói đã cài đặt bên trong container GoClaw đang hoạt động",
+  "description": "Quản lý runtime Python được nhúng và các gói plugin trong file thực thi GoClaw đang hoạt động",
   "runtimes": {
     "title": "Runtimes",
-    "scopeTitle": "Trạng thái runtime theo container",
-    "scopeDesc": "Các kiểm tra này chạy bên trong container runtime GoClaw hiện tại. Runtime cài trên máy host, thay đổi shell profile và binary do nvm quản lý sẽ không được dùng ở đây.",
-    "minimalImageHint": "Image latest được phát hành là bản tối giản, nên việc thiếu Python hoặc Node ở đó có thể là bình thường. Hãy dùng biến thể image python, node hoặc full, build lại với ENABLE_PYTHON=true / ENABLE_NODE=true / ENABLE_FULL_SKILLS=true, hoặc cài runtime trực tiếp trong container này.",
+    "scopeTitle": "Trạng thái runtime được nhúng trong file thực thi",
+    "scopeDesc": "Các kiểm tra này chỉ áp dụng cho runtime Python/Pip được đóng gói cùng file thực thi GoClaw và các binary GitHub trong runtime data. Runtime cài trên host và shell profile sẽ không được dùng ở đây.",
+    "minimalImageHint": "Bản build hiện tại chưa mang đủ Python runtime bundle, nên Python hoặc Pip có thể còn thiếu. Hãy đóng gói lại hoặc bổ sung runtime nhúng rồi làm mới.",
     "available": "Sẵn sàng",
     "missing": "Chưa cài",
-    "missingInContainer": "Thiếu trong container"
-  },
-  "system": {
-    "title": "Gói hệ thống",
-    "placeholder": "Tên gói (vd: github-cli)"
+    "missingInContainer": "Thiếu trong runtime nhúng",
+    "githubBinNote": "Dòng này chỉ hiển thị trạng thái thư mục cài binary GitHub. Phiên bản cụ thể nằm ở bảng Binary GitHub bên dưới."
   },
   "pip": {
     "title": "Gói Python",
     "placeholder": "Tên gói (vd: pandas)"
-  },
-  "npm": {
-    "title": "Gói Node",
-    "placeholder": "Tên gói (vd: typescript)"
   },
   "github": {
     "title": "Binary GitHub",

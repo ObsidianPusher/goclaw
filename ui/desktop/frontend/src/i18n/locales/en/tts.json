@@ -109,7 +109,7 @@
   "edge": {
     "voice": "Voice",
     "speechRate": "Speech Rate",
-    "hint": "Edge TTS is free and requires no API key. Install with: pip install edge-tts",
+    "hint": "Edge TTS is free and requires no API key. Provide the edge-tts CLI in the runtime.",
     "rate": {
       "label": "Speech Rate",
       "help": "Rate adjustment in percent. -50% = much slower, +100% = much faster."

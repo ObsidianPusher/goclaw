@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // SendFileTool delivers an existing workspace file as a media attachment in the
@@ -16,6 +17,7 @@ type SendFileTool struct {
 	restrict        bool
 	allowedPrefixes []string
 	deniedPrefixes  []string // path prefixes to deny access to (e.g. memory.db, config.json)
+	webdavResolver  func(context.Context) []webdavmount.MountInfo
 }
 
 // NewSendFileTool creates a SendFileTool bound to the given workspace.
@@ -33,6 +35,11 @@ func (t *SendFileTool) AllowPaths(prefixes ...string) {
 // Implements PathDenyable for consistent wiring with read_file, write_file, edit, list_files.
 func (t *SendFileTool) DenyPaths(prefixes ...string) {
 	t.deniedPrefixes = append(t.deniedPrefixes, prefixes...)
+}
+
+// SetWebDAVResolver enables mounted WebDAV resolution for /mnt/<mount>/... paths.
+func (t *SendFileTool) SetWebDAVResolver(fn func(context.Context) []webdavmount.MountInfo) {
+	t.webdavResolver = fn
 }
 
 func (t *SendFileTool) Name() string { return "send_file" }
@@ -86,6 +93,17 @@ func (t *SendFileTool) Execute(ctx context.Context, args map[string]any) *Result
 		return ErrorResult(err.Error())
 	}
 
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		if client == nil {
+			return ErrorResult("failed to resolve webdav client")
+		}
+		tempPath, err := client.CopyToTemp(ctx, remotePath)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("failed to read webdav file: %v", err))
+		}
+		resolved = tempPath
+	}
+
 	// Stat: file must exist and be a regular file (not a directory or device).
 	fi, err := os.Stat(resolved)
 	if err != nil {
@@ -122,4 +140,27 @@ func (t *SendFileTool) Execute(ctx context.Context, args map[string]any) *Result
 	}
 
 	return result
+}
+
+func (t *SendFileTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
+	if t.webdavResolver == nil {
+		return "", false, nil
+	}
+	for _, mount := range t.webdavResolver(ctx) {
+		if rel, ok := webdavmount.RelPath(resolved, mount.MountName); ok {
+			client, err := webdavmount.NewClient(webdavmount.Config{
+				IP:        mount.IP,
+				Port:      mount.Port,
+				DAVSuffix: mount.DAVSuffix,
+				Username:  mount.Username,
+				Password:  mount.Password,
+				MountName: mount.MountName,
+			})
+			if err != nil {
+				return "", true, nil
+			}
+			return rel, true, client
+		}
+	}
+	return "", false, nil
 }

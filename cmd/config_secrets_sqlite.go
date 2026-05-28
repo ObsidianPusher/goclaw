@@ -5,7 +5,6 @@ package cmd
 import (
 	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -26,5 +25,5 @@ func openConfigSecretsStore(cfg *config.Config) (store.ConfigSecretsStore, func(
 		return nil, nil, fmt.Errorf("open sqlite db: %w", err)
 	}
 	cleanup := func() { _ = db.Close() }
-	return sqlitestore.NewSQLiteConfigSecretsStore(db, os.Getenv("GOCLAW_ENCRYPTION_KEY")), cleanup, nil
+	return sqlitestore.NewSQLiteConfigSecretsStore(db, cfg.Database.EncryptionKey), cleanup, nil
 }

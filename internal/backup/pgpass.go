@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -92,14 +93,19 @@ func WritePgpass(creds *PGCredentials) (tempDir, pgpassPath string, err error) {
 }
 
 // CleanEnv returns a minimal environment for pg_dump/psql child processes.
-// Only includes PGPASSFILE, PATH, HOME, and locale — no secrets leak.
+// Only includes PGPASSFILE and locale — no secrets leak and no env lookup.
 func CleanEnv(pgpassPath string) []string {
 	return []string{
 		"PGPASSFILE=" + pgpassPath,
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + os.Getenv("HOME"),
 		"LC_ALL=C",
 	}
+}
+
+// ResolveBinaryPath resolves a PostgreSQL client binary using the current PATH.
+// The resolved absolute path can be used directly so child processes do not
+// need PATH inherited from the parent environment.
+func ResolveBinaryPath(name string) (string, error) {
+	return exec.LookPath(name)
 }
 
 // SanitizeDSN strips the password from a DSN for safe logging/manifest.

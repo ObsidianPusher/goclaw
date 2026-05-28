@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	"github.com/nextlevelbuilder/goclaw/internal/tools"
 )
 
 // connectAndDiscover creates a client, initializes the MCP handshake, and
@@ -101,7 +103,11 @@ func connectAndDiscover(ctx context.Context, name, transportType, command string
 
 // connectServer creates a client, initializes the connection, discovers tools, and registers them.
 // serverID is the MCP server UUID from DB (uuid.Nil for config-path servers).
-func (m *Manager) connectServer(ctx context.Context, name, transportType, command string, args []string, env map[string]string, url string, headers map[string]string, toolPrefix string, timeoutSec int, serverID uuid.UUID) error {
+func (m *Manager) connectServer(ctx context.Context, name, transportType, command string, args []string, env map[string]string, url string, headers map[string]string, settings json.RawMessage, toolPrefix string, timeoutSec int, serverID uuid.UUID) error {
+	if transportType == "webdav" {
+		_ = serverID
+		return m.connectWebDAVServer(ctx, name, settings, toolPrefix)
+	}
 	ss, mcpTools, err := connectAndDiscover(ctx, name, transportType, command, args, env, url, headers, timeoutSec)
 	if err != nil {
 		return err
@@ -136,13 +142,69 @@ func (m *Manager) connectServer(ctx context.Context, name, transportType, comman
 	return nil
 }
 
+// connectWebDAVServer registers a fixed native tool set backed by a WebDAV endpoint.
+// WebDAV transport is not a remote MCP server; it exposes first-party tools directly.
+func (m *Manager) connectWebDAVServer(ctx context.Context, name string, settings json.RawMessage, toolPrefix string) error {
+	_ = ctx
+	webdavTools, _, err := webDAVToolsFromSettings(name, toolPrefix, settings)
+	if err != nil {
+		return fmt.Errorf("webdav config: %w", err)
+	}
+
+	ss := &serverState{
+		name:      name,
+		transport: "webdav",
+	}
+	ss.connected.Store(true)
+
+	registeredNames := m.registerNativeTools(webdavTools, name)
+	ss.toolNames = registeredNames
+
+	m.mu.Lock()
+	m.servers[name] = ss
+	m.mu.Unlock()
+
+	if len(registeredNames) > 0 {
+		m.registry.RegisterToolGroup("mcp:"+name, registeredNames)
+		m.updateMCPGroup()
+	}
+
+	slog.Info("mcp.server.connected",
+		"server", name,
+		"transport", "webdav",
+		"tools", len(registeredNames),
+	)
+	return nil
+}
+
+func (m *Manager) registerNativeTools(nativeTools []tools.Tool, serverName string) []string {
+	var registeredNames []string
+	for _, t := range nativeTools {
+		if t == nil {
+			continue
+		}
+		name := t.Name()
+		if _, exists := m.registry.Get(name); exists {
+			slog.Warn("mcp.tool.name_collision",
+				"server", serverName,
+				"tool", name,
+				"action", "skipped",
+			)
+			continue
+		}
+		m.registry.Register(t)
+		registeredNames = append(registeredNames, name)
+	}
+	return registeredNames
+}
+
 // registerBridgeTools creates BridgeTools from MCP tool definitions and
 // registers them in the Manager's registry. Returns registered tool names.
 // serverID is the MCP server UUID (uuid.Nil for config-path servers).
 func (m *Manager) registerBridgeTools(ss *serverState, mcpTools []mcpgo.Tool, serverName, toolPrefix string, timeoutSec int, serverID uuid.UUID) []string {
 	var registeredNames []string
 	for _, mcpTool := range mcpTools {
-		bt := NewBridgeTool(serverName, mcpTool, &ss.clientPtr, toolPrefix, timeoutSec, &ss.connected, serverID, m.grantChecker)
+		bt := NewBridgeTool(serverName, mcpTool, &ss.clientPtr, toolPrefix, timeoutSec, &ss.connected, serverID, nil)
 
 		if _, exists := m.registry.Get(bt.Name()); exists {
 			slog.Warn("mcp.tool.name_collision",
@@ -210,7 +272,7 @@ func (m *Manager) connectViaPool(ctx context.Context, tenantID uuid.UUID, name, 
 func (m *Manager) registerPoolBridgeTools(entry *poolEntry, serverName, toolPrefix string, timeoutSec int, serverID uuid.UUID) []string {
 	var registeredNames []string
 	for _, mcpTool := range entry.tools {
-		bt := NewBridgeTool(serverName, mcpTool, &entry.state.clientPtr, toolPrefix, timeoutSec, &entry.state.connected, serverID, m.grantChecker)
+		bt := NewBridgeTool(serverName, mcpTool, &entry.state.clientPtr, toolPrefix, timeoutSec, &entry.state.connected, serverID, nil)
 
 		if _, exists := m.registry.Get(bt.Name()); exists {
 			slog.Warn("mcp.tool.name_collision",
@@ -248,6 +310,9 @@ func createClient(transportType, command string, args []string, env map[string]s
 			opts = append(opts, transport.WithHTTPHeaders(headers))
 		}
 		return mcpclient.NewStreamableHttpClient(url, opts...)
+
+	case "webdav":
+		return nil, fmt.Errorf("webdav transport is mount-only and does not expose MCP tools")
 
 	default:
 		return nil, fmt.Errorf("unsupported transport: %q", transportType)

@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"log/slog"
+	"os"
+	"runtime"
 	"strings"
 )
 
@@ -29,6 +31,21 @@ var staticCredentialEnvKeys = []string{
 	"GCP_SA_KEY",
 	"AZURE_CLIENT_SECRET",
 	"CLOUDFLARE_API_TOKEN",
+}
+
+const (
+	defaultUnixPath    = "/usr/local/bin:/usr/bin:/bin"
+	defaultWindowsPath = `C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem`
+)
+
+func currentSystemPath() string {
+	if path := os.Getenv("PATH"); path != "" {
+		return path
+	}
+	if runtime.GOOS == "windows" {
+		return defaultWindowsPath
+	}
+	return defaultUnixPath
 }
 
 // scrubCredentialEnv returns env with any KEY=VALUE pair removed whose key
@@ -61,6 +78,32 @@ func scrubCredentialEnv(env []string, dynamicKeys []string) []string {
 		out = append(out, kv)
 	}
 	return out
+}
+
+// baseHostExecEnv returns a fixed environment for host shell commands.
+// It preserves the process PATH as-is and does not inject runtime package
+// locations. Callers scrub credential variables separately.
+func baseHostExecEnv(runtimeDir string) []string {
+	if runtime.GOOS == "windows" {
+		_ = runtimeDir
+		return []string{
+			"PATH=" + currentSystemPath(),
+			"HOME=C:\\Users\\Default",
+			"LANG=en_US.UTF-8",
+			"USER=goclaw",
+			"USERNAME=goclaw",
+			"SYSTEMROOT=C:\\Windows",
+			"TEMP=C:\\Windows\\Temp",
+			"TMP=C:\\Windows\\Temp",
+		}
+	}
+	_ = runtimeDir
+	return []string{
+		"PATH=" + currentSystemPath(),
+		"HOME=/tmp",
+		"LANG=C.UTF-8",
+		"USER=goclaw",
+	}
 }
 
 // credentialEnvKeys returns the union of static deny-list keys and any

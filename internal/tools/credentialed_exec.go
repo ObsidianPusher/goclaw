@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -20,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	shellwords "github.com/mattn/go-shellwords"
 
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -338,7 +336,7 @@ func matchesBinaryVerbose(args []string, denyPatternsJSON json.RawMessage) strin
 // Credentials are injected as env vars into the child process only.
 // rawCommand is the original command string before shell-word parsing (preserves quoting).
 func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCLIBinary,
-	binary string, args []string, cwd string, sandboxKey string, rawCommand string) *Result {
+	binary string, args []string, cwd string, rawCommand string) *Result {
 
 	// Step 0: Reject NUL bytes (defense-in-depth — also checked in Execute()).
 	if strings.ContainsRune(rawCommand, '\x00') {
@@ -356,11 +354,7 @@ func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCL
 	// Step 2: Resolve binary to absolute path and verify against config
 	absPath, err := resolveAndMatchBinary(binary, cred.BinaryPath)
 	if err != nil {
-		r := credentialedPathError(binary, err)
-		if t.sandboxMgr != nil && sandboxKey != "" {
-			r.ForLLM += hintBinaryNotFound
-		}
-		return r
+		return credentialedPathError(binary, err)
 	}
 
 	// Step 3: Per-binary deny check (deny_args)
@@ -400,10 +394,7 @@ func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCL
 		timeout = 30 * time.Second
 	}
 
-	// Step 7: Execute — sandbox or host
-	if t.sandboxMgr != nil && sandboxKey != "" {
-		return t.executeCredentialedSandbox(ctx, absPath, args, cwd, sandboxKey, envMap, timeout)
-	}
+	// Step 7: Execute on host only.
 	return t.executeCredentialedHost(ctx, absPath, args, cwd, envMap, timeout)
 }
 
@@ -424,7 +415,7 @@ func (t *ExecTool) executeCredentialedHost(ctx context.Context, absPath string, 
 	setProcessGroup(cmd)
 
 	// Build env: inherit minimal PATH + HOME, add credentials
-	cmd.Env = buildCredentialedEnv(envMap)
+	cmd.Env = buildCredentialedEnv(envMap, t.runtimeDir)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -456,82 +447,36 @@ func (t *ExecTool) executeCredentialedHost(ctx context.Context, absPath string, 
 	}
 }
 
-// executeCredentialedSandbox runs a credentialed command inside a Docker sandbox.
-// Uses sandbox.WithEnv to inject credentials via docker exec -e (no shell).
-func (t *ExecTool) executeCredentialedSandbox(ctx context.Context, absPath string, args []string,
-	cwd string, sandboxKey string, envMap map[string]string, timeout time.Duration) *Result {
-
-	sb, err := t.sandboxMgr.Get(ctx, sandboxKey, t.workspace, SandboxConfigFromCtx(ctx))
-	if err != nil {
-		slog.Warn("security.credentialed_exec_sandbox_unavailable",
-			"binary", absPath, "error", err)
-		return ErrorResult("credentialed exec requires sandbox but sandbox is unavailable: " + err.Error())
-	}
-
-	// Direct exec inside sandbox: [absPath, args...] with env injection
-	command := append([]string{absPath}, args...)
-	result, err := sb.Exec(ctx, command, cwd, sandbox.WithEnv(envMap))
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("credentialed sandbox exec: %v", err))
-	}
-
-	output := result.Stdout
-	if result.Stderr != "" {
-		if output != "" {
-			output += "\n"
-		}
-		output += "STDERR:\n" + result.Stderr
-	}
-	if result.ExitCode != 0 {
-		scrubbed := ScrubCredentials(output)
-		return credentialedExecFailError(absPath, args, result.ExitCode, scrubbed+MaybeSandboxHint(result.ExitCode, scrubbed))
-	}
-	if output == "" {
-		output = "(command completed with no output)"
-	}
-	output = ScrubCredentials(output)
-	output = capExecOutput(output, execMaxOutputChars)
-	return SilentResult(output)
-}
-
 // buildCredentialedEnv creates a minimal environment with injected credentials.
-// Inherits PATH and HOME from parent process, adds credential env vars.
-// On Windows, also passes through SYSTEMROOT / TEMP / APPDATA / etc. — these
-// are not secrets and many native CLIs (gh, az, aws, npm) require them to run.
-func buildCredentialedEnv(envMap map[string]string) []string {
-	var env []string
+// It preserves the process PATH and does not inject runtime package locations.
+// On Windows, also passes through the basic shell/runtime vars native CLIs need.
+func buildCredentialedEnv(envMap map[string]string, runtimeDir string) []string {
 	if runtime.GOOS == "windows" {
-		pathDefault := "C:\\Windows\\system32;C:\\Windows;C:\\Windows\\System32\\Wbem"
-		homeDefault := os.Getenv("USERPROFILE")
-		if homeDefault == "" {
-			homeDefault = "C:\\Users\\Default"
+		_ = runtimeDir
+		env := []string{
+			"PATH=" + currentSystemPath(),
+			"HOME=C:\\Users\\Default",
+			"LANG=en_US.UTF-8",
+			"USERNAME=goclaw",
+			"SYSTEMROOT=C:\\Windows",
+			"COMSPEC=C:\\Windows\\System32\\cmd.exe",
+			"PATHEXT=.COM;.EXE;.BAT;.CMD",
+			"TEMP=C:\\Windows\\Temp",
+			"TMP=C:\\Windows\\Temp",
+			"USERPROFILE=C:\\Users\\Default",
 		}
-		env = []string{
-			"PATH=" + getenvDefault("PATH", pathDefault),
-			"HOME=" + getenvDefault("HOME", homeDefault),
-			"LANG=" + getenvDefault("LANG", "en_US.UTF-8"),
-			"USERNAME=" + getenvDefault("USERNAME", "goclaw"),
+		for k, v := range envMap {
+			env = append(env, k+"="+v)
 		}
-		// Pass through Windows runtime vars that native tools expect.
-		// Missing SYSTEMROOT breaks networking/registry in most Win32 programs.
-		for _, k := range []string{
-			"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
-			"TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-			"PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA",
-			"HOMEDRIVE", "HOMEPATH", "COMPUTERNAME",
-		} {
-			if v := os.Getenv(k); v != "" {
-				env = append(env, k+"="+v)
-			}
-		}
-	} else {
-		env = []string{
-			"PATH=" + getenvDefault("PATH", "/usr/local/bin:/usr/bin:/bin"),
-			"HOME=" + getenvDefault("HOME", "/tmp"),
-			"LANG=" + getenvDefault("LANG", "en_US.UTF-8"),
-			"USER=" + getenvDefault("USER", "goclaw"),
-		}
+		return env
 	}
+	env := []string{
+		"PATH=" + currentSystemPath(),
+		"HOME=/tmp",
+		"LANG=C.UTF-8",
+		"USER=goclaw",
+	}
+	_ = runtimeDir
 	for k, v := range envMap {
 		env = append(env, k+"="+v)
 	}
@@ -611,13 +556,6 @@ func (t *ExecTool) lookupCredentialedBinary(ctx context.Context, command string)
 }
 
 // getenvDefault returns the value of an env var, or a default if not set.
-func getenvDefault(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
 // --- Structured error helpers ---
 
 func credentialedShellOperatorError(command string, ops []string) *Result {

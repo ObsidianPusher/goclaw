@@ -8,6 +8,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // WriteFileTool writes content to a file, optionally through a sandbox container.
@@ -18,6 +19,7 @@ type WriteFileTool struct {
 	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
 	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
 	memIntc         *MemoryInterceptor          // nil = no memory routing
+	webdavResolver  func(context.Context) []webdavmount.MountInfo
 	permStore       store.ConfigPermissionStore // nil = no group write restriction
 	workspaceIntc   *WorkspaceInterceptor       // nil = no team workspace validation
 	vaultIntc       *VaultInterceptor           // nil = no vault registration
@@ -42,6 +44,11 @@ func (t *WriteFileTool) SetContextFileInterceptor(intc *ContextFileInterceptor) 
 // SetMemoryInterceptor enables virtual FS routing for memory files.
 func (t *WriteFileTool) SetMemoryInterceptor(intc *MemoryInterceptor) {
 	t.memIntc = intc
+}
+
+// SetWebDAVResolver enables mounted WebDAV resolution for /mnt/<mount>/... paths.
+func (t *WriteFileTool) SetWebDAVResolver(fn func(context.Context) []webdavmount.MountInfo) {
+	t.webdavResolver = fn
 }
 
 // SetConfigPermStore enables group write permission checks.
@@ -166,6 +173,33 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
 		return ErrorResult(err.Error())
 	}
+	if err := rejectDreamingPath(resolved); err != nil {
+		return ErrorResult(err.Error())
+	}
+
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		if client == nil {
+			return ErrorResult("failed to resolve webdav client")
+		}
+		if err := client.WriteFile(ctx, remotePath, []byte(content), appendMode); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to write webdav file: %v", err))
+		}
+		verb := "written"
+		if appendMode {
+			verb = "appended"
+		}
+		result := SilentResult(fmt.Sprintf("WebDAV file %s: %s (%d bytes)", verb, path, len(content)))
+		result.Deliverable = content
+		if deliver {
+			tmp, err := os.CreateTemp("", "goclaw-webdav-*-"+filepath.Base(path))
+			if err == nil {
+				_, _ = tmp.WriteString(content)
+				_ = tmp.Close()
+				result.Media = []bus.MediaFile{{Path: tmp.Name(), Filename: filepath.Base(tmp.Name())}}
+			}
+		}
+		return result
+	}
 
 	// Team workspace validation + delete-on-empty.
 	if t.workspaceIntc != nil {
@@ -226,4 +260,27 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 		}
 	}
 	return result
+}
+
+func (t *WriteFileTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
+	if t.webdavResolver == nil {
+		return "", false, nil
+	}
+	for _, mount := range t.webdavResolver(ctx) {
+		if rel, ok := webdavmount.RelPath(resolved, mount.MountName); ok {
+			client, err := webdavmount.NewClient(webdavmount.Config{
+				IP:        mount.IP,
+				Port:      mount.Port,
+				DAVSuffix: mount.DAVSuffix,
+				Username:  mount.Username,
+				Password:  mount.Password,
+				MountName: mount.MountName,
+			})
+			if err != nil {
+				return "", true, nil
+			}
+			return rel, true, client
+		}
+	}
+	return "", false, nil
 }

@@ -4,9 +4,7 @@ package sqlitestore
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,27 +14,17 @@ import (
 )
 
 func (s *SQLiteMemoryStore) GetDocument(ctx context.Context, agentID, userID, path string) (string, error) {
-	aid := agentID
-	var content string
-	var err error
-
-	if userID == "" {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return "", tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT content FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id IS NULL"+tc,
-			append([]any{aid, path}, tcArgs...)...).Scan(&content)
-	} else {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return "", tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT content FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id = ?"+tc,
-			append([]any{aid, path, userID}, tcArgs...)...).Scan(&content)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return "", err
 	}
+	var content string
+	err = s.db.QueryRowContext(ctx,
+		`SELECT content FROM memory_documents
+		 WHERE tenant_id = ? AND path = ?
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid.String(), path).Scan(&content)
 	if err != nil {
 		return "", err
 	}
@@ -53,39 +41,54 @@ func (s *SQLiteMemoryStore) PutDocument(ctx context.Context, agentID, userID, pa
 	if userID != "" {
 		uid = &userID
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 
-	_, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_documents WHERE tenant_id = ? AND path = ?", tid, path); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO memory_documents (id, agent_id, user_id, path, content, hash, tenant_id, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (agent_id, COALESCE(user_id, ''), path)
-		 DO UPDATE SET content = excluded.content, hash = excluded.hash,
-		               tenant_id = excluded.tenant_id, updated_at = excluded.updated_at`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, agentID, uid, path, content, hash, tid, now,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteMemoryStore) DeleteDocument(ctx context.Context, agentID, userID, path string) error {
-	var res sql.Result
-	var err error
-
-	if userID == "" {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return tcErr
-		}
-		res, err = s.db.ExecContext(ctx,
-			"DELETE FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id IS NULL"+tc,
-			append([]any{agentID, path}, tcArgs...)...)
-	} else {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return tcErr
-		}
-		res, err = s.db.ExecContext(ctx,
-			"DELETE FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id = ?"+tc,
-			append([]any{agentID, path, userID}, tcArgs...)...)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return err
 	}
+	var docID string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT id FROM memory_documents
+		 WHERE tenant_id = ? AND path = ?
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid.String(), path).Scan(&docID); err != nil {
+		return fmt.Errorf("document not found: %s", path)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_chunks_fts_precise WHERE document_id = ?", docID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_chunks_fts_trigram WHERE document_id = ?", docID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM memory_documents WHERE tenant_id = ? AND id = ?", tid.String(), docID)
 	if err != nil {
 		return err
 	}
@@ -93,30 +96,26 @@ func (s *SQLiteMemoryStore) DeleteDocument(ctx context.Context, agentID, userID,
 	if n == 0 {
 		return fmt.Errorf("document not found: %s", path)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *SQLiteMemoryStore) ListDocuments(ctx context.Context, agentID, userID string) ([]store.DocumentInfo, error) {
-	var rows *sql.Rows
-	var err error
-
-	if userID == "" {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return nil, tcErr
-		}
-		rows, err = s.db.QueryContext(ctx,
-			"SELECT path, hash, user_id, updated_at FROM memory_documents WHERE agent_id = ? AND user_id IS NULL"+tc,
-			append([]any{agentID}, tcArgs...)...)
-	} else {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return nil, tcErr
-		}
-		rows, err = s.db.QueryContext(ctx,
-			"SELECT path, hash, user_id, updated_at FROM memory_documents WHERE agent_id = ? AND (user_id IS NULL OR user_id = ?)"+tc,
-			append([]any{agentID, userID}, tcArgs...)...)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
+	rows, err := s.db.QueryContext(ctx,
+		`WITH ranked AS (
+			SELECT path, hash, user_id, updated_at,
+			       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+			  FROM memory_documents
+			 WHERE tenant_id = ?
+		)
+		SELECT path, hash, user_id, updated_at
+		  FROM ranked
+		 WHERE rn = 1
+		 ORDER BY updated_at DESC`,
+		tid.String())
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +125,7 @@ func (s *SQLiteMemoryStore) ListDocuments(ctx context.Context, agentID, userID s
 	for rows.Next() {
 		var path, hash string
 		var uid *string
-		var updatedAt time.Time
+		var updatedAt sqliteTime
 		if err := rows.Scan(&path, &hash, &uid, &updatedAt); err != nil {
 			continue
 		}
@@ -146,24 +145,17 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 	}
 
 	// Get document ID
-	var docID string
-	if userID == "" {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT id FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id IS NULL"+tc,
-			append([]any{agentID, path}, tcArgs...)...).Scan(&docID)
-	} else {
-		tc, tcArgs, tcErr := scopeClause(ctx)
-		if tcErr != nil {
-			return tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT id FROM memory_documents WHERE agent_id = ? AND path = ? AND user_id = ?"+tc,
-			append([]any{agentID, path, userID}, tcArgs...)...).Scan(&docID)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return err
 	}
+	var docID string
+	err = s.db.QueryRowContext(ctx,
+		`SELECT id FROM memory_documents
+		 WHERE tenant_id = ? AND path = ?
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid.String(), path).Scan(&docID)
 	if err != nil {
 		return err
 	}
@@ -185,14 +177,29 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 	}
 
 	chunks := memory.ChunkText(content, chunkLen, chunkOverlap)
-	if len(chunks) == 0 {
-		return nil
-	}
-
-	tid := tenantIDForInsert(ctx).String()
+	tenantID := tid.String()
 	var uid *string
 	if userID != "" {
 		uid = &userID
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_chunks WHERE document_id = ?`, docID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_chunks_fts_precise WHERE document_id = ?`, docID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_chunks_fts_trigram WHERE document_id = ?`, docID); err != nil {
+		return err
+	}
+	if len(chunks) == 0 {
+		return tx.Commit()
 	}
 
 	for _, tc := range chunks {
@@ -200,16 +207,19 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 		chunkID := uuid.Must(uuid.NewV7()).String()
 		now := time.Now().UTC()
 
-		if _, err := s.db.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO memory_chunks (id, agent_id, document_id, user_id, path, start_line, end_line, hash, text, tenant_id, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT DO NOTHING`,
-			chunkID, agentID, docID, uid, path, tc.StartLine, tc.EndLine, hash, tc.Text, tid, now,
+			chunkID, agentID, docID, uid, path, tc.StartLine, tc.EndLine, hash, tc.Text, tenantID, now,
 		); err != nil {
-			slog.Warn("memory: insert chunk failed", "path", path, "error", err)
+			return fmt.Errorf("insert memory chunk: %w", err)
 		}
 	}
-	return nil
+	if err := syncMemoryFTSChunks(ctx, tx, docID, tenantID, agentID, uid, path, chunks); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteMemoryStore) IndexAll(ctx context.Context, agentID, userID string) error {
@@ -218,7 +228,9 @@ func (s *SQLiteMemoryStore) IndexAll(ctx context.Context, agentID, userID string
 		return err
 	}
 	for _, doc := range docs {
-		s.IndexDocument(ctx, agentID, doc.UserID, doc.Path)
+		if err := s.IndexDocument(ctx, agentID, doc.UserID, doc.Path); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -233,12 +245,27 @@ func (s *SQLiteMemoryStore) ListAllDocumentsGlobal(ctx context.Context) ([]store
 		if err != nil {
 			return nil, err
 		}
-		q = `SELECT agent_id, path, hash, user_id, updated_at
-			 FROM memory_documents WHERE tenant_id = ? ORDER BY updated_at DESC`
+		q = `WITH ranked AS (
+				SELECT agent_id, path, hash, user_id, updated_at,
+				       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+				  FROM memory_documents
+				 WHERE tenant_id = ?
+			)
+			SELECT agent_id, path, hash, user_id, updated_at
+			  FROM ranked
+			 WHERE rn = 1
+			 ORDER BY updated_at DESC`
 		args = []any{tid.String()}
 	} else {
-		q = `SELECT agent_id, path, hash, user_id, updated_at
-			 FROM memory_documents ORDER BY updated_at DESC`
+		q = `WITH ranked AS (
+				SELECT agent_id, path, hash, user_id, updated_at,
+				       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+				  FROM memory_documents
+			)
+			SELECT agent_id, path, hash, user_id, updated_at
+			  FROM ranked
+			 WHERE rn = 1
+			 ORDER BY updated_at DESC`
 	}
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -251,7 +278,7 @@ func (s *SQLiteMemoryStore) ListAllDocumentsGlobal(ctx context.Context) ([]store
 	for rows.Next() {
 		var agentID, path, hash string
 		var uid *string
-		var updatedAt time.Time
+		var updatedAt sqliteTime
 		if err := rows.Scan(&agentID, &path, &hash, &uid, &updatedAt); err != nil {
 			continue
 		}
@@ -265,17 +292,25 @@ func (s *SQLiteMemoryStore) ListAllDocumentsGlobal(ctx context.Context) ([]store
 	return result, nil
 }
 
-// ListAllDocuments returns all documents for an agent across all users.
+// ListAllDocuments returns all documents visible in the current tenant.
 func (s *SQLiteMemoryStore) ListAllDocuments(ctx context.Context, agentID string) ([]store.DocumentInfo, error) {
-	tc, tcArgs, err := scopeClause(ctx)
+	_ = agentID
+	tid, err := requireTenantID(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT agent_id, path, hash, user_id, updated_at
-		 FROM memory_documents WHERE agent_id = ?`+tc+`
+		`WITH ranked AS (
+			SELECT agent_id, path, hash, user_id, updated_at,
+			       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+			  FROM memory_documents
+			 WHERE tenant_id = ?
+		)
+		SELECT agent_id, path, hash, user_id, updated_at
+		  FROM ranked
+		 WHERE rn = 1
 		 ORDER BY updated_at DESC`,
-		append([]any{agentID}, tcArgs...)...)
+		tid.String())
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +320,7 @@ func (s *SQLiteMemoryStore) ListAllDocuments(ctx context.Context, agentID string
 	for rows.Next() {
 		var aID, path, hash string
 		var uid *string
-		var updatedAt time.Time
+		var updatedAt sqliteTime
 		if err := rows.Scan(&aID, &path, &hash, &uid, &updatedAt); err != nil {
 			continue
 		}
@@ -302,39 +337,22 @@ func (s *SQLiteMemoryStore) ListAllDocuments(ctx context.Context, agentID string
 // GetDocumentDetail returns full document info with chunk count.
 // EmbeddedCount is always 0 (no embedding column in SQLite).
 func (s *SQLiteMemoryStore) GetDocumentDetail(ctx context.Context, agentID, userID, path string) (*store.DocumentDetail, error) {
-	var q string
-	var args []any
-
-	if userID == "" {
-		tc, tcArgs, err := scopeClauseAlias(ctx, "d")
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT d.path, d.content, d.hash, d.user_id, d.created_at, d.updated_at,
-				COUNT(c.id) AS chunk_count
-			 FROM memory_documents d
-			 LEFT JOIN memory_chunks c ON c.document_id = d.id
-			 WHERE d.agent_id = ? AND d.path = ? AND d.user_id IS NULL` + tc + `
-			 GROUP BY d.id`
-		args = append([]any{agentID, path}, tcArgs...)
-	} else {
-		tc, tcArgs, err := scopeClauseAlias(ctx, "d")
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT d.path, d.content, d.hash, d.user_id, d.created_at, d.updated_at,
-				COUNT(c.id) AS chunk_count
-			 FROM memory_documents d
-			 LEFT JOIN memory_chunks c ON c.document_id = d.id
-			 WHERE d.agent_id = ? AND d.path = ? AND d.user_id = ?` + tc + `
-			 GROUP BY d.id`
-		args = append([]any{agentID, path, userID}, tcArgs...)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
-
+	q := `SELECT d.path, d.content, d.hash, d.user_id, d.created_at, d.updated_at,
+			COUNT(c.id) AS chunk_count
+		 FROM memory_documents d
+		 LEFT JOIN memory_chunks c ON c.document_id = d.id
+		 WHERE d.tenant_id = ? AND d.path = ?
+		 GROUP BY d.id
+		 ORDER BY d.updated_at DESC, d.created_at DESC, d.id DESC
+		 LIMIT 1`
 	var detail store.DocumentDetail
 	var uid *string
-	var createdAt, updatedAt time.Time
-	err := s.db.QueryRowContext(ctx, q, args...).Scan(
+	var createdAt, updatedAt sqliteTime
+	err = s.db.QueryRowContext(ctx, q, tid.String(), path).Scan(
 		&detail.Path, &detail.Content, &detail.Hash, &uid,
 		&createdAt, &updatedAt, &detail.ChunkCount,
 	)
@@ -344,42 +362,32 @@ func (s *SQLiteMemoryStore) GetDocumentDetail(ctx context.Context, agentID, user
 	if uid != nil {
 		detail.UserID = *uid
 	}
-	detail.CreatedAt = createdAt.UnixMilli()
-	detail.UpdatedAt = updatedAt.UnixMilli()
+	detail.CreatedAt = createdAt.Time.UnixMilli()
+	detail.UpdatedAt = updatedAt.Time.UnixMilli()
 	// EmbeddedCount always 0 — no embedding column in SQLite
 	return &detail, nil
 }
 
-// ListChunks returns chunks for a document identified by agent, user, and path.
+// ListChunks returns chunks for a document identified by tenant and path.
 func (s *SQLiteMemoryStore) ListChunks(ctx context.Context, agentID, userID, path string) ([]store.ChunkInfo, error) {
-	var q string
-	var args []any
-
-	if userID == "" {
-		tc, tcArgs, err := scopeClauseAlias(ctx, "d")
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT c.id, c.start_line, c.end_line, c.text
-			 FROM memory_chunks c
-			 JOIN memory_documents d ON c.document_id = d.id
-			 WHERE d.agent_id = ? AND d.path = ? AND d.user_id IS NULL` + tc + `
-			 ORDER BY c.start_line`
-		args = append([]any{agentID, path}, tcArgs...)
-	} else {
-		tc, tcArgs, err := scopeClauseAlias(ctx, "d")
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT c.id, c.start_line, c.end_line, c.text
-			 FROM memory_chunks c
-			 JOIN memory_documents d ON c.document_id = d.id
-			 WHERE d.agent_id = ? AND d.path = ? AND d.user_id = ?` + tc + `
-			 ORDER BY c.start_line`
-		args = append([]any{agentID, path, userID}, tcArgs...)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
-
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	q := `SELECT c.id, c.start_line, c.end_line, c.text
+			FROM memory_chunks c
+			JOIN (
+				SELECT id, path
+				  FROM (
+					SELECT id, path, updated_at, created_at,
+					       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+					  FROM memory_documents
+					 WHERE tenant_id = ? AND path = ?
+				)
+				WHERE rn = 1
+			) d ON c.document_id = d.id
+			ORDER BY c.start_line`
+	rows, err := s.db.QueryContext(ctx, q, tid.String(), path)
 	if err != nil {
 		return nil, err
 	}

@@ -22,7 +22,7 @@ func testExecToolFromGatewaySetup(t *testing.T, workspace, dataDir string) *tool
 	cfg.Tools.Browser.Enabled = false
 
 	providerRegistry := providers.NewRegistry(nil)
-	toolsReg, _, _, _, _, _, _, _, _, _, _, _ := setupToolRegistry(cfg, workspace, providerRegistry)
+	toolsReg, _, _, _, _, _, _, _, _, _, _ := setupToolRegistry(cfg, nil, workspace, providerRegistry)
 
 	execToolAny, ok := toolsReg.Get("exec")
 	if !ok {
@@ -140,5 +140,29 @@ func TestSetupToolRegistryExecWorkspacePaths(t *testing.T) {
 				t.Fatalf("expected output to contain quoted file path, got: %s", result.ForLLM)
 			}
 		})
+	}
+}
+
+func TestSetupToolRegistryExecRunsWithoutSandbox(t *testing.T) {
+	dataDir := t.TempDir()
+	workspace := filepath.Join(dataDir, "personal")
+	if err := os.MkdirAll(workspace, 0755); err != nil {
+		t.Fatalf("MkdirAll(%q) error = %v", workspace, err)
+	}
+
+	execTool := testExecToolFromGatewaySetup(t, workspace, dataDir)
+	ctx := tools.WithToolWorkspace(context.Background(), workspace)
+
+	result := execTool.Execute(ctx, map[string]any{
+		"command": "printf ok",
+	})
+	if result == nil {
+		t.Fatal("expected result")
+	}
+	if result.IsError {
+		t.Fatalf("expected host exec success, got error: %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "ok") {
+		t.Fatalf("expected host exec output, got: %s", result.ForLLM)
 	}
 }

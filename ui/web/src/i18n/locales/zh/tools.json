@@ -11,7 +11,6 @@
       "scheduling": "调度",
       "sessions": "Session",
       "skills": "Skill",
-      "subagents": "Agent",
       "teams": "Team",
       "web": "网页"
     },
@@ -175,6 +174,17 @@
       "failedToggle": "更新工具失败",
       "toggled": "工具已更新"
     },
+    "lite": {
+      "title": "Lite 兼容报告",
+      "description": "Lite 模式会保留可兼容的功能，并隐藏在当前版本中有意不开放的能力。",
+      "enabledTitle": "已启用 / 兼容开放",
+      "enabledInstall": "技能安装已通过 publish_skill / install_skill 开放。",
+      "enabledSearch": "所有 Agent 和对话都可以使用技能搜索。",
+      "enabledTeam": "团队任务保持可用，但遵循 Lite 的动作限制。",
+      "hiddenTitle": "已隐藏 / 保持限制",
+      "hiddenManage": "技能自管理（skill_manage）在 Lite 中保持隐藏。",
+      "hiddenNote": "如果某项功能无法在 Lite 中安全实现，会保持隐藏并在这里汇报。"
+    },
     "toolCount": "{{count}} 个工具",
     "toolCountPlural": "{{count}} 个工具",
     "descriptions": {
@@ -203,7 +213,6 @@
       "sessions_send": "代表Agent向活跃聊天Session发送消息",
       "message": "向已连接渠道（Telegram、Discord等）上的用户发送主动消息",
       "cron": "使用cron表达式、定时或间隔调度或管理定期任务",
-      "spawn": "生成子Agent进行后台工作",
       "skill_search": "按关键字或描述搜索可用Skill以找到相关能力",
       "use_skill": "激活Skill以使用其专业能力（追踪标记）",
       "team_tasks": "查看、创建、更新和完成团队任务板上的任务"

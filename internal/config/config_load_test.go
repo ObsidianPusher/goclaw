@@ -84,44 +84,45 @@ func TestLoad_InvalidJSON5(t *testing.T) {
 	}
 }
 
-// --- Env var override precedence ---
+// --- File values override defaults ---
 
-func TestLoad_EnvVarOverrides(t *testing.T) {
+func TestLoad_FileValuesOverride(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json5")
-	os.WriteFile(cfgPath, []byte(`{"gateway":{"port":8080}}`), 0644)
-
-	// Env override should win
-	t.Setenv("GOCLAW_PORT", "7777")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"port":7777}}`), 0644)
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
 	if cfg.Gateway.Port != 7777 {
-		t.Fatalf("env override: got port %d, want 7777", cfg.Gateway.Port)
+		t.Fatalf("file override: got port %d, want 7777", cfg.Gateway.Port)
 	}
 }
 
-func TestLoad_EnvVarOverrides_InvalidPort(t *testing.T) {
-	t.Setenv("GOCLAW_PORT", "not-a-number")
+func TestLoad_InvalidPortFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"port":0}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
-	// Invalid port should keep default
+	// Invalid/zero port should keep default
 	if cfg.Gateway.Port != 18790 {
-		t.Fatalf("invalid port env should keep default: got %d", cfg.Gateway.Port)
+		t.Fatalf("invalid port should keep default: got %d", cfg.Gateway.Port)
 	}
 }
 
-// --- Env var for API keys ---
+// --- File values for API keys ---
 
-func TestLoad_EnvVarAPIKeys(t *testing.T) {
-	t.Setenv("GOCLAW_ANTHROPIC_API_KEY", "sk-test-key")
+func TestLoad_FileAPIKeys(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"providers":{"anthropic":{"api_key":"sk-test-key"}}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
@@ -162,12 +163,14 @@ func TestLoad_AllowedOrigins_JSON5(t *testing.T) {
 	}
 }
 
-// --- Allowed origins from env var ---
+// --- Allowed origins from file ---
 
-func TestLoad_AllowedOrigins_EnvVar(t *testing.T) {
-	t.Setenv("GOCLAW_ALLOWED_ORIGINS", " https://a.com , https://b.com ")
+func TestLoad_AllowedOrigins_File(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"allowed_origins":["https://a.com","https://b.com"]}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
@@ -179,20 +182,17 @@ func TestLoad_AllowedOrigins_EnvVar(t *testing.T) {
 	}
 }
 
-func TestLoad_AllowedOrigins_EnvVar_OverridesFile(t *testing.T) {
+func TestLoad_AllowedOrigins_FilePreserved(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json5")
 	os.WriteFile(cfgPath, []byte(`{"gateway":{"allowed_origins":["https://file.com"]}}`), 0644)
-
-	// Env var should override file value
-	t.Setenv("GOCLAW_ALLOWED_ORIGINS", "https://env.com")
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
-	if len(cfg.Gateway.AllowedOrigins) != 1 || cfg.Gateway.AllowedOrigins[0] != "https://env.com" {
-		t.Fatalf("env should override file: got %v", cfg.Gateway.AllowedOrigins)
+	if len(cfg.Gateway.AllowedOrigins) != 1 || cfg.Gateway.AllowedOrigins[0] != "https://file.com" {
+		t.Fatalf("file should be preserved: got %v", cfg.Gateway.AllowedOrigins)
 	}
 }
 
@@ -235,9 +235,11 @@ func TestFlexibleStringSlice_EmptyArray(t *testing.T) {
 // --- Owner IDs parsing ---
 
 func TestLoad_OwnerIDsParsing(t *testing.T) {
-	t.Setenv("GOCLAW_OWNER_IDS", " alice , bob , charlie ")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"owner_ids":[" alice "," bob ","charlie "]}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
@@ -250,9 +252,11 @@ func TestLoad_OwnerIDsParsing(t *testing.T) {
 }
 
 func TestLoad_OwnerIDsEmpty(t *testing.T) {
-	t.Setenv("GOCLAW_OWNER_IDS", "")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"owner_ids":[]}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}

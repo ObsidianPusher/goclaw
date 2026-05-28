@@ -137,12 +137,7 @@ func detectContainerID() string {
 		}
 	}
 
-	// Strategy 2: HOSTNAME env var (common Docker default).
-	if h := os.Getenv("HOSTNAME"); h != "" {
-		return h
-	}
-
-	// Strategy 3: os.Hostname() fallback.
+	// Strategy 2: os.Hostname() fallback.
 	if h, err := os.Hostname(); err == nil && h != "" {
 		return h
 	}

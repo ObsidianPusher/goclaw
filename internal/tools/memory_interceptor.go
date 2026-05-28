@@ -24,16 +24,16 @@ func effectiveWorkspace(ctx context.Context, baseWorkspace string) string {
 	return baseWorkspace
 }
 
-// isMemoryDir checks if a path refers to the memory directory itself.
-// Handles "memory", "./memory", "/workspace/memory" etc.
+// isMemoryDir checks if a path refers to a memory directory itself.
+// Handles "memory", "./memory", and "/workspace/memory".
 func isMemoryDir(path, workspace string) bool {
 	clean := filepath.Clean(path)
 	if clean == "memory" {
 		return true
 	}
 	if workspace != "" && filepath.IsAbs(clean) {
-		expected := filepath.Join(filepath.Clean(workspace), "memory")
-		return clean == expected
+		ws := filepath.Clean(workspace)
+		return clean == filepath.Join(ws, "memory")
 	}
 	return false
 }
@@ -111,22 +111,8 @@ func (m *MemoryInterceptor) ReadFile(ctx context.Context, path string) (string, 
 	userID := store.MemoryUserID(ctx)
 	agentStr := agentID.String()
 
-	// Try per-user first, then global
 	content, err := m.memStore.GetDocument(ctx, agentStr, userID, relPath)
-	if err != nil && userID != "" {
-		content, err = m.memStore.GetDocument(ctx, agentStr, "", relPath)
-	}
 	if err != nil {
-		// Not found in own memory — try leader's memory as fallback (team members only).
-		if leaderID := LeaderAgentIDFromCtx(ctx); leaderID != "" && leaderID != agentStr {
-			leaderContent, lerr := m.memStore.GetDocument(ctx, leaderID, userID, relPath)
-			if lerr != nil && userID != "" {
-				leaderContent, lerr = m.memStore.GetDocument(ctx, leaderID, "", relPath)
-			}
-			if lerr == nil && leaderContent != "" {
-				return leaderContent, true, nil
-			}
-		}
 		slog.Debug("memory interceptor: document not found", "path", path, "agent", agentStr)
 		return "", true, nil
 	}
@@ -156,12 +142,7 @@ func (m *MemoryInterceptor) WriteFile(ctx context.Context, path, content string,
 		return MemoryWriteResult{}, nil // no agent context
 	}
 
-	// Block memory writes for team members — memory is leader-only.
 	agentStr := agentID.String()
-	if leaderID := LeaderAgentIDFromCtx(ctx); leaderID != "" && leaderID != agentStr {
-		return MemoryWriteResult{Handled: true}, fmt.Errorf(
-			"memory is read-only for team members — only the team leader can save memory files")
-	}
 
 	// Normalize absolute path to workspace-relative for DB storage
 	relPath := normalizeToRelative(path, ws)
@@ -227,24 +208,6 @@ func (m *MemoryInterceptor) ListFiles(ctx context.Context, path string) (string,
 	docs, err := m.memStore.ListDocuments(ctx, agentStr, userID)
 	if err != nil {
 		return "", true, err
-	}
-
-	// Merge leader's documents for team members (fallback, deduplicate by path).
-	if leaderID := LeaderAgentIDFromCtx(ctx); leaderID != "" && leaderID != agentStr {
-		seen := make(map[string]bool, len(docs))
-		for _, d := range docs {
-			seen[d.Path] = true
-		}
-		leaderDocs, _ := m.memStore.ListDocuments(ctx, leaderID, userID)
-		// Also try global scope if per-user returned nothing.
-		if len(leaderDocs) == 0 && userID != "" {
-			leaderDocs, _ = m.memStore.ListDocuments(ctx, leaderID, "")
-		}
-		for _, d := range leaderDocs {
-			if !seen[d.Path] {
-				docs = append(docs, d)
-			}
-		}
 	}
 
 	if len(docs) == 0 {

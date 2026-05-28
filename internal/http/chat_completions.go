@@ -199,7 +199,7 @@ func (h *ChatCompletionsHandler) handleNonStream(w http.ResponseWriter, r *http.
 		Model:   model,
 		Choices: []chatChoice{{
 			Index:        0,
-			Message:      &chatMessage{Role: "assistant", Content: SignFileURLs(result.Content, FileSigningKey())},
+			Message:      &chatMessage{Role: "assistant", Content: SignFileURLsWithWorkspace(result.Content, result.Workspace, FileSigningKey())},
 			FinishReason: "stop",
 		}},
 	}
@@ -251,7 +251,7 @@ func (h *ChatCompletionsHandler) handleStream(w http.ResponseWriter, r *http.Req
 		writeSSEChunk(w, flusher, completionID, model, &chatMessage{Content: "Error: " + err.Error()}, "stop")
 	} else {
 		// Send content chunk
-		writeSSEChunk(w, flusher, completionID, model, &chatMessage{Content: SignFileURLs(result.Content, FileSigningKey())}, "stop")
+		writeSSEChunk(w, flusher, completionID, model, &chatMessage{Content: SignFileURLsWithWorkspace(result.Content, result.Workspace, FileSigningKey())}, "stop")
 	}
 
 	// Send [DONE]

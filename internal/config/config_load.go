@@ -1,13 +1,14 @@
 package config
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/titanous/json5"
@@ -16,10 +17,14 @@ import (
 // Default returns a Config with sensible defaults.
 func Default() *Config {
 	return &Config{
-		DataDir: "~/.goclaw/data",
+		DataDir: "./data",
+		Runtime: RuntimeConfig{
+			LogLevel:      "info",
+			MigrationsDir: "./migrations",
+		},
 		Agents: AgentsConfig{
 			Defaults: AgentDefaults{
-				Workspace:           "~/.goclaw/workspace",
+				Workspace:           "./workspace",
 				RestrictToWorkspace: true,
 				Provider:            "anthropic",
 				Model:               "claude-sonnet-4-5-20250929",
@@ -45,6 +50,10 @@ func Default() *Config {
 			MaxMessageChars: DefaultMaxMessageChars,
 			RateLimitRPM:    20,
 		},
+		Database: DatabaseConfig{
+			StorageBackend: "sqlite",
+			SQLitePath:     "./data/goclaw.db",
+		},
 		Tools: ToolsConfig{
 			Browser: BrowserToolConfig{
 				Enabled:  true,
@@ -56,18 +65,55 @@ func Default() *Config {
 			},
 			RateLimitPerHour: 150,
 		},
+		Packages: PackagesConfig{
+			GitHub: GitHubPackagesConfig{
+				BinDir:         "./data/.runtime/bin",
+				ManifestPath:   "./data/.runtime/github-packages.json",
+				MaxAssetSizeMB: 200,
+			},
+		},
 		Sessions: SessionsConfig{},
+		Skills: SkillsConfig{
+			StorageDir: "./data/skills-store",
+			GlobalDir:  "./data/skills",
+			BuiltinDir: "./bundled-skills",
+			RuntimeDir: "./data/.runtime",
+		},
+		Scheduler: SchedulerConfig{
+			Lanes: defaultSchedulerLanes(),
+		},
 	}
 }
 
-// Load reads config from a JSON file, then overlays env vars.
+func defaultSchedulerLanes() []SchedulerLaneConfig {
+	return []SchedulerLaneConfig{
+		{Name: "main", Concurrency: 30},
+		{Name: "subagent", Concurrency: 50},
+		{Name: "team", Concurrency: 100},
+		{Name: "cron", Concurrency: 30},
+	}
+}
+
+func randomHexToken(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
+}
+
+// Load reads config from a JSON file and fills any missing defaults.
 func Load(path string) (*Config, error) {
 	cfg := Default()
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			cfg.applyEnvOverrides()
+			cfg.ensureGeneratedDefaults()
+			if err := Save(path, cfg); err != nil {
+				slog.Warn("create default config failed; returning in-memory defaults", "path", path, "error", err)
+				return cfg, nil
+			}
 			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config: %w", err)
@@ -77,58 +123,73 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
-	cfg.applyEnvOverrides()
+	cfg.normalizeLoadedConfig()
+	cfg.ensureGeneratedDefaults()
 	return cfg, nil
 }
 
-// applyEnvOverrides overlays env vars onto the config.
-// Env vars take precedence over file values.
-func (c *Config) applyEnvOverrides() {
-	envStr := func(key string, dst *string) {
-		if v := os.Getenv(key); v != "" {
-			*dst = v
+func (c *Config) normalizeLoadedConfig() {
+	if c.Database.StorageBackend == "" {
+		c.Database.StorageBackend = "sqlite"
+	}
+	if c.Database.SQLitePath == "" {
+		c.Database.SQLitePath = "./data/goclaw.db"
+	}
+	if c.Runtime.LogLevel == "" {
+		c.Runtime.LogLevel = "info"
+	}
+	if c.Runtime.MigrationsDir == "" {
+		c.Runtime.MigrationsDir = "./migrations"
+	}
+	if len(c.Scheduler.Lanes) == 0 {
+		c.Scheduler.Lanes = defaultSchedulerLanes()
+	} else {
+		for i := range c.Scheduler.Lanes {
+			c.Scheduler.Lanes[i].Name = strings.TrimSpace(c.Scheduler.Lanes[i].Name)
+			if c.Scheduler.Lanes[i].Concurrency <= 0 {
+				c.Scheduler.Lanes[i].Concurrency = 2
+			}
 		}
 	}
-	envStr("GOCLAW_ANTHROPIC_API_KEY", &c.Providers.Anthropic.APIKey)
-	envStr("GOCLAW_ANTHROPIC_BASE_URL", &c.Providers.Anthropic.APIBase)
-	envStr("GOCLAW_OPENAI_API_KEY", &c.Providers.OpenAI.APIKey)
-	envStr("GOCLAW_OPENAI_BASE_URL", &c.Providers.OpenAI.APIBase)
-	envStr("GOCLAW_OPENROUTER_API_KEY", &c.Providers.OpenRouter.APIKey)
-	envStr("GOCLAW_GROQ_API_KEY", &c.Providers.Groq.APIKey)
-	envStr("GOCLAW_DEEPSEEK_API_KEY", &c.Providers.DeepSeek.APIKey)
-	envStr("GOCLAW_GEMINI_API_KEY", &c.Providers.Gemini.APIKey)
-	envStr("GOCLAW_MISTRAL_API_KEY", &c.Providers.Mistral.APIKey)
-	envStr("GOCLAW_XAI_API_KEY", &c.Providers.XAI.APIKey)
-	envStr("GOCLAW_MINIMAX_API_KEY", &c.Providers.MiniMax.APIKey)
-	envStr("GOCLAW_COHERE_API_KEY", &c.Providers.Cohere.APIKey)
-	envStr("GOCLAW_PERPLEXITY_API_KEY", &c.Providers.Perplexity.APIKey)
-	envStr("GOCLAW_DASHSCOPE_API_KEY", &c.Providers.DashScope.APIKey)
-	envStr("GOCLAW_BAILIAN_API_KEY", &c.Providers.Bailian.APIKey)
-	envStr("GOCLAW_ZAI_API_KEY", &c.Providers.Zai.APIKey)
-	envStr("GOCLAW_ZAI_CODING_API_KEY", &c.Providers.ZaiCoding.APIKey)
-	envStr("GOCLAW_OLLAMA_HOST", &c.Providers.Ollama.Host)
-	envStr("GOCLAW_OLLAMA_CLOUD_API_KEY", &c.Providers.OllamaCloud.APIKey)
-	envStr("GOCLAW_OLLAMA_CLOUD_API_BASE", &c.Providers.OllamaCloud.APIBase)
-	envStr("GOCLAW_GATEWAY_TOKEN", &c.Gateway.Token)
-	envStr("GOCLAW_TELEGRAM_TOKEN", &c.Channels.Telegram.Token)
-	envStr("GOCLAW_DISCORD_TOKEN", &c.Channels.Discord.Token)
-	envStr("GOCLAW_ZALO_TOKEN", &c.Channels.Zalo.Token)
-	envStr("GOCLAW_LARK_APP_ID", &c.Channels.Feishu.AppID)
-	envStr("GOCLAW_LARK_APP_SECRET", &c.Channels.Feishu.AppSecret)
-	envStr("GOCLAW_LARK_ENCRYPT_KEY", &c.Channels.Feishu.EncryptKey)
-	envStr("GOCLAW_LARK_VERIFICATION_TOKEN", &c.Channels.Feishu.VerificationToken)
-	// WhatsApp no longer needs bridge_url — runs natively via whatsmeow.
-	envStr("GOCLAW_SLACK_BOT_TOKEN", &c.Channels.Slack.BotToken)
-	envStr("GOCLAW_SLACK_APP_TOKEN", &c.Channels.Slack.AppToken)
-	envStr("GOCLAW_SLACK_USER_TOKEN", &c.Channels.Slack.UserToken)
-
-	// TTS secrets
-	envStr("GOCLAW_TTS_OPENAI_API_KEY", &c.Tts.OpenAI.APIKey)
-	envStr("GOCLAW_TTS_ELEVENLABS_API_KEY", &c.Tts.ElevenLabs.APIKey)
-	envStr("GOCLAW_TTS_MINIMAX_API_KEY", &c.Tts.MiniMax.APIKey)
-	envStr("GOCLAW_TTS_MINIMAX_GROUP_ID", &c.Tts.MiniMax.GroupID)
-
-	// Auto-enable channels if credentials are provided via env
+	if c.Gateway.Host == "" {
+		c.Gateway.Host = "0.0.0.0"
+	}
+	if c.Gateway.Port == 0 {
+		c.Gateway.Port = 18790
+	}
+	if c.DataDir == "" {
+		c.DataDir = "./data"
+	}
+	if c.Agents.Defaults.Workspace == "" {
+		c.Agents.Defaults.Workspace = "./workspace"
+	}
+	if c.Agents.Defaults.Provider == "" {
+		c.Agents.Defaults.Provider = "anthropic"
+	}
+	if c.Agents.Defaults.Model == "" {
+		c.Agents.Defaults.Model = "claude-sonnet-4-5-20250929"
+	}
+	if c.Skills.StorageDir == "" {
+		c.Skills.StorageDir = "./data/skills-store"
+	}
+	if c.Skills.GlobalDir == "" {
+		c.Skills.GlobalDir = "./data/skills"
+	}
+	if c.Skills.BuiltinDir == "" {
+		c.Skills.BuiltinDir = "./bundled-skills"
+	}
+	if c.Skills.RuntimeDir == "" {
+		c.Skills.RuntimeDir = "./data/.runtime"
+	}
+	if c.Packages.GitHub.BinDir == "" {
+		c.Packages.GitHub.BinDir = "./data/.runtime/bin"
+	}
+	if c.Packages.GitHub.ManifestPath == "" {
+		c.Packages.GitHub.ManifestPath = "./data/.runtime/github-packages.json"
+	}
+	if c.Packages.GitHub.MaxAssetSizeMB <= 0 {
+		c.Packages.GitHub.MaxAssetSizeMB = 200
+	}
 	if c.Channels.Telegram.Token != "" {
 		c.Channels.Telegram.Enabled = true
 	}
@@ -141,142 +202,40 @@ func (c *Config) applyEnvOverrides() {
 	if c.Channels.Feishu.AppID != "" && c.Channels.Feishu.AppSecret != "" {
 		c.Channels.Feishu.Enabled = true
 	}
-	// WhatsApp is enabled via config or DB instances (no bridge_url needed).
 	if c.Channels.Slack.BotToken != "" && c.Channels.Slack.AppToken != "" {
 		c.Channels.Slack.Enabled = true
 	}
-
-	// Claude CLI provider
-	envStr("GOCLAW_CLAUDE_CLI_PATH", &c.Providers.ClaudeCLI.CLIPath)
-	envStr("GOCLAW_CLAUDE_CLI_MODEL", &c.Providers.ClaudeCLI.Model)
-	envStr("GOCLAW_CLAUDE_CLI_WORK_DIR", &c.Providers.ClaudeCLI.BaseWorkDir)
-
-	// Default provider/model: env is fallback only (applied when config has no value).
-	// The onboard wizard sets these in .env for initial bootstrap; once the user
-	// saves a provider/model via the Dashboard, the config-file value wins.
-	envFallback := func(key string, dst *string) {
-		if *dst == "" {
-			if v := os.Getenv(key); v != "" {
-				*dst = v
-			}
-		}
-	}
-	envFallback("GOCLAW_PROVIDER", &c.Agents.Defaults.Provider)
-	envFallback("GOCLAW_MODEL", &c.Agents.Defaults.Model)
-
-	// Data directory, workspace & sessions
-	envStr("GOCLAW_DATA_DIR", &c.DataDir)
-	envStr("GOCLAW_WORKSPACE", &c.Agents.Defaults.Workspace)
-
-	// Gateway host/port
-	envStr("GOCLAW_HOST", &c.Gateway.Host)
-	if v := os.Getenv("GOCLAW_PORT"); v != "" {
-		if port, err := strconv.Atoi(v); err == nil && port > 0 {
-			c.Gateway.Port = port
-		}
-	}
-
-	// Database
-	envStr("GOCLAW_POSTGRES_DSN", &c.Database.PostgresDSN)
-	envStr("GOCLAW_REDIS_DSN", &c.Database.RedisDSN)
-	envStr("GOCLAW_STORAGE_BACKEND", &c.Database.StorageBackend)
-	envStr("GOCLAW_SQLITE_PATH", &c.Database.SQLitePath)
-
-	// Deprecation warning for GOCLAW_MODE (removed — PostgreSQL is always active)
-	if v := os.Getenv("GOCLAW_MODE"); v != "" {
-		slog.Warn("GOCLAW_MODE is deprecated; managed mode is now the only mode", "value", v)
-	}
-
-	// Telemetry
-	envStr("GOCLAW_TELEMETRY_ENDPOINT", &c.Telemetry.Endpoint)
-	envStr("GOCLAW_TELEMETRY_PROTOCOL", &c.Telemetry.Protocol)
-	envStr("GOCLAW_TELEMETRY_SERVICE_NAME", &c.Telemetry.ServiceName)
-	if v := os.Getenv("GOCLAW_TELEMETRY_ENABLED"); v != "" {
-		c.Telemetry.Enabled = v == "true" || v == "1"
-	}
-	if v := os.Getenv("GOCLAW_TELEMETRY_INSECURE"); v != "" {
-		c.Telemetry.Insecure = v == "true" || v == "1"
-	}
-
-	// Owner IDs from env (comma-separated, whitespace-trimmed)
-	if v := os.Getenv("GOCLAW_OWNER_IDS"); v != "" {
-		var ids []string
-		for id := range strings.SplitSeq(v, ",") {
-			if trimmed := strings.TrimSpace(id); trimmed != "" {
-				ids = append(ids, trimmed)
-			}
-		}
-		c.Gateway.OwnerIDs = ids
-	}
-
-	// Allowed origins from env (comma-separated, whitespace-trimmed)
-	if v := os.Getenv("GOCLAW_ALLOWED_ORIGINS"); v != "" {
-		var origins []string
-		for origin := range strings.SplitSeq(v, ",") {
-			if trimmed := strings.TrimSpace(origin); trimmed != "" {
-				origins = append(origins, trimmed)
-			}
-		}
-		c.Gateway.AllowedOrigins = origins
-	}
-
-	// Tailscale (tsnet)
-	envStr("GOCLAW_TSNET_HOSTNAME", &c.Tailscale.Hostname)
-	envStr("GOCLAW_TSNET_AUTH_KEY", &c.Tailscale.AuthKey)
-	envStr("GOCLAW_TSNET_DIR", &c.Tailscale.StateDir)
-
-	// Sandbox (for Docker-compose sandbox overlay)
-	ensureSandbox := func() {
-		if c.Agents.Defaults.Sandbox == nil {
-			c.Agents.Defaults.Sandbox = &SandboxConfig{}
-		}
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_MODE"); v != "" {
-		ensureSandbox()
-		c.Agents.Defaults.Sandbox.Mode = v
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_IMAGE"); v != "" {
-		ensureSandbox()
-		c.Agents.Defaults.Sandbox.Image = v
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_WORKSPACE_ACCESS"); v != "" {
-		ensureSandbox()
-		c.Agents.Defaults.Sandbox.WorkspaceAccess = v
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_SCOPE"); v != "" {
-		ensureSandbox()
-		c.Agents.Defaults.Sandbox.Scope = v
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_MEMORY_MB"); v != "" {
-		ensureSandbox()
-		if mb, err := strconv.Atoi(v); err == nil && mb > 0 {
-			c.Agents.Defaults.Sandbox.MemoryMB = mb
-		}
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_CPUS"); v != "" {
-		ensureSandbox()
-		if cpus, err := strconv.ParseFloat(v, 64); err == nil && cpus > 0 {
-			c.Agents.Defaults.Sandbox.CPUs = cpus
-		}
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_TIMEOUT_SEC"); v != "" {
-		ensureSandbox()
-		if sec, err := strconv.Atoi(v); err == nil && sec > 0 {
-			c.Agents.Defaults.Sandbox.TimeoutSec = sec
-		}
-	}
-	if v := os.Getenv("GOCLAW_SANDBOX_NETWORK"); v != "" {
-		ensureSandbox()
-		c.Agents.Defaults.Sandbox.NetworkEnabled = v == "true" || v == "1"
-	}
-
-	// Browser (for Docker-compose browser sidecar overlay)
-	envStr("GOCLAW_BROWSER_REMOTE_URL", &c.Tools.Browser.RemoteURL)
 	if c.Tools.Browser.RemoteURL != "" {
 		c.Tools.Browser.Enabled = true
 	}
+	c.Gateway.OwnerIDs = trimCleanStrings(c.Gateway.OwnerIDs)
+	c.Gateway.AllowedOrigins = trimCleanStrings(c.Gateway.AllowedOrigins)
 }
 
+func (c *Config) ensureGeneratedDefaults() {
+	if c.Gateway.Token == "" {
+		c.Gateway.Token = randomHexToken(16)
+	}
+	if c.Database.EncryptionKey == "" {
+		c.Database.EncryptionKey = randomHexToken(32)
+	}
+}
+
+func trimCleanStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // Save writes the config to a JSON file.
 func Save(path string, cfg *Config) error {
@@ -309,23 +268,97 @@ func (c *Config) Hash() string {
 func (c *Config) ResolvedDataDir() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return ExpandHome(c.DataDir)
-}
-
-// ResolvedDataDirFromEnv returns the data dir from GOCLAW_DATA_DIR env or default.
-// Use this in packages that don't have access to a Config instance.
-func ResolvedDataDirFromEnv() string {
-	if v := os.Getenv("GOCLAW_DATA_DIR"); v != "" {
-		return ExpandHome(v)
-	}
-	return ExpandHome("~/.goclaw/data")
+	return resolveExecutablePath(c.DataDir, "./data")
 }
 
 // WorkspacePath returns the expanded workspace path.
 func (c *Config) WorkspacePath() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return ExpandHome(c.Agents.Defaults.Workspace)
+	return NormalizeWorkspacePath(c.Agents.Defaults.Workspace)
+}
+
+// ResolvedRuntimeDir returns the resolved runtime directory.
+func (c *Config) ResolvedRuntimeDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Skills.RuntimeDir, filepath.Join("./data", ".runtime"))
+}
+
+// ResolvedSkillsStorageDir returns the resolved skills store directory.
+func (c *Config) ResolvedSkillsStorageDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Skills.StorageDir, filepath.Join("./data", "skills-store"))
+}
+
+// ResolvedGlobalSkillsDir returns the resolved user-managed skills directory.
+func (c *Config) ResolvedGlobalSkillsDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Skills.GlobalDir, filepath.Join("./data", "skills"))
+}
+
+// ResolvedBuiltinSkillsDir returns the resolved bundled skills directory.
+func (c *Config) ResolvedBuiltinSkillsDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Skills.BuiltinDir, "./bundled-skills")
+}
+
+// ResolvedBundledSkillsDir returns the resolved seed source for bundled skills.
+func (c *Config) ResolvedBundledSkillsDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.Skills.BundledDir != "" {
+		return resolveExecutablePath(c.Skills.BundledDir, "./bundled-skills")
+	}
+	return resolveExecutablePath(c.Skills.BuiltinDir, "./bundled-skills")
+}
+
+// ResolvedMigrationsDir returns the resolved migration directory.
+func (c *Config) ResolvedMigrationsDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Runtime.MigrationsDir, "./migrations")
+}
+
+// ResolvedGitHubPackagesBinDir returns the resolved GitHub package install dir.
+func (c *Config) ResolvedGitHubPackagesBinDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Packages.GitHub.BinDir, filepath.Join("./data", ".runtime", "bin"))
+}
+
+// ResolvedGitHubPackagesManifestPath returns the resolved manifest path.
+func (c *Config) ResolvedGitHubPackagesManifestPath() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return resolveExecutablePath(c.Packages.GitHub.ManifestPath, filepath.Join("./data", ".runtime", "github-packages.json"))
+}
+
+// ResolvedSchedulerLaneConfigs returns the effective scheduler lane configuration.
+func (c *Config) ResolvedSchedulerLaneConfigs() []SchedulerLaneConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.Scheduler.Lanes) == 0 {
+		return defaultSchedulerLanes()
+	}
+	out := make([]SchedulerLaneConfig, 0, len(c.Scheduler.Lanes))
+	for _, lane := range c.Scheduler.Lanes {
+		if lane.Name == "" {
+			continue
+		}
+		concurrency := lane.Concurrency
+		if concurrency <= 0 {
+			concurrency = 2
+		}
+		out = append(out, SchedulerLaneConfig{Name: lane.Name, Concurrency: concurrency})
+	}
+	if len(out) == 0 {
+		return defaultSchedulerLanes()
+	}
+	return out
 }
 
 // ResolveAgent returns the effective config for a given agent ID,
@@ -396,10 +429,26 @@ func (c *Config) ResolveDisplayName(agentID string) string {
 	return "GoClaw"
 }
 
-// ApplyEnvOverrides re-applies environment variable overrides onto the config.
-// Call this after modifying config to restore runtime secrets from env vars.
-func (c *Config) ApplyEnvOverrides() {
-	c.applyEnvOverrides()
+// ApplyEnvOverrides is retained for compatibility; env overrides were removed.
+func (c *Config) ApplyEnvOverrides() {}
+
+func resolveExecutablePath(path, fallback string) string {
+	if path == "" {
+		path = fallback
+	}
+	path = ExpandHome(path)
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(exe), path))
+}
+
+func defaultWorkspacePath() string {
+	return resolveExecutablePath("./workspace", "./workspace")
 }
 
 // ExpandHome replaces leading ~ with the user home directory.
@@ -417,12 +466,60 @@ func ExpandHome(path string) string {
 // ContractHome replaces the user home directory prefix with ~.
 // Reverse of ExpandHome — used to store portable paths in the database.
 func ContractHome(path string) string {
+	return contractHome(path, userHomeDir())
+}
+
+func contractHome(path, home string) string {
 	if path == "" {
 		return path
 	}
-	home, _ := os.UserHomeDir()
-	if home != "" && strings.HasPrefix(path, home) {
+	home = filepath.Clean(home)
+	if home == "" || home == string(filepath.Separator) {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if strings.HasPrefix(path, home+string(filepath.Separator)) {
 		return "~" + path[len(home):]
 	}
 	return path
+}
+
+func userHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+// normalizeConfiguredWorkspacePath expands and validates the configured
+// workspace path. Invalid paths fall back to the default workspace so the
+// runtime never operates from cwd or filesystem root by accident.
+// NormalizeWorkspacePath expands and validates a workspace path.
+// Invalid paths fall back to the default workspace so the runtime never
+// operates from cwd or filesystem root by accident.
+func NormalizeWorkspacePath(path string) string {
+	expanded := ExpandHome(path)
+	if expanded == "" {
+		return defaultWorkspacePath()
+	}
+	clean := filepath.Clean(expanded)
+	if !filepath.IsAbs(clean) || isFilesystemRoot(clean) {
+		slog.Warn("invalid workspace path configured; falling back to default",
+			"configured", path, "expanded", expanded, "fallback", "./workspace")
+		return defaultWorkspacePath()
+	}
+	return clean
+}
+
+func isFilesystemRoot(path string) bool {
+	clean := filepath.Clean(path)
+	if clean == string(filepath.Separator) {
+		return true
+	}
+	vol := filepath.VolumeName(clean)
+	if vol != "" {
+		root := vol + string(filepath.Separator)
+		return clean == root
+	}
+	return false
 }

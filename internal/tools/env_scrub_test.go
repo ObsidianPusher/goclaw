@@ -112,3 +112,40 @@ func TestExtractJSONTopKeys_Malformed(t *testing.T) {
 		t.Fatalf("expected nil on malformed input, got %v", keys)
 	}
 }
+
+func TestBaseHostExecEnv_PreservesSystemPath(t *testing.T) {
+	t.Setenv("PATH", "/custom/bin:/usr/bin")
+
+	env := baseHostExecEnv("/tmp/runtime")
+	if !envContains(env, "PATH") {
+		t.Fatalf("PATH must be present, got: %v", env)
+	}
+	if got := lookupEnv(env, "PATH"); got != "/custom/bin:/usr/bin" {
+		t.Fatalf("PATH = %q, want %q", got, "/custom/bin:/usr/bin")
+	}
+	if strings.Contains(lookupEnv(env, "PATH"), "/tmp/runtime/bin") {
+		t.Fatalf("PATH must not be prefixed with runtime bin, got: %v", env)
+	}
+}
+
+func TestBuildCredentialedEnv_PreservesSystemPath(t *testing.T) {
+	t.Setenv("PATH", "/custom/bin:/usr/bin")
+
+	env := buildCredentialedEnv(map[string]string{"GH_TOKEN": "secret"}, "/tmp/runtime")
+	if got := lookupEnv(env, "PATH"); got != "/custom/bin:/usr/bin" {
+		t.Fatalf("PATH = %q, want %q", got, "/custom/bin:/usr/bin")
+	}
+	if strings.Contains(lookupEnv(env, "PATH"), "/tmp/runtime/bin") {
+		t.Fatalf("PATH must not be prefixed with runtime bin, got: %v", env)
+	}
+}
+
+func lookupEnv(env []string, key string) string {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return strings.TrimPrefix(kv, prefix)
+		}
+	}
+	return ""
+}

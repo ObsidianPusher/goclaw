@@ -19,7 +19,6 @@ import type {
   HealthPayload,
   StatusPayload,
   QuotaUsageResult,
-  CronListPayload,
   ChannelStatusPayload,
 } from "./types";
 import { useLiveUptime } from "./hooks/use-live-uptime";
@@ -27,7 +26,6 @@ import { StatCard } from "./stat-card";
 import { useOverviewSparklines } from "./hooks/use-overview-sparklines";
 import { SystemHealthCard } from "./system-health-card";
 import { ConnectedClientsCard } from "./connected-clients-card";
-import { CronJobsCard } from "./cron-jobs-card";
 import { RecentRequestsCard } from "./recent-requests-card";
 import { QuotaUsageCard } from "./quota-usage-card";
 import { useRuntimes } from "@/pages/skills/hooks/use-runtimes";
@@ -54,8 +52,6 @@ export function OverviewPage() {
   const { call: fetchQuota, data: quota } =
     useWsCall<QuotaUsageResult>(Methods.QUOTA_USAGE);
   const sparklines = useOverviewSparklines();
-  const { call: fetchCron, data: cronData } =
-    useWsCall<CronListPayload>(Methods.CRON_LIST);
   const { call: fetchChannels, data: channelStatusData } =
     useWsCall<ChannelStatusPayload>(Methods.CHANNELS_STATUS);
   const { providers, loading: providersLoading } = useProviders();
@@ -76,9 +72,8 @@ export function OverviewPage() {
     fetchHealth();
     fetchStatus();
     fetchQuota();
-    fetchCron({ includeDisabled: true });
     fetchChannels();
-  }, [fetchHealth, fetchStatus, fetchQuota, fetchCron, fetchChannels]);
+  }, [fetchHealth, fetchStatus, fetchQuota, fetchChannels]);
 
   useEffect(() => {
     if (!connected) return;
@@ -272,7 +267,6 @@ export function OverviewPage() {
               clients={clientList}
               currentId={health?.currentId}
             />
-            <CronJobsCard jobs={cronData?.jobs ?? []} />
           </div>
 
           {/* Recent Requests */}

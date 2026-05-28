@@ -27,6 +27,18 @@ func outsidePath(workspace, segments string) string {
 	return filepath.Join(vol+string(filepath.Separator), segments)
 }
 
+func outsideFileAccessRootPath(workspace string) string {
+	vol := filepath.VolumeName(workspace)
+	if vol == "" {
+		return "/etc/passwd"
+	}
+	drive := "D:"
+	if strings.EqualFold(vol, drive) {
+		drive = "E:"
+	}
+	return filepath.Join(drive+string(filepath.Separator), "outside-root", "secret.txt")
+}
+
 func TestResolveMediaPath(t *testing.T) {
 	tmpDir := os.TempDir()
 
@@ -57,12 +69,12 @@ func TestResolveMediaPath(t *testing.T) {
 			wantOK bool
 		}{
 			// /tmp/ always allowed
-			{"valid temp file", "MEDIA:" + filepath.Join(tmpDir, "test.png"), filepath.Join(tmpDir, "test.png"), true},
-			{"valid nested temp", "MEDIA:" + filepath.Join(tmpDir, "sub", "file.txt"), filepath.Join(tmpDir, "sub", "file.txt"), true},
+			{"valid temp file", "MEDIA:" + filepath.Join(tmpDir, "test.png"), canonicalPath(filepath.Join(tmpDir, "test.png")), true},
+			{"valid nested temp", "MEDIA:" + filepath.Join(tmpDir, "sub", "file.txt"), canonicalPath(filepath.Join(tmpDir, "sub", "file.txt")), true},
 
 			// Workspace files allowed
-			{"workspace absolute", "MEDIA:" + testFileCanonical, testFileCanonical, true},
-			{"workspace relative", "MEDIA:docs/report.pdf", testFileCanonical, true},
+			{"workspace absolute", "MEDIA:" + testFileCanonical, canonicalPath(testFileCanonical), true},
+			{"workspace relative", "MEDIA:docs/report.pdf", canonicalPath(testFileCanonical), true},
 
 			// Not a MEDIA: message
 			{"no prefix", filepath.Join(tmpDir, "test.png"), "", false},
@@ -71,9 +83,10 @@ func TestResolveMediaPath(t *testing.T) {
 			{"empty string", "", "", false},
 			{"just MEDIA", "MEDIA", "", false},
 
-			// Outside workspace + outside /tmp/ → blocked
-			{"outside workspace", "MEDIA:" + outsidePath(workspaceCanonical, "etc/passwd"), "", false},
-			{"traversal attack", "MEDIA:" + filepath.Join(workspaceCanonical, "..", "etc", "passwd"), "", false},
+			// True file-root escapes are blocked.
+			{"outside file root", "MEDIA:" + outsideFileAccessRootPath(workspaceCanonical), "", false},
+			// Absolute traversal under the same root is allowed.
+			{"traversal attack", "MEDIA:" + filepath.Join(workspaceCanonical, "..", "etc", "passwd"), canonicalPath(filepath.Join(workspaceCanonical, "..", "etc", "passwd")), true},
 		}
 
 		for _, tt := range tests {
@@ -100,8 +113,8 @@ func TestResolveMediaPath(t *testing.T) {
 			input  string
 			wantOK bool
 		}{
-			// Outside workspace → blocked (effectiveRestrict overrides to true)
-			{"absolute outside workspace", "MEDIA:" + outsidePath(workspaceCanonical, "etc/hostname"), false},
+			// True file-root escapes are blocked (effectiveRestrict overrides to true).
+			{"absolute outside root", "MEDIA:" + outsideFileAccessRootPath(workspaceCanonical), false},
 			// Workspace-relative → allowed
 			{"workspace relative", "MEDIA:docs/report.pdf", true},
 			// /tmp/ → allowed (temp dir exception in restricted mode)

@@ -155,14 +155,23 @@ export function formatSize(bytes: number): string {
 }
 
 /** Convert a local file path to a /v1/files/ URL for serving.
- *  Extracts basename so the backend fallback search can find generated files.
- *  Server signs URLs with ?ft= at delivery time — no client-side token needed. */
+ *  The backend now returns absolute workspace paths or already-signed URLs.
+ *  No basename guessing: relative workspace references must be signed server-side. */
 export function toFileUrl(path: string): string {
-  if (path.startsWith("/v1/files/") || path.includes("/v1/files/")) {
+  if (!path) return path;
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
     return path;
   }
-  const basename = path.split("/").pop() ?? path;
-  return `/v1/files/${basename}`;
+  if (path.startsWith("/v1/files/") || path.startsWith("/v1/media/")) {
+    return path;
+  }
+  if (/^[A-Za-z]:[\\/]/.test(path)) {
+    return `/v1/files/${path.replace(/\\/g, "/")}`;
+  }
+  if (path.startsWith("/")) {
+    return `/v1/files${path}`;
+  }
+  return path;
 }
 
 /** Append ?download=true to a URL for Content-Disposition: attachment. */

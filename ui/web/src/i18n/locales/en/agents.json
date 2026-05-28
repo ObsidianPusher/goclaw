@@ -245,7 +245,7 @@
       "title": "Orchestration",
       "mode": "Mode",
       "delegateTargets": "Delegate Targets",
-      "noDelegates": "No delegate targets configured. Agent uses self-clone (spawn) mode.",
+      "noDelegates": "No delegate targets configured. Agent runs in standalone mode.",
       "team": "Team"
     },
     "evolution": {
@@ -740,17 +740,6 @@
     "advancedDesc": "Quality assurance and custom configuration"
   },
   "configSections": {
-    "subagents": {
-      "title": "Subagents",
-      "description": "Controls sub-agent spawning limits and behavior",
-      "maxConcurrent": "Max Concurrent",
-      "maxSpawnDepth": "Max Spawn Depth",
-      "maxChildrenPerAgent": "Max Children Per Agent",
-      "archiveAfter": "Archive After (minutes)",
-      "maxRetries": "Max Retries",
-      "modelOverride": "Model Override",
-      "inheritFromAgent": "(inherit from agent)"
-    },
     "toolPolicy": {
       "title": "Tool Policy",
       "description": "Control which tools this agent can use",
@@ -775,12 +764,9 @@
       "sharedUsersTip": "Specific user IDs that always share workspace regardless of DM/Group settings. Format: channel:userId (e.g. telegram:386246614)",
       "userIdPlaceholder": "Enter user ID (e.g. telegram:386246614)",
       "warning": "When sharing is enabled, all shared users can read and write files in the same workspace directory. Memory sharing is controlled separately. Context files remain isolated per user.",
-      "memoryGroupLabel": "Memory & Knowledge Graph",
-      "memoryGroupDescription": "Control memory and knowledge graph isolation between users",
+      "sharedDataGroupLabel": "Knowledge Graph & Sessions",
+      "sharedDataGroupDescription": "Control shared data behavior between users",
       "folderGroupLabel": "Workspace Folders",
-      "shareMemory": "Shared Memory",
-      "shareMemoryTip": "All users access the same memory store. When off, each user has their own isolated memory space. KG sharing is controlled separately below.",
-      "shareMemoryNote": "Toggling this does not migrate data — existing per-user memories become inaccessible in shared mode.",
       "shareKG": "Shared Knowledge Graph",
       "shareKGTip": "All users access the same knowledge graph. When off, each user has their own isolated KG with global canonical fallback for read operations.",
       "shareKGNote": "Toggling this does not migrate data — existing per-user KG entities become inaccessible in shared mode.",
@@ -831,9 +817,15 @@
     },
     "memory": {
       "title": "Memory",
-      "description": "Semantic memory search and embedding configuration",
+      "description": "Semantic memory search and auto-inject configuration",
       "enabled": "Enabled",
       "enabledTip": "Enable or disable the memory system for this agent.",
+      "autoInjectEnabled": "Auto Inject",
+      "autoInjectEnabledTip": "Automatically append relevant memory to the system prompt.",
+      "autoInjectThreshold": "Inject Threshold",
+      "autoInjectThresholdTip": "Only inject memory when relevance reaches this score.",
+      "autoInjectMaxTokens": "Inject Limit (tokens)",
+      "autoInjectMaxTokensTip": "Maximum token budget reserved for injected memory.",
       "maxChunkLen": "Max Chunk Length",
       "maxChunkLenTip": "Maximum characters per memory chunk. Leave empty for system default.",
       "chunkOverlap": "Chunk Overlap",
@@ -841,11 +833,7 @@
       "maxResults": "Max Results",
       "maxResultsTip": "Maximum memory entries returned per search query.",
       "minScore": "Min Score",
-      "minScoreTip": "Minimum relevance score for search results.",
-      "vectorWeight": "Vector Weight",
-      "vectorWeightTip": "Weight for semantic similarity in hybrid search.",
-      "textWeight": "Text Weight",
-      "textWeightTip": "Weight for keyword similarity in hybrid search."
+      "minScoreTip": "Minimum relevance score for search results."
     },
     "dreaming": {
       "title": "Dreaming (Memory Consolidation)",

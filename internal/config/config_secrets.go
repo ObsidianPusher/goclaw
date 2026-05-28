@@ -162,8 +162,7 @@ func (c *Config) StripMaskedSecrets() {
 }
 
 // ApplyDBSecrets overlays secrets from the config_secrets table onto the config.
-// Called before ApplyEnvOverrides() — env vars take highest precedence.
-// Precedence chain: config.json defaults → DB secrets → env vars.
+// Precedence chain: config.json defaults → DB secrets.
 func (c *Config) ApplyDBSecrets(secrets map[string]string) {
 	apply := func(key string, dst *string) {
 		if v, ok := secrets[key]; ok && v != "" {

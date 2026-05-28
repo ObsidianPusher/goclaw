@@ -289,8 +289,28 @@ func (s *SQLiteAgentStore) GetOrCreateUserProfile(ctx context.Context, agentID u
 	ws := effectiveWs
 	if storedWorkspace.Valid && storedWorkspace.String != "" {
 		ws = storedWorkspace.String
+		if !isPortableWorkspacePath(ws) {
+			slog.Warn("agent.workspace_profile_invalid_workspace", "agent", agentID, "user", userID, "stored", ws, "fallback", effectiveWs)
+			ws = effectiveWs
+			if _, err := s.db.ExecContext(ctx,
+				`UPDATE user_agent_profiles SET workspace = ? WHERE agent_id = ? AND user_id = ?`,
+				ws, agentID, userID,
+			); err != nil {
+				slog.Debug("agent.workspace_profile_repair_failed", "agent", agentID, "user", userID, "error", err)
+			}
+		}
 	}
 	return isNew, ws, nil
+}
+
+func isPortableWorkspacePath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if strings.HasPrefix(path, "~/") {
+		return true
+	}
+	return filepath.IsAbs(path)
 }
 
 // EnsureUserProfile creates a minimal user_agent_profiles row if not exists.

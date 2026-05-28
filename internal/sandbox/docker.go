@@ -83,11 +83,6 @@ func newDockerSandbox(ctx context.Context, name string, cfg Config, workspace st
 		args = append(args, "--pids-limit", fmt.Sprintf("%d", cfg.PidsLimit))
 	}
 
-	// Network
-	if !cfg.NetworkEnabled {
-		args = append(args, "--network", "none")
-	}
-
 	// Workspace mount — resolve host path for DooD (Docker-out-of-Docker) setups.
 	containerWorkdir := cfg.ContainerWorkdir()
 	if workspace != "" && cfg.WorkspaceAccess != AccessNone {
@@ -98,9 +93,11 @@ func newDockerSandbox(ctx context.Context, name string, cfg Config, workspace st
 		hostPath := resolveHostWorkspacePath(ctx, workspace)
 		args = append(args, "-v", fmt.Sprintf("%s:%s:%s", hostPath, containerWorkdir, mountOpt))
 	}
+	if cfg.RuntimeDir != "" {
+		args = append(args, "-v", fmt.Sprintf("%s:/app/data/.runtime:rw", cfg.RuntimeDir))
+	}
 	args = append(args, "-w", containerWorkdir)
 
-	// Environment variables
 	for k, v := range cfg.Env {
 		args = append(args, "-e", k+"="+v)
 	}

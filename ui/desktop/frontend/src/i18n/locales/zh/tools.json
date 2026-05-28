@@ -11,7 +11,6 @@
       "scheduling": "调度",
       "sessions": "Session",
       "skills": "Skill",
-      "subagents": "Agent",
       "teams": "Team",
       "web": "网页"
     },
@@ -138,7 +137,7 @@
       "sessions_send": "代表Agent向活跃聊天Session发送消息",
       "message": "向已连接渠道（Telegram、Discord等）上的用户发送主动消息",
       "cron": "使用cron表达式、定时或间隔调度或管理定期任务",
-      "spawn": "生成子Agent进行后台工作",
+
       "skill_search": "按关键字或描述搜索可用Skill以找到相关能力",
       "use_skill": "激活Skill以使用其专业能力（追踪标记）",
       "team_tasks": "查看、创建、更新和完成团队任务板上的任务"

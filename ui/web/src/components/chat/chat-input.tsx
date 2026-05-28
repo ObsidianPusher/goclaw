@@ -34,6 +34,7 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const voiceRecorder = useVoiceRecorder();
+  const composingRef = useRef(false);
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -69,7 +70,12 @@ export function ChatInput({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      const nativeEvent = e.nativeEvent as KeyboardEvent<HTMLTextAreaElement>["nativeEvent"] & {
+        isComposing?: boolean;
+        keyCode?: number;
+      };
+      const isComposing = composingRef.current || nativeEvent.isComposing || nativeEvent.keyCode === 229;
+      if (e.key === "Enter" && !e.shiftKey && !isComposing) {
         e.preventDefault();
         handleSend();
       }
@@ -195,6 +201,13 @@ export function ChatInput({
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 onKeyDown={handleKeyDown}
+                onCompositionStart={() => {
+                  composingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  // Wait until the composition is fully committed before allowing Enter to send.
+                  composingRef.current = false;
+                }}
                 onInput={handleInput}
                 placeholder={placeholder}
                 disabled={disabled}

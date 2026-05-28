@@ -75,7 +75,7 @@ func TestRegistry_ExecuteUnknownTool(t *testing.T) {
 func TestRegistry_ExecuteWithContext_InjectsContextValues(t *testing.T) {
 	reg := NewRegistry()
 
-	var gotChannel, gotChatID, gotPeerKind, gotSandboxKey string
+	var gotChannel, gotChatID, gotPeerKind, gotSessionKey string
 	var gotAsyncCB AsyncCallback
 
 	reg.Register(&mockTool{
@@ -84,7 +84,7 @@ func TestRegistry_ExecuteWithContext_InjectsContextValues(t *testing.T) {
 			gotChannel = ToolChannelFromCtx(ctx)
 			gotChatID = ToolChatIDFromCtx(ctx)
 			gotPeerKind = ToolPeerKindFromCtx(ctx)
-			gotSandboxKey = ToolSandboxKeyFromCtx(ctx)
+			gotSessionKey = ToolSessionKeyFromCtx(ctx)
 			gotAsyncCB = ToolAsyncCBFromCtx(ctx)
 			return NewResult("done")
 		},
@@ -105,8 +105,8 @@ func TestRegistry_ExecuteWithContext_InjectsContextValues(t *testing.T) {
 	if gotPeerKind != "group" {
 		t.Errorf("peerKind: expected group, got %q", gotPeerKind)
 	}
-	if gotSandboxKey != "sess-1" {
-		t.Errorf("sandboxKey: expected sess-1, got %q", gotSandboxKey)
+	if gotSessionKey != "sess-1" {
+		t.Errorf("sessionKey: expected sess-1, got %q", gotSessionKey)
 	}
 	if gotAsyncCB == nil {
 		t.Error("asyncCB should not be nil")

@@ -4,6 +4,7 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"strconv"
@@ -26,6 +27,12 @@ func (s *SQLiteSessionStore) Save(ctx context.Context, key string) error {
 	msgs := make([]providers.Message, len(data.Messages))
 	copy(msgs, data.Messages)
 	snapshot.Messages = msgs
+	ctxMsgs := make([]providers.Message, len(data.ContextMessages))
+	copy(ctxMsgs, data.ContextMessages)
+	if len(ctxMsgs) == 0 {
+		ctxMsgs = cloneMessages(msgs)
+	}
+	snapshot.ContextMessages = ctxMsgs
 	// Deep-copy Metadata under RLock so later mutation does not race with
 	// concurrent readers holding data.Metadata via GetSessionMetadata.
 	metaCopy := make(map[string]string, len(data.Metadata)+2)
@@ -46,57 +53,115 @@ func (s *SQLiteSessionStore) Save(ctx context.Context, key string) error {
 	}
 
 	msgsJSON, _ := json.Marshal(snapshot.Messages)
+	ctxMsgsJSON, _ := json.Marshal(snapshot.ContextMessages)
 	metaJSON := []byte("{}")
 	if len(snapshot.Metadata) > 0 {
 		metaJSON, _ = json.Marshal(snapshot.Metadata)
 	}
 
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET
-			messages = ?, summary = ?, model = ?, provider = ?, channel = ?,
-			input_tokens = ?, output_tokens = ?, compaction_count = ?,
-			memory_flush_compaction_count = ?, memory_flush_at = ?,
-			label = ?, spawned_by = ?, spawn_depth = ?,
-			agent_id = ?, user_id = ?, metadata = ?, updated_at = ?,
-			team_id = ?
-		 WHERE session_key = ? AND tenant_id = ?`,
-		msgsJSON, nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
-		snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
-		snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
-		nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
-		nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
-		snapshot.TeamID,
-		key, tenantIDForInsert(ctx),
+	hasContextMessages := s.hasContextMessagesColumn(ctx)
+	if !hasContextMessages {
+		s.ensureContextMessagesColumn()
+		hasContextMessages = s.hasContextMessagesColumn(ctx)
+	}
+
+	var (
+		res sql.Result
+		err error
 	)
+	if hasContextMessages {
+		res, err = s.db.ExecContext(ctx,
+			`UPDATE sessions SET
+				messages = ?, context_messages = ?, summary = ?, model = ?, provider = ?, channel = ?,
+				input_tokens = ?, output_tokens = ?, compaction_count = ?,
+				memory_flush_compaction_count = ?, memory_flush_at = ?,
+				label = ?, spawned_by = ?, spawn_depth = ?,
+				agent_id = ?, user_id = ?, metadata = ?, updated_at = ?,
+				team_id = ?
+			 WHERE session_key = ? AND tenant_id = ?`,
+			msgsJSON, ctxMsgsJSON, nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
+			snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
+			snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
+			nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
+			nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
+			snapshot.TeamID,
+			key, tenantIDForInsert(ctx),
+		)
+	} else {
+		res, err = s.db.ExecContext(ctx,
+			`UPDATE sessions SET
+				messages = ?, summary = ?, model = ?, provider = ?, channel = ?,
+				input_tokens = ?, output_tokens = ?, compaction_count = ?,
+				memory_flush_compaction_count = ?, memory_flush_at = ?,
+				label = ?, spawned_by = ?, spawn_depth = ?,
+				agent_id = ?, user_id = ?, metadata = ?, updated_at = ?,
+				team_id = ?
+			 WHERE session_key = ? AND tenant_id = ?`,
+			msgsJSON, nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
+			snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
+			snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
+			nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
+			nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
+			snapshot.TeamID,
+			key, tenantIDForInsert(ctx),
+		)
+	}
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		// Session not yet in DB (e.g. cron/heartbeat sessions) — insert it.
-		_, err = s.db.ExecContext(ctx,
-			`INSERT INTO sessions (id, session_key, messages, summary, model, provider, channel,
-				input_tokens, output_tokens, compaction_count,
-				memory_flush_compaction_count, memory_flush_at,
-				label, spawned_by, spawn_depth, agent_id, user_id, metadata, updated_at, team_id, tenant_id, created_at)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			 ON CONFLICT(session_key, tenant_id) DO UPDATE SET
-				messages = excluded.messages, summary = excluded.summary, model = excluded.model,
-				provider = excluded.provider, channel = excluded.channel,
-				input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
-				compaction_count = excluded.compaction_count,
-				memory_flush_compaction_count = excluded.memory_flush_compaction_count,
-				memory_flush_at = excluded.memory_flush_at,
-				label = excluded.label, spawned_by = excluded.spawned_by, spawn_depth = excluded.spawn_depth,
-				agent_id = excluded.agent_id, user_id = excluded.user_id, metadata = excluded.metadata,
-				updated_at = excluded.updated_at, team_id = excluded.team_id`,
-			uuid.Must(uuid.NewV7()), key, msgsJSON,
-			nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
-			snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
-			snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
-			nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
-			nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
-			snapshot.TeamID, tenantIDForInsert(ctx), snapshot.Updated,
-		)
+		if hasContextMessages {
+			_, err = s.db.ExecContext(ctx,
+				`INSERT INTO sessions (id, session_key, messages, context_messages, summary, model, provider, channel,
+					input_tokens, output_tokens, compaction_count,
+					memory_flush_compaction_count, memory_flush_at,
+					label, spawned_by, spawn_depth, agent_id, user_id, metadata, updated_at, team_id, tenant_id, created_at)
+				 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				 ON CONFLICT(session_key, tenant_id) DO UPDATE SET
+					messages = excluded.messages, context_messages = excluded.context_messages, summary = excluded.summary, model = excluded.model,
+					provider = excluded.provider, channel = excluded.channel,
+					input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+					compaction_count = excluded.compaction_count,
+					memory_flush_compaction_count = excluded.memory_flush_compaction_count,
+					memory_flush_at = excluded.memory_flush_at,
+					label = excluded.label, spawned_by = excluded.spawned_by, spawn_depth = excluded.spawn_depth,
+					agent_id = excluded.agent_id, user_id = excluded.user_id, metadata = excluded.metadata,
+					updated_at = excluded.updated_at, team_id = excluded.team_id`,
+				uuid.Must(uuid.NewV7()), key, msgsJSON, ctxMsgsJSON,
+				nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
+				snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
+				snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
+				nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
+				nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
+				snapshot.TeamID, tenantIDForInsert(ctx), snapshot.Updated,
+			)
+		} else {
+			_, err = s.db.ExecContext(ctx,
+				`INSERT INTO sessions (id, session_key, messages, summary, model, provider, channel,
+					input_tokens, output_tokens, compaction_count,
+					memory_flush_compaction_count, memory_flush_at,
+					label, spawned_by, spawn_depth, agent_id, user_id, metadata, updated_at, team_id, tenant_id, created_at)
+				 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				 ON CONFLICT(session_key, tenant_id) DO UPDATE SET
+					messages = excluded.messages, summary = excluded.summary, model = excluded.model,
+					provider = excluded.provider, channel = excluded.channel,
+					input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+					compaction_count = excluded.compaction_count,
+					memory_flush_compaction_count = excluded.memory_flush_compaction_count,
+					memory_flush_at = excluded.memory_flush_at,
+					label = excluded.label, spawned_by = excluded.spawned_by, spawn_depth = excluded.spawn_depth,
+					agent_id = excluded.agent_id, user_id = excluded.user_id, metadata = excluded.metadata,
+					updated_at = excluded.updated_at, team_id = excluded.team_id`,
+				uuid.Must(uuid.NewV7()), key, msgsJSON,
+				nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
+				snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
+				snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
+				nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
+				nilSessionUUID(snapshot.AgentUUID), nilStr(snapshot.UserID), metaJSON, snapshot.Updated,
+				snapshot.TeamID, tenantIDForInsert(ctx), snapshot.Updated,
+			)
+		}
 		return err
 	}
 	return nil
@@ -106,10 +171,16 @@ func (s *SQLiteSessionStore) TruncateHistory(ctx context.Context, key string, ke
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		history := data.ContextMessages
+		if len(history) == 0 {
+			history = cloneMessages(data.Messages)
+		}
 		if keepLast <= 0 {
-			data.Messages = []providers.Message{}
-		} else if len(data.Messages) > keepLast {
-			data.Messages = data.Messages[len(data.Messages)-keepLast:]
+			data.ContextMessages = []providers.Message{}
+		} else if len(history) > keepLast {
+			data.ContextMessages = history[len(history)-keepLast:]
+		} else {
+			data.ContextMessages = history
 		}
 		data.Updated = time.Now()
 	}
@@ -119,7 +190,7 @@ func (s *SQLiteSessionStore) SetHistory(ctx context.Context, key string, msgs []
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		data.Messages = msgs
+		data.ContextMessages = cloneMessages(msgs)
 		data.Updated = time.Now()
 	}
 }
@@ -128,6 +199,7 @@ func (s *SQLiteSessionStore) Reset(ctx context.Context, key string) {
 	s.mu.Lock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
 		data.Messages = []providers.Message{}
+		data.ContextMessages = []providers.Message{}
 		data.Summary = ""
 		data.Updated = time.Now()
 		s.mu.Unlock()
@@ -137,11 +209,18 @@ func (s *SQLiteSessionStore) Reset(ctx context.Context, key string) {
 
 	// Session not in cache — clear directly in DB.
 	tid := tenantIDForInsert(ctx)
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET messages = '[]', summary = '', updated_at = ?
-		 WHERE session_key = ? AND tenant_id = ?`,
-		time.Now(), key, tid,
-	); err != nil {
+	hasContextMessages := s.hasContextMessagesColumn(ctx)
+	if !hasContextMessages {
+		s.ensureContextMessagesColumn()
+		hasContextMessages = s.hasContextMessagesColumn(ctx)
+	}
+	query := `UPDATE sessions SET messages = '[]', summary = '', updated_at = ?
+		 WHERE session_key = ? AND tenant_id = ?`
+	if hasContextMessages {
+		query = `UPDATE sessions SET messages = '[]', context_messages = '[]', summary = '', updated_at = ?
+		 WHERE session_key = ? AND tenant_id = ?`
+	}
+	if _, err := s.db.ExecContext(ctx, query, time.Now(), key, tid); err != nil {
 		slog.Warn("sessions.reset_db_fallback_failed", "key", key, "error", err)
 	}
 }

@@ -16,9 +16,9 @@ import { useChatSessions } from "./hooks/use-chat-sessions";
 import { useChatMessages } from "./hooks/use-chat-messages";
 import { useChatSend } from "./hooks/use-chat-send";
 import { isOwnSession, parseSessionKey } from "@/lib/session-key";
-import { TaskPanel } from "@/components/chat/task-panel";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { Events } from "@/api/protocol";
+import { useAgents } from "@/pages/agents/hooks/use-agents";
 
 export function ChatPage() {
   const { t } = useTranslation(["chat", "sidebar"]);
@@ -29,6 +29,7 @@ export function ChatPage() {
   const mobileSidebarOpen = useUiStore((s) => s.mobileSidebarOpen);
   const chatSidebarOpen = useUiStore((s) => s.mobileChatSidebarOpen);
   const setChatSidebarOpen = useUiStore((s) => s.setMobileChatSidebarOpen);
+  const { agents } = useAgents();
 
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [files, setFiles] = useState<AttachedFile[]>([]);
@@ -51,12 +52,22 @@ export function ChatPage() {
     return agentIdFallback;
   }, [urlSessionKey, agentIdFallback]);
 
+  useEffect(() => {
+    if (agentIdFallback) return;
+    if (!agents.length) return;
+    const preferred = agents.find((agent) => agent.is_default) ?? agents[0];
+    if (preferred?.agent_key) {
+      setAgentIdFallback(preferred.agent_key);
+    }
+  }, [agents, agentIdFallback]);
+
   const {
     sessions,
     loading: sessionsLoading,
     refresh: refreshSessions,
     buildNewSessionKey,
     deleteSession,
+    patchSession,
   } = useChatSessions(agentId);
 
   const {
@@ -69,7 +80,6 @@ export function ChatPage() {
     loading: messagesLoading,
     activity,
     blockReplies,
-    teamTasks,
     sessionUsage,
     expectRun,
     addLocalMessage,
@@ -189,8 +199,6 @@ export function ChatPage() {
   }, [abort, sessionKey]);
 
   const isMobile = useIsTablet();
-  const [taskPanelOpen, setTaskPanelOpen] = useState(false);
-
   useEffect(() => {
     if (!isMobile && chatSidebarOpen) {
       setChatSidebarOpen(false);
@@ -204,31 +212,6 @@ export function ChatPage() {
     }
   }, [isMobile, mobileSidebarOpen, chatSidebarOpen, setChatSidebarOpen]);
 
-  // Auto-open task panel when first task appears, auto-close when all done.
-  const prevTaskCountRef = useRef(0);
-  useEffect(() => {
-    const prev = prevTaskCountRef.current;
-    const curr = teamTasks.length;
-    // Mobile/tablet should not auto-open an overlay panel that can block taps.
-    if (!isMobile && prev === 0 && curr > 0) setTaskPanelOpen(true);
-    if (curr === 0 && prev > 0) setTaskPanelOpen(false);
-    prevTaskCountRef.current = curr;
-  }, [teamTasks.length, isMobile]);
-
-  useEffect(() => {
-    // Defensive close: if task list is empty, never keep an interactive blocker.
-    if (teamTasks.length === 0 && taskPanelOpen) {
-      setTaskPanelOpen(false);
-    }
-  }, [teamTasks.length, taskPanelOpen]);
-
-  useEffect(() => {
-    // Mobile/tablet: disable side task panel to avoid full-screen click blockers.
-    if (isMobile && taskPanelOpen) {
-      setTaskPanelOpen(false);
-    }
-  }, [isMobile, taskPanelOpen]);
-
   const handleSessionSelectMobile = useCallback(
     (key: string) => {
       handleSessionSelect(key);
@@ -241,11 +224,6 @@ export function ChatPage() {
     handleNewChat();
     setChatSidebarOpen(false);
   }, [handleNewChat]);
-
-  const handleToggleTaskPanel = useCallback(() => {
-    if (isMobile) return;
-    setTaskPanelOpen((v) => !v);
-  }, [isMobile]);
 
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-primary)_6%,var(--color-background))_0%,var(--color-background)_24%,var(--color-background)_100%)]">
@@ -264,16 +242,17 @@ export function ChatPage() {
               chatSidebarOpen ? "translate-x-0" : "-translate-x-full",
             )}
           >
-            <ChatSidebar
-              agentId={agentId}
-              onAgentChange={handleAgentChange}
-              sessions={sessions}
-              sessionsLoading={sessionsLoading}
-              activeSessionKey={sessionKey}
-              onSessionSelect={handleSessionSelectMobile}
-              onDeleteSession={handleDeleteSession}
-              onNewChat={handleNewChatMobile}
-            />
+          <ChatSidebar
+            agentId={agentId}
+            onAgentChange={handleAgentChange}
+            sessions={sessions}
+            sessionsLoading={sessionsLoading}
+            activeSessionKey={sessionKey}
+            onSessionSelect={handleSessionSelectMobile}
+            onDeleteSession={handleDeleteSession}
+            onRenameSession={patchSession}
+            onNewChat={handleNewChatMobile}
+          />
           </div>
         </>
       ) : (
@@ -285,6 +264,7 @@ export function ChatPage() {
           activeSessionKey={sessionKey}
           onSessionSelect={handleSessionSelect}
           onDeleteSession={handleDeleteSession}
+          onRenameSession={patchSession}
           onNewChat={handleNewChat}
         />
       )}
@@ -315,9 +295,6 @@ export function ChatPage() {
             isRunning={isRunning}
             isBusy={isBusy}
             activity={activity}
-            teamTasks={teamTasks}
-            onToggleTaskPanel={handleToggleTaskPanel}
-            taskPanelOpen={taskPanelOpen}
             usage={sessionUsage}
           />
         </div>
@@ -340,12 +317,10 @@ export function ChatPage() {
                     toolStream={toolStream}
                     blockReplies={blockReplies}
                     activity={activity}
-                    teamTasks={teamTasks}
                     isRunning={isRunning}
                     isBusy={isBusy}
                     loading={messagesLoading}
                     scrollTrigger={scrollTrigger}
-                    onToggleTaskPanel={handleToggleTaskPanel}
                   />
                 </div>
               </DropZone>
@@ -378,15 +353,6 @@ export function ChatPage() {
         </div>
       </div>
 
-      {/* Mobile overlay backdrop — must render before TaskPanel so panel sits above */}
-      {isMobile && taskPanelOpen && (
-        <div className="absolute inset-0 z-20 bg-black/50" onClick={() => setTaskPanelOpen(false)} />
-      )}
-
-      {/* Task panel — toggleable sidebar on the right */}
-      {!isMobile && (
-        <TaskPanel tasks={teamTasks} open={taskPanelOpen} mobile={false} onClose={() => setTaskPanelOpen(false)} />
-      )}
     </div>
   );
 }

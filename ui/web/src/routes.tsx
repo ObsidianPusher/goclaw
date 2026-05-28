@@ -33,9 +33,6 @@ const SessionsPage = lazyWithRetry(() =>
 const SkillsPage = lazyWithRetry(() =>
   import("@/pages/skills/skills-page").then((m) => ({ default: m.SkillsPage })),
 );
-const CronPage = lazyWithRetry(() =>
-  import("@/pages/cron/cron-page").then((m) => ({ default: m.CronPage })),
-);
 const ConfigPage = lazyWithRetry(() =>
   import("@/pages/config/config-page").then((m) => ({ default: m.ConfigPage })),
 );
@@ -48,9 +45,6 @@ const ChannelsPage = lazyWithRetry(() =>
 const ApprovalsPage = lazyWithRetry(() =>
   import("@/pages/approvals/approvals-page").then((m) => ({ default: m.ApprovalsPage })),
 );
-const NodesPage = lazyWithRetry(() =>
-  import("@/pages/nodes/nodes-page").then((m) => ({ default: m.NodesPage })),
-);
 const LogsPage = lazyWithRetry(() =>
   import("@/pages/logs/logs-page").then((m) => ({ default: m.LogsPage })),
 );
@@ -59,9 +53,6 @@ const ProvidersPage = lazyWithRetry(() =>
 );
 const MCPPage = lazyWithRetry(() =>
   import("@/pages/mcp/mcp-page").then((m) => ({ default: m.MCPPage })),
-);
-const TeamsPage = lazyWithRetry(() =>
-  import("@/pages/teams/teams-page").then((m) => ({ default: m.TeamsPage })),
 );
 const BuiltinToolsPage = lazyWithRetry(() =>
   import("@/pages/builtin-tools/builtin-tools-page").then((m) => ({ default: m.BuiltinToolsPage })),
@@ -114,9 +105,6 @@ const TenantDetailPage = lazyWithRetry(() =>
 const BackupRestorePage = lazyWithRetry(() =>
   import("@/pages/backup-restore/backup-restore-page").then((m) => ({ default: m.BackupRestorePage })),
 );
-const HooksPage = lazyWithRetry(() =>
-  import("@/pages/hooks").then((m) => ({ default: m.HooksPage })),
-);
 const TenantSelectorPage = lazyWithRetry(() =>
   import("@/pages/login/tenant-selector").then((m) => ({ default: m.TenantSelectorPage })),
 );
@@ -167,16 +155,10 @@ export function AppRoutes() {
           <Route path={ROUTES.BACKUP_RESTORE} element={<RequireAdmin><BackupRestorePage /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_CODEX_POOL} element={<RequireAdmin><AgentCodexPoolPage /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_DETAIL} element={<AgentsPage key="detail" />} />
-          <Route path={ROUTES.TEAMS} element={<TeamsPage key="list" />} />
-          <Route path={ROUTES.TEAM_DETAIL} element={<TeamsPage key="detail" />} />
           <Route path={ROUTES.SESSIONS} element={<SessionsPage key="list" />} />
           <Route path={ROUTES.SESSION_DETAIL} element={<SessionsPage key="detail" />} />
           <Route path={ROUTES.SKILLS} element={<SkillsPage key="list" />} />
           <Route path={ROUTES.SKILL_DETAIL} element={<SkillsPage key="detail" />} />
-          <Route path={ROUTES.CRON} element={<CronPage key="list" />} />
-          <Route path={ROUTES.CRON_DETAIL} element={<CronPage key="detail" />} />
-          <Route path={ROUTES.HOOKS} element={<HooksPage key="list" />} />
-          <Route path={ROUTES.HOOK_DETAIL} element={<HooksPage key="detail" />} />
           {/* Admin-only pages */}
           <Route path={ROUTES.CONFIG} element={<RequireCrossTenant><ConfigPage /></RequireCrossTenant>} />
           <Route path={ROUTES.PROVIDERS} element={<RequireAdmin><ProvidersPage key="list" /></RequireAdmin>} />
@@ -185,7 +167,6 @@ export function AppRoutes() {
           <Route path={ROUTES.API_KEYS} element={<RequireAdmin><ApiKeysPage /></RequireAdmin>} />
           <Route path={ROUTES.CHANNELS} element={<RequireAdmin><ChannelsPage key="list" /></RequireAdmin>} />
           <Route path={ROUTES.CHANNEL_DETAIL} element={<RequireAdmin><ChannelsPage key="detail" /></RequireAdmin>} />
-          <Route path={ROUTES.NODES} element={<RequireAdmin><NodesPage /></RequireAdmin>} />
           <Route path={ROUTES.LOGS} element={<RequireAdmin><LogsPage /></RequireAdmin>} />
           <Route path={ROUTES.BUILTIN_TOOLS} element={<RequireAdmin><BuiltinToolsPage /></RequireAdmin>} />
           <Route path={ROUTES.MCP} element={<RequireAdmin><MCPPage /></RequireAdmin>} />

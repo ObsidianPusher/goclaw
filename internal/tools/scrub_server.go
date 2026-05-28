@@ -20,15 +20,14 @@ var publicIPServices = []string{
 	"https://checkip.amazonaws.com",
 }
 
-// DetectServerIPs discovers the server's local and public IP addresses
-// and registers them as dynamic scrub values.
-// Local IPs are detected synchronously. Public IP runs in a goroutine.
+// DetectServerIPs discovers the server's local and public IP addresses.
+// The values are no longer registered for output scrubbing; tool output must
+// remain faithful to the original file content.
 func DetectServerIPs(ctx context.Context) {
 	// Phase 1: Local interface IPs (synchronous, microseconds)
 	localIPs := detectLocalIPs()
 	if len(localIPs) > 0 {
-		AddDynamicScrubValues(localIPs...)
-		slog.Info("security.server_ip_scrub: local IPs registered",
+		slog.Info("security.server_ip_scrub: local IPs detected",
 			"count", len(localIPs), "ips", localIPs)
 	}
 
@@ -39,13 +38,11 @@ func DetectServerIPs(ctx context.Context) {
 			slog.Warn("security.server_ip_scrub: public IP detection failed")
 			return
 		}
-		AddDynamicScrubValues(pubIP)
-		slog.Info("security.server_ip_scrub: public IP registered", "ip", pubIP)
+		slog.Info("security.server_ip_scrub: public IP detected", "ip", pubIP)
 
 		derived := deriveIPScrubValues(pubIP)
 		if len(derived) > 0 {
-			AddDynamicScrubValues(derived...)
-			slog.Info("security.server_ip_scrub: derived values registered",
+			slog.Info("security.server_ip_scrub: derived values detected",
 				"count", len(derived), "values", derived)
 		}
 	}()

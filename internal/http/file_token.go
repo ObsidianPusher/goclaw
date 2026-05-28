@@ -22,6 +22,16 @@ var (
 	fileSigningKeyOnce sync.Once
 )
 
+var workspaceRelativePrefixes = []string{
+	"system/",
+	"generated/",
+	"ws/",
+	"teams/",
+	"tenants/",
+	".uploads/",
+	"_system/",
+}
+
 // FileSigningKey returns a random 32-byte key for HMAC file token signing.
 // Generated once at startup, lives in memory only. Tokens expire on restart
 // which is acceptable for the short TTL — clients re-fetch signed URLs on reconnect.
@@ -69,25 +79,21 @@ func fileTokenHMAC(path, secret string, expiry int64) string {
 // Handles legacy data where paths may already contain /v1/files/ prefixes
 // and stale ?ft= tokens from prior signing bugs.
 func SignMediaPath(rawPath, secret string) string {
+	return SignMediaPathWithWorkspace(rawPath, "", secret)
+}
+
+// SignMediaPathWithWorkspace converts a workspace-relative or absolute media path
+// to a signed /v1/files/ URL using the provided workspace root as the base for
+// relative paths. Relative paths are resolved against workspace before signing.
+func SignMediaPathWithWorkspace(rawPath, workspace, secret string) string {
 	if rawPath == "" {
 		return ""
 	}
-	// Defense-in-depth: reject path traversal (also blocked by handleServe)
-	if strings.Contains(rawPath, "..") {
+	absPath, ok := resolveFilePath(rawPath, workspace)
+	if !ok {
 		return ""
 	}
-	// Strip stale ?ft= tokens
-	path := staleTokenRe.ReplaceAllString(rawPath, "")
-	path = strings.TrimRight(path, "?&")
-	// Strip all /v1/files/ and /v1/media/ prefixes (may be stacked from legacy bugs)
-	for strings.Contains(path, "/v1/files/") {
-		path = strings.Replace(path, "/v1/files/", "/", 1)
-	}
-	for strings.Contains(path, "/v1/media/") {
-		path = strings.Replace(path, "/v1/media/", "/", 1)
-	}
-	path = filepath.Clean(path)
-	urlPath := "/v1/files/" + strings.TrimPrefix(path, "/")
+	urlPath := canonicalFileURLPath(absPath)
 	ft := SignFileToken(urlPath, secret, FileTokenTTL)
 	return urlPath + "?ft=" + ft
 }
@@ -103,7 +109,14 @@ var fileURLRe = regexp.MustCompile(`(/v1/(?:files|media)/[^\s)"'<>]+)`)
 //   - Fixes double /v1/files/v1/files/ prefix from old media mutation bug
 //   - Cleans ?ft= from markdown link display text [name?ft=xxx](url) → [name](url)
 func SignFileURLs(content, secret string) string {
-	if secret == "" || !strings.Contains(content, "/v1/") {
+	return SignFileURLsWithWorkspace(content, "", secret)
+}
+
+// SignFileURLsWithWorkspace finds file URLs and workspace-relative file links
+// in content and appends a signed ?ft= token. Relative links are resolved
+// against the provided workspace root before signing.
+func SignFileURLsWithWorkspace(content, workspace, secret string) string {
+	if content == "" {
 		return content
 	}
 	// Heal legacy: deduplicate /v1/files/v1/files/ → /v1/files/ and /v1/media/v1/media/ → /v1/media/
@@ -116,16 +129,42 @@ func SignFileURLs(content, secret string) string {
 	// Heal legacy: clean ?ft=... from markdown link display text [name?ft=xxx](...) → [name](...)
 	content = linkTextFtRe.ReplaceAllString(content, "[$1]")
 	// Sign URLs
-	return fileURLRe.ReplaceAllStringFunc(content, func(url string) string {
-		// Strip stale ft= token if present (legacy data may have persisted tokens).
-		cleanURL := stripFileToken(url)
-		ft := SignFileToken(cleanURL, secret, FileTokenTTL)
-		sep := "?"
-		if strings.Contains(cleanURL, "?") {
-			sep = "&"
+	content = fileURLRe.ReplaceAllStringFunc(content, func(url string) string {
+		signed := SignMediaPathWithWorkspace(url, workspace, secret)
+		if signed == "" {
+			return url
 		}
-		return cleanURL + sep + "ft=" + ft
+		return signed
 	})
+
+	content = relativeFileLinkRe.ReplaceAllStringFunc(content, func(match string) string {
+		url := strings.TrimPrefix(match, "](")
+		url = strings.TrimSuffix(url, ")")
+		if !looksLikeRelativeFileLink(url) {
+			return match
+		}
+		signed := SignMediaPathWithWorkspace(url, workspace, secret)
+		if signed == "" {
+			return match
+		}
+		return "](" + signed + ")"
+	})
+
+	if workspace != "" {
+		content = workspaceSlashLinkRe.ReplaceAllStringFunc(content, func(match string) string {
+			url := strings.TrimPrefix(match, "](")
+			url = strings.TrimSuffix(url, ")")
+			if !looksLikeWorkspaceRelativeLink(url) {
+				return match
+			}
+			signed := SignMediaPathWithWorkspace(url, workspace, secret)
+			if signed == "" {
+				return match
+			}
+			return "](" + signed + ")"
+		})
+	}
+	return content
 }
 
 // linkTextFtRe matches markdown link text containing ?ft=... e.g. [filename.md?ft=xxx](...)
@@ -140,6 +179,14 @@ var barePathInLinkRe = regexp.MustCompile(`\]\((/(?:app|home|tmp|opt|data|worksp
 // staleTokenRe matches ?ft=... or &ft=... query parameter (greedy to end of URL segment).
 var staleTokenRe = regexp.MustCompile(`[?&]ft=[^\s)"'<>&]*`)
 
+// relativeFileLinkRe matches markdown links whose URL may be a workspace-relative
+// path. Filtering is done in code so we can keep the regex broad and stable.
+var relativeFileLinkRe = regexp.MustCompile(`\]\(([^)\s"'<>]+)\)`)
+
+// workspaceSlashLinkRe matches markdown links that start with a leading slash
+// but are still workspace-relative logical paths such as /system/foo.md.
+var workspaceSlashLinkRe = regexp.MustCompile(`\]\((/(?:system|generated|ws|teams|tenants|\.uploads|_system)/[^)\s"'<>]+)\)`)
+
 // stripFileToken removes any ft= query parameter from a URL, cleaning up
 // legacy session data that may have persisted signed tokens.
 func stripFileToken(url string) string {
@@ -147,4 +194,118 @@ func stripFileToken(url string) string {
 	// If we stripped ?ft=... (the only param), a trailing "?" might remain — remove it.
 	cleaned = strings.TrimRight(cleaned, "?&")
 	return cleaned
+}
+
+// resolveFilePath normalizes a raw file reference into an absolute filesystem path.
+// Relative paths are resolved against workspace when provided.
+func resolveFilePath(rawPath, workspace string) (string, bool) {
+	path := stripFileToken(rawPath)
+	path = strings.TrimSpace(path)
+	path = strings.Trim(path, "\"'")
+	if path == "" {
+		return "", false
+	}
+
+	// Strip any file-serving prefixes from legacy data.
+	for strings.Contains(path, "/v1/files/") {
+		path = strings.Replace(path, "/v1/files/", "/", 1)
+	}
+	for strings.Contains(path, "/v1/media/") {
+		path = strings.Replace(path, "/v1/media/", "/", 1)
+	}
+
+	// Query / fragment suffixes are not part of filesystem paths.
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+
+	// Defense-in-depth: reject traversal markers up front.
+	if strings.Contains(path, "..") {
+		return "", false
+	}
+
+	cleaned := filepath.Clean(path)
+	if cleaned == "." || cleaned == string(filepath.Separator) {
+		return "", false
+	}
+
+	if workspace != "" && looksLikeWorkspaceRelativePath(cleaned) {
+		joined := filepath.Clean(filepath.Join(workspace, strings.TrimPrefix(cleaned, string(filepath.Separator))))
+		if !isWithinRoot(joined, workspace) {
+			return "", false
+		}
+		return joined, true
+	}
+
+	if filepath.IsAbs(cleaned) || isWindowsDrivePath(cleaned) {
+		return cleaned, true
+	}
+	if workspace == "" {
+		return "", false
+	}
+	joined := filepath.Clean(filepath.Join(workspace, cleaned))
+	if !isWithinRoot(joined, workspace) {
+		return "", false
+	}
+	return joined, true
+}
+
+// canonicalFileURLPath converts an absolute filesystem path into the canonical
+// /v1/files/... URL path used by the file server.
+func canonicalFileURLPath(absPath string) string {
+	clean := filepath.Clean(absPath)
+	if clean == "." {
+		return "/v1/files/"
+	}
+	// Preserve Windows drive-letter prefixes. The file server accepts them verbatim.
+	if isWindowsDrivePath(clean) {
+		return "/v1/files/" + filepath.ToSlash(clean)
+	}
+	return "/v1/files/" + strings.TrimPrefix(filepath.ToSlash(clean), "/")
+}
+
+func isWithinRoot(path, root string) bool {
+	if path == "" || root == "" {
+		return false
+	}
+	sep := string(filepath.Separator)
+	rootClean := filepath.Clean(root)
+	pathClean := filepath.Clean(path)
+	return pathClean == rootClean || strings.HasPrefix(pathClean, rootClean+sep)
+}
+
+func isWindowsDrivePath(path string) bool {
+	return len(path) >= 2 && path[1] == ':'
+}
+
+func looksLikeRelativeFileLink(href string) bool {
+	if href == "" {
+		return false
+	}
+	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") ||
+		strings.HasPrefix(href, "mailto:") || strings.HasPrefix(href, "data:") ||
+		strings.HasPrefix(href, "/") {
+		return false
+	}
+	return strings.Contains(href, "/") || filepath.Ext(href) != ""
+}
+
+func looksLikeWorkspaceRelativePath(path string) bool {
+	if path == "" {
+		return false
+	}
+	path = strings.TrimPrefix(path, string(filepath.Separator))
+	for _, prefix := range workspaceRelativePrefixes {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeWorkspaceRelativeLink(href string) bool {
+	if !strings.HasPrefix(href, "/") {
+		return false
+	}
+	return looksLikeWorkspaceRelativePath(href)
 }

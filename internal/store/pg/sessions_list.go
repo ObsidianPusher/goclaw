@@ -165,7 +165,11 @@ func (s *PGSessionStore) ListPagedRich(ctx context.Context, opts store.SessionLi
 		s.label, s.channel, s.user_id, COALESCE(s.metadata, '{}') AS metadata,
 		s.model, s.provider, s.input_tokens, s.output_tokens,
 		COALESCE(a.display_name, '') AS agent_name,
-		octet_length(s.messages::text) AS messages_bytes,
+		octet_length(CASE
+			WHEN COALESCE(jsonb_array_length(s.context_messages), 0) > 0
+				THEN COALESCE(s.context_messages, '[]'::jsonb)::text
+			ELSE COALESCE(s.messages, '[]'::jsonb)::text
+		END) AS context_bytes,
 		octet_length(COALESCE(s.summary, '')) AS summary_bytes,
 		COALESCE(NULLIF(s.metadata->>'context_window', '')::int, a.context_window, 200000) AS context_window,
 		s.compaction_count`
@@ -200,6 +204,12 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 	msgs := make([]providers.Message, len(data.Messages))
 	copy(msgs, data.Messages)
 	snapshot.Messages = msgs
+	ctxMsgs := make([]providers.Message, len(data.ContextMessages))
+	copy(ctxMsgs, data.ContextMessages)
+	if len(ctxMsgs) == 0 {
+		ctxMsgs = cloneMessages(msgs)
+	}
+	snapshot.ContextMessages = ctxMsgs
 	// Deep-copy Metadata under RLock so subsequent mutation does not race with
 	// concurrent readers holding data.Metadata via GetSessionMetadata.
 	metaCopy := make(map[string]string, len(data.Metadata)+2)
@@ -220,6 +230,7 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 	}
 
 	msgsJSON, _ := json.Marshal(snapshot.Messages)
+	ctxMsgsJSON, _ := json.Marshal(snapshot.ContextMessages)
 	metaJSON := []byte("{}")
 	if len(snapshot.Metadata) > 0 {
 		metaJSON, _ = json.Marshal(snapshot.Metadata)
@@ -227,14 +238,14 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET
-			messages = $1, summary = $2, model = $3, provider = $4, channel = $5,
-			input_tokens = $6, output_tokens = $7, compaction_count = $8,
-			memory_flush_compaction_count = $9, memory_flush_at = $10,
-			label = $11, spawned_by = $12, spawn_depth = $13,
-			agent_id = $14, user_id = $15, metadata = $16, updated_at = $17,
-			team_id = $18
-		 WHERE session_key = $19 AND tenant_id = $20`,
-		msgsJSON, nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
+			messages = $1, context_messages = $2, summary = $3, model = $4, provider = $5, channel = $6,
+			input_tokens = $7, output_tokens = $8, compaction_count = $9,
+			memory_flush_compaction_count = $10, memory_flush_at = $11,
+			label = $12, spawned_by = $13, spawn_depth = $14,
+			agent_id = $15, user_id = $16, metadata = $17, updated_at = $18,
+			team_id = $19
+		 WHERE session_key = $20 AND tenant_id = $21`,
+		msgsJSON, ctxMsgsJSON, nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
 		snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
 		snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
 		nilStr(snapshot.Label), nilStr(snapshot.SpawnedBy), snapshot.SpawnDepth,
@@ -248,13 +259,13 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		// Session not yet in DB (e.g. cron/heartbeat sessions) — insert it.
 		_, err = s.db.ExecContext(ctx,
-			`INSERT INTO sessions (id, session_key, messages, summary, model, provider, channel,
+			`INSERT INTO sessions (id, session_key, messages, context_messages, summary, model, provider, channel,
 				input_tokens, output_tokens, compaction_count,
 				memory_flush_compaction_count, memory_flush_at,
 				label, spawned_by, spawn_depth, agent_id, user_id, metadata, updated_at, team_id, tenant_id, created_at)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
 			 ON CONFLICT (tenant_id, session_key) DO UPDATE SET
-				messages = EXCLUDED.messages, summary = EXCLUDED.summary, model = EXCLUDED.model,
+				messages = EXCLUDED.messages, context_messages = EXCLUDED.context_messages, summary = EXCLUDED.summary, model = EXCLUDED.model,
 				provider = EXCLUDED.provider, channel = EXCLUDED.channel,
 				input_tokens = EXCLUDED.input_tokens, output_tokens = EXCLUDED.output_tokens,
 				compaction_count = EXCLUDED.compaction_count,
@@ -263,7 +274,7 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 				label = EXCLUDED.label, spawned_by = EXCLUDED.spawned_by, spawn_depth = EXCLUDED.spawn_depth,
 				agent_id = EXCLUDED.agent_id, user_id = EXCLUDED.user_id, metadata = EXCLUDED.metadata,
 				updated_at = EXCLUDED.updated_at, team_id = EXCLUDED.team_id`,
-			uuid.Must(uuid.NewV7()), key, msgsJSON,
+			uuid.Must(uuid.NewV7()), key, msgsJSON, ctxMsgsJSON,
 			nilStr(snapshot.Summary), nilStr(snapshot.Model), nilStr(snapshot.Provider), nilStr(snapshot.Channel),
 			snapshot.InputTokens, snapshot.OutputTokens, snapshot.CompactionCount,
 			snapshot.MemoryFlushCompactionCount, snapshot.MemoryFlushAt,
@@ -319,18 +330,19 @@ func (s *PGSessionStore) getOrInit(ctx context.Context, key string) *store.Sessi
 	// Not in DB — create new
 	now := time.Now()
 	data = &store.SessionData{
-		Key:      key,
-		Messages: []providers.Message{},
-		Created:  now,
-		Updated:  now,
+		Key:             key,
+		Messages:        []providers.Message{},
+		ContextMessages: []providers.Message{},
+		Created:         now,
+		Updated:         now,
 	}
 	s.cache[sessionCacheKey(ctx, key)] = data
 
 	msgsJSON, _ := json.Marshal([]providers.Message{})
 	s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, session_key, messages, created_at, updated_at, tenant_id)
-		 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
-		uuid.Must(uuid.NewV7()), key, msgsJSON, now, now, tenantIDForInsert(ctx),
+		`INSERT INTO sessions (id, session_key, messages, context_messages, created_at, updated_at, tenant_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
+		uuid.Must(uuid.NewV7()), key, msgsJSON, msgsJSON, now, now, tenantIDForInsert(ctx),
 	)
 	return data
 }
@@ -338,6 +350,7 @@ func (s *PGSessionStore) getOrInit(ctx context.Context, key string) *store.Sessi
 func (s *PGSessionStore) loadFromDB(ctx context.Context, key string) *store.SessionData {
 	var sessionKey string
 	var msgsJSON []byte
+	var ctxMsgsJSON []byte
 	var summary, model, provider, channel, label, spawnedBy, userID *string
 	var agentID, teamID *uuid.UUID
 	var inputTokens, outputTokens int64
@@ -348,13 +361,13 @@ func (s *PGSessionStore) loadFromDB(ctx context.Context, key string) *store.Sess
 
 	tid := tenantIDForInsert(ctx)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT session_key, messages, summary, model, provider, channel,
+		`SELECT session_key, messages, COALESCE(context_messages, '[]'::jsonb), summary, model, provider, channel,
 		 input_tokens, output_tokens, compaction_count,
 		 memory_flush_compaction_count, memory_flush_at,
 		 label, spawned_by, spawn_depth, agent_id, user_id,
 		 COALESCE(metadata, '{}'), created_at, updated_at, team_id
 		 FROM sessions WHERE session_key = $1 AND tenant_id = $2`, key, tid,
-	).Scan(&sessionKey, &msgsJSON, &summary, &model, &provider, &channel,
+	).Scan(&sessionKey, &msgsJSON, &ctxMsgsJSON, &summary, &model, &provider, &channel,
 		&inputTokens, &outputTokens, &compactionCount,
 		&memoryFlushCompactionCount, &memoryFlushAt,
 		&label, &spawnedBy, &spawnDepth, &agentID, &userID,
@@ -365,6 +378,13 @@ func (s *PGSessionStore) loadFromDB(ctx context.Context, key string) *store.Sess
 
 	var msgs []providers.Message
 	json.Unmarshal(msgsJSON, &msgs)
+	var ctxMsgs []providers.Message
+	if len(ctxMsgsJSON) > 0 {
+		json.Unmarshal(ctxMsgsJSON, &ctxMsgs)
+	}
+	if len(ctxMsgs) == 0 {
+		ctxMsgs = cloneMessages(msgs)
+	}
 
 	var meta map[string]string
 	if metaJSON != nil {
@@ -389,6 +409,7 @@ func (s *PGSessionStore) loadFromDB(ctx context.Context, key string) *store.Sess
 	return &store.SessionData{
 		Key:                        sessionKey,
 		Messages:                   msgs,
+		ContextMessages:            ctxMsgs,
 		Summary:                    derefStr(summary),
 		Created:                    createdAt,
 		Updated:                    updatedAt,

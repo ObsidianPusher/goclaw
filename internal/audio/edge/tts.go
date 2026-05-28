@@ -1,5 +1,5 @@
 // Package edge implements TTS via the Microsoft Edge TTS CLI (free, no API key).
-// Requires the `edge-tts` Python CLI: `pip install edge-tts`.
+// Requires the `edge-tts` CLI from the runtime image or host environment.
 package edge
 
 import (

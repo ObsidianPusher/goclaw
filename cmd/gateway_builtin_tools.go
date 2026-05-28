@@ -24,6 +24,8 @@ func builtinToolSeedData() []store.BuiltinToolDef {
 		{Name: "exec", DisplayName: "Execute Command", Description: "Execute a shell command in the workspace and return stdout/stderr", Category: "runtime", Enabled: true,
 			Metadata: json.RawMessage(`{"config_hint":"Config → Tools → Exec Approval"}`),
 		},
+		{Name: "python3", DisplayName: "Python 3", Description: "System Python 3 runtime used by skills, dependency checks, and package helpers", Category: "runtime", Enabled: true},
+		{Name: "github-bin", DisplayName: "GitHub Binaries", Description: "GitHub-installed executables stored under the runtime data directory", Category: "runtime", Enabled: true},
 
 		// web
 		{Name: "web_search", DisplayName: "Web Search", Description: "Search the web for information using a search engine (Brave or DuckDuckGo)", Category: "web", Enabled: true,
@@ -34,10 +36,19 @@ func builtinToolSeedData() []store.BuiltinToolDef {
 		},
 
 		// memory
+		{Name: "memory_list", DisplayName: "Memory List", Description: "List documents in the current shared memory namespace", Category: "memory", Enabled: true,
+			Requires: []string{"memory"},
+		},
 		{Name: "memory_search", DisplayName: "Memory Search", Description: "Search through the agent's long-term memory using semantic similarity", Category: "memory", Enabled: true,
 			Requires: []string{"memory"},
 		},
 		{Name: "memory_get", DisplayName: "Memory Get", Description: "Retrieve a specific memory document by its file path", Category: "memory", Enabled: true,
+			Requires: []string{"memory"},
+		},
+		{Name: "memory_put", DisplayName: "Memory Put", Description: "Create or update a memory document and reindex it", Category: "memory", Enabled: true,
+			Requires: []string{"memory"},
+		},
+		{Name: "memory_delete", DisplayName: "Memory Delete", Description: "Delete a memory document from the shared memory namespace", Category: "memory", Enabled: true,
 			Requires: []string{"memory"},
 		},
 		{Name: "knowledge_graph_search", DisplayName: "Knowledge Graph Search", Description: "Search entities, relationships, and observations in the agent's knowledge graph", Category: "memory", Enabled: true,
@@ -93,30 +104,16 @@ func builtinToolSeedData() []store.BuiltinToolDef {
 		{Name: "send_file", DisplayName: "Send File", Description: "Send an existing workspace file as an attachment in the current chat (does not create or modify the file)", Category: "messaging", Enabled: true},
 
 		// scheduling
-		{Name: "cron", DisplayName: "Cron Scheduler", Description: "Schedule or manage recurring tasks using cron expressions, at-times, or intervals", Category: "scheduling", Enabled: true,
-			Metadata: json.RawMessage(`{"config_hint":"Config → Cron"}`),
-		},
-
-		// subagents
-		{Name: "spawn", DisplayName: "Spawn", Description: "Spawn a subagent to handle a task in the background", Category: "subagents", Enabled: true,
-			Metadata: json.RawMessage(`{"config_hint":"Config → Agents Defaults"}`),
-		},
-
 		// skills
 		{Name: "skill_search", DisplayName: "Skill Search", Description: "Search for available skills by keyword or description to find relevant capabilities", Category: "skills", Enabled: true},
 		{Name: "use_skill", DisplayName: "Use Skill", Description: "Activate a skill to use its specialized capabilities (tracing marker)", Category: "skills", Enabled: true},
-		{Name: "publish_skill", DisplayName: "Publish Skill", Description: "Register a skill directory (created via skill-creator) in the system database, making it discoverable and grantable to agents", Category: "skills", Enabled: true},
+		{Name: "publish_skill", DisplayName: "Publish Skill", Description: "Register or install a skill directory in the system database so it becomes shared, searchable, and available to all agents", Category: "skills", Enabled: true},
 		{Name: "skill_manage", DisplayName: "Skill Manager", Description: "Create, patch, or delete skills from conversation experience", Category: "skills", Enabled: true},
-
-		// teams
-		{Name: "team_tasks", DisplayName: "Team Tasks", Description: "View, create, update, and complete tasks on the team task board", Category: "teams", Enabled: true,
-			Requires: []string{"managed_mode", "teams"},
-		},
 	}
 
-	// Lite edition: remove skill management tools — not available on desktop.
+	// Lite edition: keep publish_skill available, hide only self-management tools.
 	if !edition.Current().TeamFullMode {
-		liteHidden := map[string]bool{"skill_manage": true, "publish_skill": true}
+		liteHidden := map[string]bool{"skill_manage": true}
 		filtered := defs[:0]
 		for _, d := range defs {
 			if !liteHidden[d.Name] {

@@ -2,6 +2,7 @@ package pg
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -20,7 +21,7 @@ func NewPGStores(cfg store.StoreConfig) (*store.Stores, error) {
 
 	skillsDir := cfg.SkillsStorageDir
 	if skillsDir == "" {
-		skillsDir = config.ResolvedDataDirFromEnv() + "/skills-store"
+		skillsDir = filepath.Join(config.ExecutableDir(), "data", "skills-store")
 	}
 
 	return &store.Stores{

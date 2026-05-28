@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,14 @@ var validColumnName = base.ValidColumnName
 var tableHasUpdatedAt = base.TableHasUpdatedAt
 
 // --- SQLite-specific helpers ---
+
+// escapeLike escapes wildcard characters for SQL LIKE clauses.
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
 
 // jsonStringArray converts a Go string slice to a JSON array string for SQLite storage.
 // SQLite stores arrays as JSON text (no native array type).
@@ -127,4 +136,3 @@ func requireTenantID(ctx context.Context) (uuid.UUID, error) {
 	}
 	return tid, nil
 }
-

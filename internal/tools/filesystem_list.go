@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // ListFilesTool lists files in a directory.
@@ -16,6 +18,7 @@ type ListFilesTool struct {
 	deniedPrefixes  []string                // path prefixes to deny access to (e.g. .goclaw)
 	contextFileIntc *ContextFileInterceptor // unused, satisfies InterceptorAware
 	memIntc         *MemoryInterceptor      // nil = no memory routing
+	webdavResolver  func(context.Context) []webdavmount.MountInfo
 }
 
 func (t *ListFilesTool) SetContextFileInterceptor(intc *ContextFileInterceptor) {
@@ -24,6 +27,11 @@ func (t *ListFilesTool) SetContextFileInterceptor(intc *ContextFileInterceptor) 
 
 func (t *ListFilesTool) SetMemoryInterceptor(intc *MemoryInterceptor) {
 	t.memIntc = intc
+}
+
+// SetWebDAVResolver enables mounted WebDAV resolution for /mnt/<mount>/... paths.
+func (t *ListFilesTool) SetWebDAVResolver(fn func(context.Context) []webdavmount.MountInfo) {
+	t.webdavResolver = fn
 }
 
 // AllowPaths adds extra path prefixes that list_files is allowed to access
@@ -90,6 +98,24 @@ func (t *ListFilesTool) Execute(ctx context.Context, args map[string]any) *Resul
 	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
 		return ErrorResult(err.Error())
 	}
+	if err := rejectDreamingPath(resolved); err != nil {
+		return ErrorResult(err.Error())
+	}
+
+	if entries, ok, err := t.listWebDAVMount(ctx, resolved); ok {
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("failed to list webdav directory: %v", err))
+		}
+		var sb strings.Builder
+		for _, entry := range entries {
+			if entry.IsDir {
+				fmt.Fprintf(&sb, "[DIR]  %s/\n", entry.Name)
+			} else {
+				fmt.Fprintf(&sb, "[FILE] %s (%d bytes)\n", entry.Name, entry.Size)
+			}
+		}
+		return SilentResult(sb.String())
+	}
 
 	entries, err := os.ReadDir(resolved)
 	if err != nil {
@@ -124,4 +150,28 @@ func (t *ListFilesTool) Execute(ctx context.Context, args map[string]any) *Resul
 	}
 
 	return SilentResult(sb.String())
+}
+
+func (t *ListFilesTool) listWebDAVMount(ctx context.Context, resolved string) ([]webdavmount.Entry, bool, error) {
+	if t.webdavResolver == nil {
+		return nil, false, nil
+	}
+	for _, mount := range t.webdavResolver(ctx) {
+		if rel, ok := webdavmount.RelPath(resolved, mount.MountName); ok {
+			client, err := webdavmount.NewClient(webdavmount.Config{
+				IP:        mount.IP,
+				Port:      mount.Port,
+				DAVSuffix: mount.DAVSuffix,
+				Username:  mount.Username,
+				Password:  mount.Password,
+				MountName: mount.MountName,
+			})
+			if err != nil {
+				return nil, true, err
+			}
+			entries, err := client.ListFiles(ctx, rel)
+			return entries, true, err
+		}
+	}
+	return nil, false, nil
 }

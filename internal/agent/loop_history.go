@@ -12,6 +12,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // buildMessages constructs the full message list for an LLM request.
@@ -23,9 +24,9 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 	// Build system prompt — 3-layer mode resolution: runtime > auto-detect > config
 	mode := resolvePromptMode("", sessionKey, l.promptMode)
 
-	_, hasSpawn := l.tools.Get("spawn")
 	_, hasTeamTools := l.tools.Get("team_tasks")
 	_, hasSkillSearch := l.tools.Get("skill_search")
+	_, hasSkillPublish := l.tools.Get("publish_skill")
 	_, hasSkillManage := l.tools.Get("skill_manage")
 	_, hasMCPToolSearch := l.tools.Get("mcp_tool_search")
 	_, hasKG := l.tools.Get("knowledge_graph_search")
@@ -213,12 +214,12 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 		SkillsSummary:          l.resolveSkillsSummary(ctx, skillFilter),
 		PinnedSkillsSummary:    l.resolvePinnedSkillsSummary(ctx),
 		HasMemory:              l.hasMemory,
-		HasSpawn:               l.tools != nil && hasSpawn,
 		IsTeamContext:          injectTeamContext,
 		TeamWorkspace:          tools.ToolTeamWorkspaceFromCtx(ctx),
 		TeamMembers:            teamMembers,
 		TeamGuidance:           teamGuidance(edition.Current().TeamFullMode),
 		HasSkillSearch:         hasSkillSearch,
+		HasSkillPublish:        hasSkillPublish,
 		HasSkillManage:         l.skillEvolve && hasSkillManage,
 		HasMCPToolSearch:       hasMCPToolSearch,
 		HasKnowledgeGraph:      hasKG,
@@ -227,9 +228,6 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 		ContextFiles:           contextFiles,
 		AgentType:              l.agentType,
 		ExtraPrompt:            extraSystemPrompt,
-		SandboxEnabled:         l.sandboxEnabled,
-		SandboxContainerDir:    l.sandboxContainerDir,
-		SandboxWorkspaceAccess: l.sandboxWorkspaceAccess,
 		ShellDenyGroups:        l.shellDenyGroups,
 		SelfEvolve:             l.selfEvolve,
 		TTSAutoMode:            l.ttsAutoMode,
@@ -239,6 +237,7 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 		DelegateTargets:        l.delegateTargets,
 		OrchMode:               l.orchMode,
 		ProviderContribution:   l.providerContribution(),
+		WebDAVMounts:           l.resolveWebDAVMounts(ctx),
 	})
 
 	messages = append(messages, providers.Message{
@@ -281,6 +280,18 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 	})
 
 	return messages, hadBootstrap
+}
+
+func (l *Loop) resolveWebDAVMounts(ctx context.Context) []webdavmount.MountInfo {
+	if l.mcpStore == nil {
+		return nil
+	}
+	mounts, err := webdavmount.ListMountInfos(ctx, l.mcpStore)
+	if err != nil {
+		slog.Warn("webdav.mounts.list_failed", "error", err)
+		return nil
+	}
+	return mounts
 }
 
 // resolveContextFiles merges base context files (from resolver, e.g. auto-generated

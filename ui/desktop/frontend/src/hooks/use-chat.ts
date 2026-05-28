@@ -23,8 +23,11 @@ export function useChat() {
   } = useChatActivityStore()
 
   const activeSessionKey = useSessionStore((s) => s.activeSessionKey)
+  const cachedMessages = useSessionStore((s) => (activeSessionKey ? s.sessionMessages[activeSessionKey] : undefined))
+  const setSessionMessages = useSessionStore((s) => s.setSessionMessages)
   const sessionKeyRef = useRef(activeSessionKey)
   sessionKeyRef.current = activeSessionKey
+  const loadedSessionRef = useRef<string | null>(null)
   const currentRunIdRef = useRef<string | null>(null)
 
   const chunkBatcher = useStreamBatcher(
@@ -176,7 +179,13 @@ export function useChat() {
     }
 
     let cancelled = false
-    loadHistory(activeSessionKey).then(() => { if (cancelled) return })
+    loadedSessionRef.current = null
+    setMessages(cachedMessages ?? [])
+    loadHistory(activeSessionKey).finally(() => {
+      if (cancelled) return
+      loadedSessionRef.current = activeSessionKey
+      setSessionMessages(activeSessionKey, useChatMessageStore.getState().messages)
+    })
 
     chatService.sessionStatus(activeSessionKey)
       .then((res) => {
@@ -186,7 +195,13 @@ export function useChat() {
       .catch(() => {})
 
     return () => { cancelled = true }
-  }, [activeSessionKey, loadHistory, chunkBatcher, thinkingBatcher])
+  }, [activeSessionKey, cachedMessages, loadHistory, chunkBatcher, thinkingBatcher, setMessages])
+
+  useEffect(() => {
+    if (!activeSessionKey) return
+    if (loadedSessionRef.current !== activeSessionKey) return
+    setSessionMessages(activeSessionKey, messages)
+  }, [activeSessionKey, messages, setSessionMessages])
 
   return { messages, isRunning, activity, sendMessage, loadHistory, abort }
 }

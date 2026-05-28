@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
-  AgentData, MemoryConfig, SubagentsConfig, ToolPolicyConfig,
+  AgentData, MemoryConfig, ToolPolicyConfig,
 } from "@/types/agent";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
 import { PersonalitySection } from "./overview-sections/personality-section";
@@ -10,24 +10,17 @@ import { SkillsSection } from "./overview-sections/skills-section";
 import { EvolutionSection } from "./overview-sections/evolution-section";
 import { PromptSettingsSection } from "./overview-sections/prompt-settings-section";
 import { PinnedSkillsSection } from "./overview-sections/pinned-skills-section";
-import { OrchestrationSection } from "./overview-sections/orchestration-section";
 import { CapabilitiesSection } from "./overview-sections/capabilities-section";
 import { ChatGPTOAuthRoutingSummarySection } from "./overview-sections/chatgpt-oauth-routing-summary-section";
-import { HeartbeatCard } from "./overview-sections/heartbeat-card";
-import { HooksSummaryCard } from "./overview-sections/hooks-summary-card";
 import { MemorySection } from "./config-sections";
-import type { UseAgentHeartbeatReturn } from "../hooks/use-agent-heartbeat";
 
 interface AgentOverviewTabProps {
   agent: AgentData;
   onUpdate: (updates: Record<string, unknown>) => Promise<void>;
-  heartbeat: UseAgentHeartbeatReturn;
   onManageCodexPool: () => void;
-  onViewHooks: () => void;
-  onAddHook: () => void;
 }
 
-export function AgentOverviewTab({ agent, onUpdate, heartbeat, onManageCodexPool, onViewHooks, onAddHook }: AgentOverviewTabProps) {
+export function AgentOverviewTab({ agent, onUpdate, onManageCodexPool }: AgentOverviewTabProps) {
   const { t } = useTranslation("agents");
 
   // Personality
@@ -55,9 +48,7 @@ export function AgentOverviewTab({ agent, onUpdate, heartbeat, onManageCodexPool
   // Memory (always shown — per-agent overrides, empty = use system defaults)
   const [mem, setMem] = useState<MemoryConfig>(agent.memory_config ?? {});
 
-  // Capabilities (subagents + tool policy)
-  const [subEnabled, setSubEnabled] = useState(agent.subagents_config != null);
-  const [sub, setSub] = useState<SubagentsConfig>(agent.subagents_config ?? {});
+  // Capabilities (tool policy)
   const [toolsEnabled, setToolsEnabled] = useState(agent.tools_config != null);
   const [tools, setTools] = useState<ToolPolicyConfig>(agent.tools_config ?? {});
 
@@ -80,7 +71,6 @@ export function AgentOverviewTab({ agent, onUpdate, heartbeat, onManageCodexPool
         is_default: isDefault,
         budget_monthly_cents: budgetCents,
         memory_config: mem,
-        subagents_config: subEnabled ? sub : null,
         tools_config: toolsEnabled
           ? { profile: tools.profile, allow: tools.allow, deny: tools.deny, alsoAllow: tools.alsoAllow, byProvider: tools.byProvider }
           : {},
@@ -162,24 +152,9 @@ export function AgentOverviewTab({ agent, onUpdate, heartbeat, onManageCodexPool
         onChange={setMem}
       />
 
-      <HeartbeatCard heartbeat={heartbeat} />
-
-      <HooksSummaryCard
-        agentId={agent.id}
-        onViewAll={onViewHooks}
-        onAddHook={onAddHook}
-      />
-
       <SkillsSection agentId={agent.id} />
       <PinnedSkillsSection agent={agent} onUpdate={onUpdate} />
-
-      <OrchestrationSection agentId={agent.id} />
-
       <CapabilitiesSection
-        subEnabled={subEnabled}
-        sub={sub}
-        onSubToggle={setSubEnabled}
-        onSubChange={setSub}
         toolsEnabled={toolsEnabled}
         tools={tools}
         onToolsToggle={setToolsEnabled}

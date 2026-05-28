@@ -9,10 +9,8 @@ import enLogin from "./locales/en/login.json";
 import enOverview from "./locales/en/overview.json";
 import enChat from "./locales/en/chat.json";
 import enAgents from "./locales/en/agents.json";
-import enTeams from "./locales/en/teams.json";
 import enSessions from "./locales/en/sessions.json";
 import enSkills from "./locales/en/skills.json";
-import enCron from "./locales/en/cron.json";
 import enConfig from "./locales/en/config.json";
 import enChannels from "./locales/en/channels.json";
 import enProviders from "./locales/en/providers.json";
@@ -20,7 +18,6 @@ import enTraces from "./locales/en/traces.json";
 import enEvents from "./locales/en/events.json";
 import enUsage from "./locales/en/usage.json";
 import enApprovals from "./locales/en/approvals.json";
-import enNodes from "./locales/en/nodes.json";
 import enLogs from "./locales/en/logs.json";
 import enTools from "./locales/en/tools.json";
 import enMcp from "./locales/en/mcp.json";
@@ -40,7 +37,6 @@ import enSystemSettings from "./locales/en/system-settings.json";
 import enImportExport from "./locales/en/import-export.json";
 import enV3Capabilities from "./locales/en/v3-capabilities.json";
 import enBackup from "./locales/en/backup.json";
-import enHooks from "./locales/en/hooks.json";
 
 // --- VI namespaces ---
 import viCommon from "./locales/vi/common.json";
@@ -50,10 +46,8 @@ import viLogin from "./locales/vi/login.json";
 import viOverview from "./locales/vi/overview.json";
 import viChat from "./locales/vi/chat.json";
 import viAgents from "./locales/vi/agents.json";
-import viTeams from "./locales/vi/teams.json";
 import viSessions from "./locales/vi/sessions.json";
 import viSkills from "./locales/vi/skills.json";
-import viCron from "./locales/vi/cron.json";
 import viConfig from "./locales/vi/config.json";
 import viChannels from "./locales/vi/channels.json";
 import viProviders from "./locales/vi/providers.json";
@@ -61,7 +55,6 @@ import viTraces from "./locales/vi/traces.json";
 import viEvents from "./locales/vi/events.json";
 import viUsage from "./locales/vi/usage.json";
 import viApprovals from "./locales/vi/approvals.json";
-import viNodes from "./locales/vi/nodes.json";
 import viLogs from "./locales/vi/logs.json";
 import viTools from "./locales/vi/tools.json";
 import viMcp from "./locales/vi/mcp.json";
@@ -81,7 +74,6 @@ import viSystemSettings from "./locales/vi/system-settings.json";
 import viImportExport from "./locales/vi/import-export.json";
 import viV3Capabilities from "./locales/vi/v3-capabilities.json";
 import viBackup from "./locales/vi/backup.json";
-import viHooks from "./locales/vi/hooks.json";
 
 // --- ZH namespaces ---
 import zhCommon from "./locales/zh/common.json";
@@ -91,10 +83,8 @@ import zhLogin from "./locales/zh/login.json";
 import zhOverview from "./locales/zh/overview.json";
 import zhChat from "./locales/zh/chat.json";
 import zhAgents from "./locales/zh/agents.json";
-import zhTeams from "./locales/zh/teams.json";
 import zhSessions from "./locales/zh/sessions.json";
 import zhSkills from "./locales/zh/skills.json";
-import zhCron from "./locales/zh/cron.json";
 import zhConfig from "./locales/zh/config.json";
 import zhChannels from "./locales/zh/channels.json";
 import zhProviders from "./locales/zh/providers.json";
@@ -102,7 +92,6 @@ import zhTraces from "./locales/zh/traces.json";
 import zhEvents from "./locales/zh/events.json";
 import zhUsage from "./locales/zh/usage.json";
 import zhApprovals from "./locales/zh/approvals.json";
-import zhNodes from "./locales/zh/nodes.json";
 import zhLogs from "./locales/zh/logs.json";
 import zhTools from "./locales/zh/tools.json";
 import zhMcp from "./locales/zh/mcp.json";
@@ -122,7 +111,6 @@ import zhSystemSettings from "./locales/zh/system-settings.json";
 import zhImportExport from "./locales/zh/import-export.json";
 import zhV3Capabilities from "./locales/zh/v3-capabilities.json";
 import zhBackup from "./locales/zh/backup.json";
-import zhHooks from "./locales/zh/hooks.json";
 
 const STORAGE_KEY = "goclaw:language";
 
@@ -137,25 +125,24 @@ function getInitialLanguage(): string {
 
 const ns = [
   "common", "sidebar", "topbar", "login", "overview", "chat",
-  "agents", "teams", "sessions", "skills", "cron", "config",
+  "agents", "sessions", "skills", "config",
   "channels", "providers", "traces", "events",
-  "usage", "approvals", "nodes", "logs", "tools", "mcp", "tts",
+  "usage", "approvals", "logs", "tools", "mcp", "tts",
   "setup", "memory", "vault", "storage", "pending-messages", "contacts", "activity", "api-keys",
   "cli-credentials", "packages", "tenants", "system-settings", "import-export",
   "v3-capabilities",
   "backup",
-  "hooks",
 ] as const;
 
 i18n.use(initReactI18next).init({
   resources: {
     en: {
       common: enCommon, sidebar: enSidebar, topbar: enTopbar, login: enLogin,
-      overview: enOverview, chat: enChat, agents: enAgents, teams: enTeams,
-      sessions: enSessions, skills: enSkills, cron: enCron, config: enConfig,
+      overview: enOverview, chat: enChat, agents: enAgents,
+      sessions: enSessions, skills: enSkills, config: enConfig,
       channels: enChannels, providers: enProviders, traces: enTraces,
       events: enEvents, usage: enUsage,
-      approvals: enApprovals, nodes: enNodes, logs: enLogs, tools: enTools,
+      approvals: enApprovals, logs: enLogs, tools: enTools,
       mcp: enMcp, tts: enTts, setup: enSetup, memory: enMemory, vault: enVault, storage: enStorage,
       "pending-messages": enPendingMessages,
       contacts: enContacts, activity: enActivity, "api-keys": enApiKeys,
@@ -166,15 +153,14 @@ i18n.use(initReactI18next).init({
       "import-export": enImportExport,
       "v3-capabilities": enV3Capabilities,
       backup: enBackup,
-      hooks: enHooks,
     },
     vi: {
       common: viCommon, sidebar: viSidebar, topbar: viTopbar, login: viLogin,
-      overview: viOverview, chat: viChat, agents: viAgents, teams: viTeams,
-      sessions: viSessions, skills: viSkills, cron: viCron, config: viConfig,
+      overview: viOverview, chat: viChat, agents: viAgents,
+      sessions: viSessions, skills: viSkills, config: viConfig,
       channels: viChannels, providers: viProviders, traces: viTraces,
       events: viEvents, usage: viUsage,
-      approvals: viApprovals, nodes: viNodes, logs: viLogs, tools: viTools,
+      approvals: viApprovals, logs: viLogs, tools: viTools,
       mcp: viMcp, tts: viTts, setup: viSetup, memory: viMemory, vault: viVault, storage: viStorage,
       "pending-messages": viPendingMessages,
       contacts: viContacts, activity: viActivity, "api-keys": viApiKeys,
@@ -185,15 +171,14 @@ i18n.use(initReactI18next).init({
       "import-export": viImportExport,
       "v3-capabilities": viV3Capabilities,
       backup: viBackup,
-      hooks: viHooks,
     },
     zh: {
       common: zhCommon, sidebar: zhSidebar, topbar: zhTopbar, login: zhLogin,
-      overview: zhOverview, chat: zhChat, agents: zhAgents, teams: zhTeams,
-      sessions: zhSessions, skills: zhSkills, cron: zhCron, config: zhConfig,
+      overview: zhOverview, chat: zhChat, agents: zhAgents,
+      sessions: zhSessions, skills: zhSkills, config: zhConfig,
       channels: zhChannels, providers: zhProviders, traces: zhTraces,
       events: zhEvents, usage: zhUsage,
-      approvals: zhApprovals, nodes: zhNodes, logs: zhLogs, tools: zhTools,
+      approvals: zhApprovals, logs: zhLogs, tools: zhTools,
       mcp: zhMcp, tts: zhTts, setup: zhSetup, memory: zhMemory, vault: zhVault, storage: zhStorage,
       "pending-messages": zhPendingMessages,
       contacts: zhContacts, activity: zhActivity, "api-keys": zhApiKeys,
@@ -204,10 +189,9 @@ i18n.use(initReactI18next).init({
       "import-export": zhImportExport,
       "v3-capabilities": zhV3Capabilities,
       backup: zhBackup,
-      hooks: zhHooks,
     },
   },
-  ns: [...ns],
+  ns: [...ns.filter((n) => !["teams", "cron", "hooks", "nodes"].includes(n))],
   defaultNS: "common",
   lng: getInitialLanguage(),
   fallbackLng: "en",

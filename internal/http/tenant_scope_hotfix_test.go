@@ -122,7 +122,7 @@ func TestPackagesInstall_RejectsNonMasterAdmin(t *testing.T) {
 
 	tid := uuid.MustParse("cccccccc-cccc-cccc-cccc-cccccccccccc")
 	req := httptest.NewRequest(http.MethodPost, "/v1/packages/install",
-		strings.NewReader(`{"package":"pip:malicious-pkg"}`))
+		strings.NewReader(`{"package":"github:malicious-pkg"}`))
 	req.Header.Set("Content-Type", "application/json")
 	ctx := store.WithTenantID(req.Context(), tid)
 	ctx = store.WithRole(ctx, "admin")
@@ -143,7 +143,7 @@ func TestPackagesUninstall_RejectsNonMasterAdmin(t *testing.T) {
 
 	tid := uuid.MustParse("dddddddd-dddd-dddd-dddd-dddddddddddd")
 	req := httptest.NewRequest(http.MethodPost, "/v1/packages/uninstall",
-		strings.NewReader(`{"package":"pip:pandas"}`))
+		strings.NewReader(`{"package":"github:pandas"}`))
 	req.Header.Set("Content-Type", "application/json")
 	ctx := store.WithTenantID(req.Context(), tid)
 	ctx = store.WithRole(ctx, "admin")

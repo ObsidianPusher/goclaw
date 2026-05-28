@@ -63,6 +63,7 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
   const typeLabel = typeInfo?.label ?? provider.provider_type;
   const showApiKey = !NO_API_KEY_TYPES.has(provider.provider_type);
   const showEmbedding = !NO_EMBEDDING_TYPES.has(provider.provider_type);
+  const embeddingConfigEnabled = false;
   const isOAuth = provider.provider_type === "chatgpt_oauth";
 
   // --- Pool ownership & status maps ---
@@ -195,7 +196,7 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
       const data: ProviderInput = { name: provider.name, display_name: nextDisplayName || undefined, provider_type: provider.provider_type, enabled };
       if (submittedAPIKey) data.api_key = submittedAPIKey;
       let nextSettings = { ...((provider.settings || {}) as Record<string, unknown>) };
-      if (showEmbedding) {
+      if (showEmbedding && embeddingConfigEnabled) {
         nextSettings = { ...nextSettings, embedding: embEnabled ? { enabled: true, model: embModel.trim() || undefined, api_base: embApiBase.trim() || undefined } : { enabled: false } };
       }
       if (isOAuth) nextSettings = buildProviderSettingsWithChatGPTOAuthRouting(nextSettings, poolRouting);
@@ -210,7 +211,7 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
   const isDirty = displayName !== (provider.display_name || "")
     || enabled !== provider.enabled
     || (showApiKey && comparableAPIKeyValue(apiKey, provider.api_key || "", showApiKey) !== "")
-    || embEnabled !== (initEmb?.enabled ?? false) || embModel !== (initEmb?.model ?? "") || embApiBase !== (initEmb?.api_base ?? "")
+    || (embeddingConfigEnabled && (embEnabled !== (initEmb?.enabled ?? false) || embModel !== (initEmb?.model ?? "") || embApiBase !== (initEmb?.api_base ?? "")))
     || (isOAuth && routingSignature(poolRouting) !== routingSignature({ strategy: initialRouting?.strategy ?? "priority_order", extra_provider_names: initialRouting?.extraProviderNames ?? [] }))
     || draftReasoningSig !== savedReasoningSig;
 
@@ -286,7 +287,7 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
       ) : null}
 
       {showEmbedding ? (
-        <ProviderEmbeddingSection embEnabled={embEnabled} setEmbEnabled={setEmbEnabled} embModel={embModel} setEmbModel={setEmbModel} embApiBase={embApiBase} setEmbApiBase={setEmbApiBase} onVerify={() => verifyEmbedding(provider.id, embModel.trim() || undefined, undefined)} verifying={embVerifying} verifyResult={embResult} />
+        <ProviderEmbeddingSection disabled={!embeddingConfigEnabled} embEnabled={embEnabled} setEmbEnabled={setEmbEnabled} embModel={embModel} setEmbModel={setEmbModel} embApiBase={embApiBase} setEmbApiBase={setEmbApiBase} onVerify={() => verifyEmbedding(provider.id, embModel.trim() || undefined, undefined)} verifying={embVerifying} verifyResult={embResult} />
       ) : null}
 
       <section className="space-y-3 rounded-lg border p-3 sm:p-4 overflow-hidden">

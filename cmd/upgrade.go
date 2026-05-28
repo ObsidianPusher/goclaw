@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -230,8 +229,8 @@ func checkSchemaOrAutoUpgrade(dsn string) error {
 		return errors.New(upgrade.FormatError(s))
 	}
 
-	// Schema is outdated — check if auto-upgrade is enabled.
-	if os.Getenv("GOCLAW_AUTO_UPGRADE") == "true" {
+	// Schema is outdated — check if auto-upgrade is enabled in config.json.
+	if cfg, err := config.Load(resolveConfigPath()); err == nil && cfg.Runtime.AutoUpgrade {
 		slog.Info("auto-upgrade: applying migrations", "from", s.CurrentVersion, "to", s.RequiredVersion)
 
 		m, mErr := newMigrator(dsn)

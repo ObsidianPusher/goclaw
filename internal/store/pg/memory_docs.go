@@ -18,7 +18,7 @@ import (
 type PGMemoryStore struct {
 	db       *sql.DB
 	provider store.EmbeddingProvider
-	mu       sync.RWMutex   // protects cfg from concurrent read/write
+	mu       sync.RWMutex // protects cfg from concurrent read/write
 	cfg      PGMemoryConfig
 }
 
@@ -36,7 +36,7 @@ func DefaultPGMemoryConfig() PGMemoryConfig {
 	return PGMemoryConfig{
 		MaxChunkLen:  1000,
 		ChunkOverlap: 200,
-		MaxResults:   6,
+		MaxResults:   5,
 		VectorWeight: 0.7,
 		TextWeight:   0.3,
 	}
@@ -47,38 +47,17 @@ func NewPGMemoryStore(db *sql.DB, cfg PGMemoryConfig) *PGMemoryStore {
 }
 
 func (s *PGMemoryStore) GetDocument(ctx context.Context, agentID, userID, path string) (string, error) {
-	aid, err := parseUUID(agentID)
+	tid, err := requireTenantID(ctx)
 	if err != nil {
-		return "", fmt.Errorf("memory get document: %w", err)
+		return "", err
 	}
 	var content string
-
-	if store.IsSharedMemory(ctx) {
-		// Shared: no user_id filter
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return "", tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT content FROM memory_documents WHERE agent_id = $1 AND path = $2"+tc+" ORDER BY updated_at DESC LIMIT 1",
-			append([]any{aid, path}, tcArgs...)...).Scan(&content)
-	} else if userID == "" {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return "", tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT content FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id IS NULL"+tc,
-			append([]any{aid, path}, tcArgs...)...).Scan(&content)
-	} else {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 4)
-		if tcErr != nil {
-			return "", tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT content FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id = $3"+tc,
-			append([]any{aid, path, userID}, tcArgs...)...).Scan(&content)
-	}
+	err = s.db.QueryRowContext(ctx,
+		`SELECT content FROM memory_documents
+		 WHERE tenant_id = $1 AND path = $2
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid, path).Scan(&content)
 	if err != nil {
 		return "", err
 	}
@@ -90,58 +69,45 @@ func (s *PGMemoryStore) PutDocument(ctx context.Context, agentID, userID, path, 
 	if err != nil {
 		return fmt.Errorf("memory put document: %w", err)
 	}
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return err
+	}
 	hash := memory.ContentHash(content)
 	id := uuid.Must(uuid.NewV7())
 	now := time.Now()
-	tid := tenantIDForInsert(ctx)
 
 	var uid *string
 	if userID != "" {
 		uid = &userID
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 
-	_, err = s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_documents WHERE tenant_id = $1 AND path = $2", tid, path); err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx,
 		`INSERT INTO memory_documents (id, agent_id, user_id, path, content, hash, tenant_id, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		 ON CONFLICT (agent_id, COALESCE(user_id, ''), path)
-		 DO UPDATE SET content = EXCLUDED.content, hash = EXCLUDED.hash, tenant_id = EXCLUDED.tenant_id, updated_at = EXCLUDED.updated_at`,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		id, aid, uid, path, content, hash, tid, now,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *PGMemoryStore) DeleteDocument(ctx context.Context, agentID, userID, path string) error {
-	aid, err := parseUUID(agentID)
+	tid, err := requireTenantID(ctx)
 	if err != nil {
-		return fmt.Errorf("memory delete document: %w", err)
+		return err
 	}
-	var res sql.Result
-	if store.IsSharedMemory(ctx) {
-		// Shared: delete any matching doc regardless of user_id
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return tcErr
-		}
-		res, err = s.db.ExecContext(ctx,
-			"DELETE FROM memory_documents WHERE agent_id = $1 AND path = $2"+tc,
-			append([]any{aid, path}, tcArgs...)...)
-	} else if userID == "" {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return tcErr
-		}
-		res, err = s.db.ExecContext(ctx,
-			"DELETE FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id IS NULL"+tc,
-			append([]any{aid, path}, tcArgs...)...)
-	} else {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 4)
-		if tcErr != nil {
-			return tcErr
-		}
-		res, err = s.db.ExecContext(ctx,
-			"DELETE FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id = $3"+tc,
-			append([]any{aid, path, userID}, tcArgs...)...)
-	}
+	res, err := s.db.ExecContext(ctx, "DELETE FROM memory_documents WHERE tenant_id = $1 AND path = $2", tid, path)
 	if err != nil {
 		return err
 	}
@@ -153,39 +119,23 @@ func (s *PGMemoryStore) DeleteDocument(ctx context.Context, agentID, userID, pat
 }
 
 func (s *PGMemoryStore) ListDocuments(ctx context.Context, agentID, userID string) ([]store.DocumentInfo, error) {
-	aid, err := parseUUID(agentID)
+	tid, err := requireTenantID(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("memory list documents: %w", err)
-	}
-
-	var q string
-	var args []any
-	if store.IsSharedMemory(ctx) {
-		// Shared: list ALL docs for agent (global + per-user from all users)
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 2)
-		if tcErr != nil {
-			return nil, tcErr
-		}
-		q = "SELECT path, hash, user_id, updated_at FROM memory_documents WHERE agent_id = $1" + tc
-		args = append([]any{aid}, tcArgs...)
-	} else if userID == "" {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 2)
-		if tcErr != nil {
-			return nil, tcErr
-		}
-		q = "SELECT path, hash, user_id, updated_at FROM memory_documents WHERE agent_id = $1 AND user_id IS NULL" + tc
-		args = append([]any{aid}, tcArgs...)
-	} else {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return nil, tcErr
-		}
-		q = "SELECT path, hash, user_id, updated_at FROM memory_documents WHERE agent_id = $1 AND (user_id IS NULL OR user_id = $2)" + tc
-		args = append([]any{aid, userID}, tcArgs...)
+		return nil, err
 	}
 
 	var rows []documentInfoRow
-	if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
+	if err := pkgSqlxDB.SelectContext(ctx, &rows, `
+		WITH ranked AS (
+			SELECT agent_id, path, hash, user_id, updated_at,
+			       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+			  FROM memory_documents
+			 WHERE tenant_id = $1
+		)
+		SELECT agent_id, path, hash, user_id, updated_at
+		  FROM ranked
+		 WHERE rn = 1
+		 ORDER BY updated_at DESC`, tid); err != nil {
 		return nil, err
 	}
 	result := make([]store.DocumentInfo, len(rows))
@@ -201,6 +151,10 @@ func (s *PGMemoryStore) IndexDocument(ctx context.Context, agentID, userID, path
 	if err != nil {
 		return fmt.Errorf("memory index document: %w", err)
 	}
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return err
+	}
 
 	// Get document content
 	content, err := s.GetDocument(ctx, agentID, userID, path)
@@ -210,32 +164,12 @@ func (s *PGMemoryStore) IndexDocument(ctx context.Context, agentID, userID, path
 
 	// Get document ID
 	var docID uuid.UUID
-	if store.IsSharedMemory(ctx) {
-		// Shared: no user_id filter
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT id FROM memory_documents WHERE agent_id = $1 AND path = $2"+tc+" ORDER BY updated_at DESC LIMIT 1",
-			append([]any{aid, path}, tcArgs...)...).Scan(&docID)
-	} else if userID == "" {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 3)
-		if tcErr != nil {
-			return tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT id FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id IS NULL"+tc,
-			append([]any{aid, path}, tcArgs...)...).Scan(&docID)
-	} else {
-		tc, tcArgs, _, tcErr := scopeClause(ctx, 4)
-		if tcErr != nil {
-			return tcErr
-		}
-		err = s.db.QueryRowContext(ctx,
-			"SELECT id FROM memory_documents WHERE agent_id = $1 AND path = $2 AND user_id = $3"+tc,
-			append([]any{aid, path, userID}, tcArgs...)...).Scan(&docID)
-	}
+	err = s.db.QueryRowContext(ctx,
+		`SELECT id FROM memory_documents
+		 WHERE tenant_id = $1 AND path = $2
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid, path).Scan(&docID)
 	if err != nil {
 		return err
 	}
@@ -350,7 +284,6 @@ func (s *PGMemoryStore) IndexDocument(ctx context.Context, agentID, userID, path
 	}
 
 	// Insert chunks
-	tid := tenantIDForInsert(ctx)
 	for i, tc := range chunks {
 		hash := memory.ContentHash(tc.Text)
 		chunkID := uuid.Must(uuid.NewV7())

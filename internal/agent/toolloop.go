@@ -38,9 +38,9 @@ const (
 // team_tasks is excluded: action-level classification in recordMutation.
 var mutatingTools = map[string]bool{
 	"write_file": true, "edit": true, "edit_file": true,
-	"spawn": true, "message": true,
+	"message": true,
 	"create_image": true, "create_video": true, "create_audio": true,
-	"tts": true, "cron": true, "publish_skill": true,
+	"tts": true, "cron": true, "publish_skill": true, "install_skill": true,
 	"sessions_send": true,
 }
 

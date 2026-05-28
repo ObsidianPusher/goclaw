@@ -119,11 +119,6 @@ func TestValidateURL_SSRF_Rejected(t *testing.T) {
 }
 
 func TestValidateAndResolveEnvVar_Allowlist(t *testing.T) {
-	// Set test env vars
-	t.Setenv("HOME", "/home/test")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "super-secret")
-	t.Setenv("DATABASE_PASSWORD", "db-pass")
-
 	tests := []struct {
 		name    string
 		value   string
@@ -133,11 +128,11 @@ func TestValidateAndResolveEnvVar_Allowlist(t *testing.T) {
 		{"DB password", "env:DATABASE_PASSWORD", true},
 		{"generic secret", "env:MY_SECRET_KEY", true},
 		{"API token", "env:API_TOKEN", true},
-		{"allowed HOME", "env:HOME", false},
-		{"allowed PATH", "env:PATH", false},
-		{"allowed USER", "env:USER", false},
-		{"allowed NODE_ENV", "env:NODE_ENV", false},
-		{"allowed DEBUG", "env:DEBUG", false},
+		{"allowed HOME", "env:HOME", true},
+		{"allowed PATH", "env:PATH", true},
+		{"allowed USER", "env:USER", true},
+		{"allowed NODE_ENV", "env:NODE_ENV", true},
+		{"allowed DEBUG", "env:DEBUG", true},
 		{"plain value", "Bearer xyz", false},
 		{"not env prefix", "envHOME", false},
 	}
@@ -155,14 +150,12 @@ func TestValidateAndResolveEnvVar_Allowlist(t *testing.T) {
 }
 
 func TestValidateAndResolveEnvVar_ResolvesValue(t *testing.T) {
-	t.Setenv("HOME", "/home/testuser")
-
 	val, err := ValidateAndResolveEnvVar("env:HOME")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err == nil {
+		t.Fatal("expected error, got nil")
 	}
-	if val != "/home/testuser" {
-		t.Errorf("got %q, want /home/testuser", val)
+	if val != "" {
+		t.Errorf("got %q, want empty string", val)
 	}
 }
 
@@ -226,6 +219,12 @@ func TestValidateServerConfig_Combined(t *testing.T) {
 	}
 }
 
+func TestValidateServerConfig_WebDAVMount(t *testing.T) {
+	if err := ValidateServerConfig("webdav", "", nil, ""); err != nil {
+		t.Fatalf("webdav transport should bypass MCP transport validation: %v", err)
+	}
+}
+
 func TestValidateHeaders_EnvVarCheck(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -238,9 +237,9 @@ func TestValidateHeaders_EnvVarCheck(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "allowed env var",
+			name:    "env var rejected",
 			headers: map[string]string{"X-User": "env:USER"},
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name:    "sensitive env var",

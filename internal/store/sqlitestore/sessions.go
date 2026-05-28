@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"strconv"
 	"strings"
@@ -18,6 +19,28 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
+func cloneMessages(msgs []providers.Message) []providers.Message {
+	if len(msgs) == 0 {
+		return []providers.Message{}
+	}
+	out := make([]providers.Message, len(msgs))
+	copy(out, msgs)
+	return out
+}
+
+func runtimeContextMessages(data *store.SessionData) []providers.Message {
+	if data == nil {
+		return nil
+	}
+	if len(data.ContextMessages) > 0 {
+		return cloneMessages(data.ContextMessages)
+	}
+	if len(data.Messages) > 0 {
+		return cloneMessages(data.Messages)
+	}
+	return []providers.Message{}
+}
+
 // SQLiteSessionStore implements store.SessionStore backed by SQLite.
 type SQLiteSessionStore struct {
 	db    *sql.DB
@@ -29,7 +52,31 @@ type SQLiteSessionStore struct {
 
 func NewSQLiteSessionStore(db *sql.DB) *SQLiteSessionStore {
 	// No migrateLegacyWSKeys — SQLite has no regexp_replace.
-	return &SQLiteSessionStore{db: db, cache: make(map[string]*store.SessionData)}
+	s := &SQLiteSessionStore{db: db, cache: make(map[string]*store.SessionData)}
+	s.ensureContextMessagesColumn()
+	return s
+}
+
+func (s *SQLiteSessionStore) hasContextMessagesColumn(ctx context.Context) bool {
+	var name string
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT name FROM pragma_table_info('sessions') WHERE name = 'context_messages' LIMIT 1
+	`).Scan(&name); err == nil && name == "context_messages" {
+		return true
+	}
+	return false
+}
+
+func (s *SQLiteSessionStore) ensureContextMessagesColumn() {
+	ctx := context.Background()
+	if s.hasContextMessagesColumn(ctx) {
+		return
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		ALTER TABLE sessions ADD COLUMN context_messages TEXT NOT NULL DEFAULT '[]'
+	`); err != nil {
+		slog.Warn("sqlite.sessions: ensure context_messages column failed", "error", err)
+	}
 }
 
 // sessionCacheKey prefixes session key with tenant UUID to prevent cross-tenant cache collisions.
@@ -57,10 +104,11 @@ func (s *SQLiteSessionStore) GetOrCreate(ctx context.Context, key string) *store
 
 	now := time.Now()
 	data = &store.SessionData{
-		Key:      key,
-		Messages: []providers.Message{},
-		Created:  now,
-		Updated:  now,
+		Key:             key,
+		Messages:        []providers.Message{},
+		ContextMessages: []providers.Message{},
+		Created:         now,
+		Updated:         now,
 	}
 
 	// Extract team_id from team session keys (agent:{agentId}:team:{teamId}:{chatId}).
@@ -75,9 +123,9 @@ func (s *SQLiteSessionStore) GetOrCreate(ctx context.Context, key string) *store
 
 	msgsJSON, _ := json.Marshal([]providers.Message{})
 	s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, session_key, messages, created_at, updated_at, team_id, tenant_id)
-		 VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
-		uuid.Must(uuid.NewV7()), key, msgsJSON, now, now, teamID, tenantIDForInsert(ctx),
+		`INSERT INTO sessions (id, session_key, messages, context_messages, created_at, updated_at, team_id, tenant_id)
+		 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
+		uuid.Must(uuid.NewV7()), key, msgsJSON, msgsJSON, now, now, teamID, tenantIDForInsert(ctx),
 	)
 
 	return data
@@ -117,14 +165,17 @@ func (s *SQLiteSessionStore) AddMessage(ctx context.Context, key string, msg pro
 
 	data := s.getOrInit(ctx, key)
 	data.Messages = append(data.Messages, msg)
+	if len(data.ContextMessages) == 0 && len(data.Messages) > 0 {
+		data.ContextMessages = cloneMessages(data.Messages[:len(data.Messages)-1])
+	}
+	data.ContextMessages = append(data.ContextMessages, msg)
 	data.Updated = time.Now()
 }
 
 func (s *SQLiteSessionStore) GetHistory(ctx context.Context, key string) []providers.Message {
 	s.mu.RLock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		msgs := make([]providers.Message, len(data.Messages))
-		copy(msgs, data.Messages)
+		msgs := runtimeContextMessages(data)
 		s.mu.RUnlock()
 		return msgs
 	}
@@ -134,8 +185,7 @@ func (s *SQLiteSessionStore) GetHistory(ctx context.Context, key string) []provi
 	defer s.mu.Unlock()
 
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		msgs := make([]providers.Message, len(data.Messages))
-		copy(msgs, data.Messages)
+		msgs := runtimeContextMessages(data)
 		return msgs
 	}
 
@@ -144,9 +194,31 @@ func (s *SQLiteSessionStore) GetHistory(ctx context.Context, key string) []provi
 		return nil
 	}
 	s.cache[sessionCacheKey(ctx, key)] = data
-	msgs := make([]providers.Message, len(data.Messages))
-	copy(msgs, data.Messages)
-	return msgs
+	return runtimeContextMessages(data)
+}
+
+func (s *SQLiteSessionStore) GetTranscript(ctx context.Context, key string) []providers.Message {
+	s.mu.RLock()
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		msgs := cloneMessages(data.Messages)
+		s.mu.RUnlock()
+		return msgs
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		return cloneMessages(data.Messages)
+	}
+
+	data := s.loadFromDB(ctx, key)
+	if data == nil {
+		return nil
+	}
+	s.cache[sessionCacheKey(ctx, key)] = data
+	return cloneMessages(data.Messages)
 }
 
 func (s *SQLiteSessionStore) GetSummary(ctx context.Context, key string) string {
@@ -250,25 +322,40 @@ func (s *SQLiteSessionStore) getOrInit(ctx context.Context, key string) *store.S
 
 	now := time.Now()
 	data = &store.SessionData{
-		Key:      key,
-		Messages: []providers.Message{},
-		Created:  now,
-		Updated:  now,
+		Key:             key,
+		Messages:        []providers.Message{},
+		ContextMessages: []providers.Message{},
+		Created:         now,
+		Updated:         now,
 	}
 	s.cache[sessionCacheKey(ctx, key)] = data
 
 	msgsJSON, _ := json.Marshal([]providers.Message{})
-	s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, session_key, messages, created_at, updated_at, tenant_id)
-		 VALUES (?,?,?,?,?,?) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
-		uuid.Must(uuid.NewV7()), key, msgsJSON, now, now, tenantIDForInsert(ctx),
-	)
+	hasContextMessages := s.hasContextMessagesColumn(ctx)
+	if !hasContextMessages {
+		s.ensureContextMessagesColumn()
+		hasContextMessages = s.hasContextMessagesColumn(ctx)
+	}
+	if hasContextMessages {
+		s.db.ExecContext(ctx,
+			`INSERT INTO sessions (id, session_key, messages, context_messages, created_at, updated_at, tenant_id)
+			 VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
+			uuid.Must(uuid.NewV7()), key, msgsJSON, msgsJSON, now, now, tenantIDForInsert(ctx),
+		)
+	} else {
+		s.db.ExecContext(ctx,
+			`INSERT INTO sessions (id, session_key, messages, created_at, updated_at, tenant_id)
+			 VALUES (?,?,?,?,?,?) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
+			uuid.Must(uuid.NewV7()), key, msgsJSON, now, now, tenantIDForInsert(ctx),
+		)
+	}
 	return data
 }
 
 func (s *SQLiteSessionStore) loadFromDB(ctx context.Context, key string) *store.SessionData {
 	var sessionKey string
 	var msgsJSON []byte
+	var ctxMsgsJSON []byte
 	var summary, model, provider, channel, label, spawnedBy, userID *string
 	var agentID, teamID *uuid.UUID
 	var inputTokens, outputTokens int64
@@ -278,24 +365,50 @@ func (s *SQLiteSessionStore) loadFromDB(ctx context.Context, key string) *store.
 	var metaJSON *[]byte
 
 	tid := tenantIDForInsert(ctx)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT session_key, messages, summary, model, provider, channel,
+	queryWithContext := `
+		SELECT session_key, messages, COALESCE(context_messages, '[]'), summary, model, provider, channel,
 		 input_tokens, output_tokens, compaction_count,
 		 memory_flush_compaction_count, memory_flush_at,
 		 label, spawned_by, spawn_depth, agent_id, user_id,
 		 COALESCE(metadata, '{}'), created_at, updated_at, team_id
-		 FROM sessions WHERE session_key = ? AND tenant_id = ?`, key, tid,
-	).Scan(&sessionKey, &msgsJSON, &summary, &model, &provider, &channel,
-		&inputTokens, &outputTokens, &compactionCount,
-		&memoryFlushCompactionCount, &memoryFlushAt,
-		&label, &spawnedBy, &spawnDepth, &agentID, &userID,
-		&metaJSON, createdAt, updatedAt, &teamID)
-	if err != nil {
-		return nil
+		 FROM sessions WHERE session_key = ? AND tenant_id = ?`
+	queryWithoutContext := `
+		SELECT session_key, messages, summary, model, provider, channel,
+		 input_tokens, output_tokens, compaction_count,
+		 memory_flush_compaction_count, memory_flush_at,
+		 label, spawned_by, spawn_depth, agent_id, user_id,
+		 COALESCE(metadata, '{}'), created_at, updated_at, team_id
+		 FROM sessions WHERE session_key = ? AND tenant_id = ?`
+
+	if s.hasContextMessagesColumn(ctx) {
+		err := s.db.QueryRowContext(ctx, queryWithContext, key, tid).Scan(&sessionKey, &msgsJSON, &ctxMsgsJSON, &summary, &model, &provider, &channel,
+			&inputTokens, &outputTokens, &compactionCount,
+			&memoryFlushCompactionCount, &memoryFlushAt,
+			&label, &spawnedBy, &spawnDepth, &agentID, &userID,
+			&metaJSON, createdAt, updatedAt, &teamID)
+		if err != nil {
+			return nil
+		}
+	} else {
+		err := s.db.QueryRowContext(ctx, queryWithoutContext, key, tid).Scan(&sessionKey, &msgsJSON, &summary, &model, &provider, &channel,
+			&inputTokens, &outputTokens, &compactionCount,
+			&memoryFlushCompactionCount, &memoryFlushAt,
+			&label, &spawnedBy, &spawnDepth, &agentID, &userID,
+			&metaJSON, createdAt, updatedAt, &teamID)
+		if err != nil {
+			return nil
+		}
 	}
 
 	var msgs []providers.Message
 	json.Unmarshal(msgsJSON, &msgs)
+	var ctxMsgs []providers.Message
+	if len(ctxMsgsJSON) > 0 {
+		json.Unmarshal(ctxMsgsJSON, &ctxMsgs)
+	}
+	if len(ctxMsgs) == 0 {
+		ctxMsgs = cloneMessages(msgs)
+	}
 
 	var meta map[string]string
 	if metaJSON != nil {
@@ -320,6 +433,7 @@ func (s *SQLiteSessionStore) loadFromDB(ctx context.Context, key string) *store.
 	return &store.SessionData{
 		Key:                        sessionKey,
 		Messages:                   msgs,
+		ContextMessages:            ctxMsgs,
 		Summary:                    derefStr(summary),
 		Created:                    createdAt.Time,
 		Updated:                    updatedAt.Time,

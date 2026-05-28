@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,6 +209,9 @@ func extractPathCandidates(word string) []string {
 			continue
 		}
 		seen[current] = struct{}{}
+		if isIgnoredExecDevicePath(current) {
+			continue
+		}
 		if looksLikePathCandidate(current) {
 			out = append(out, current)
 		}
@@ -281,4 +285,106 @@ func matchesAnyPathExemption(word string, exemptions []string, baseDir string) b
 		}
 	}
 	return false
+}
+
+// validateExecPathScope rejects shell commands that reference paths outside
+// the global file-access root. It recursively inspects nested command strings
+// such as sh -c 'ls /usr/bin' so path escapes cannot bypass the check.
+func validateExecPathScope(command, baseDir string) error {
+	return validateExecPathScopeDepth(command, baseDir, 0)
+}
+
+func validateExecPathScopeDepth(command, baseDir string, depth int) error {
+	if depth > 2 || strings.TrimSpace(command) == "" {
+		return nil
+	}
+
+	words := parseExecCommandWords(command)
+	if len(words) == 0 {
+		return nil
+	}
+
+	start := 0
+	for start < len(words) && isEnvAssignment(words[start]) {
+		start++
+	}
+	skip := map[int]struct{}{}
+	if start < len(words) {
+		skip[start] = struct{}{}
+		if filepath.Base(words[start]) == "env" {
+			envBinaryIdx := -1
+			for i := start + 1; i < len(words); i++ {
+				if isEnvAssignment(words[i]) || strings.HasPrefix(words[i], "-") {
+					continue
+				}
+				envBinaryIdx = i
+				break
+			}
+			if envBinaryIdx >= 0 {
+				skip[envBinaryIdx] = struct{}{}
+			}
+		}
+	}
+
+	for i := start; i < len(words); i++ {
+		word := strings.TrimSpace(words[i])
+		if word == "" {
+			continue
+		}
+		if _, ok := skip[i]; ok {
+			continue
+		}
+
+		for _, candidate := range extractPathCandidates(word) {
+			if isIgnoredExecDevicePath(candidate) {
+				continue
+			}
+			if strings.Contains(candidate, "://") {
+				continue
+			}
+			realCandidate, err := canonicalizeExecPath(candidate, baseDir)
+			if err != nil {
+				continue
+			}
+			if err := ensureWithinFileAccessRoot(realCandidate); err != nil {
+				return fmt.Errorf("command references path outside file access root: %s", candidate)
+			}
+		}
+
+		if strings.ContainsAny(word, " \t") {
+			if err := validateExecPathScopeDepth(word, baseDir, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// isIgnoredExecDevicePath returns true for harmless process I/O device paths
+// that should not be treated as file-access-root violations.
+func isIgnoredExecDevicePath(path string) bool {
+	switch filepath.Clean(path) {
+	case "/dev/null", "/dev/stdout", "/dev/stderr":
+		return true
+	default:
+		return false
+	}
+}
+
+func isEnvAssignment(word string) bool {
+	if word == "" || strings.ContainsAny(word, " \t") {
+		return false
+	}
+	eq := strings.IndexByte(word, '=')
+	if eq <= 0 {
+		return false
+	}
+	for i := 0; i < eq; i++ {
+		ch := word[i]
+		if !(ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' && i > 0) {
+			return false
+		}
+	}
+	return true
 }

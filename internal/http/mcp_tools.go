@@ -10,6 +10,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // handleTestConnection tests an MCP server connection without saving it.
@@ -22,6 +23,7 @@ func (h *MCPHandler) handleTestConnection(w http.ResponseWriter, r *http.Request
 		URL       string            `json:"url"`
 		Headers   map[string]string `json:"headers"`
 		Env       map[string]string `json:"env"`
+		Settings  json.RawMessage   `json:"settings"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidJSON)})
@@ -29,6 +31,29 @@ func (h *MCPHandler) handleTestConnection(w http.ResponseWriter, r *http.Request
 	}
 	if req.Transport == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "transport")})
+		return
+	}
+
+	if webdavmount.IsEnabledTransport(req.Transport) {
+		if err := mcpbridge.ValidateWebDAVServerSettings(req.Settings); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+			})
+			return
+		}
+		tools, err := mcpbridge.DiscoverWebDAVTools("", "", req.Settings)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":    true,
+			"tool_count": len(tools),
+		})
 		return
 	}
 
@@ -75,17 +100,26 @@ func (h *MCPHandler) handleListServerTools(w http.ResponseWriter, r *http.Reques
 
 	// Fallback: on-demand discovery (returns names + descriptions).
 	if len(tools) == 0 && srv.Transport != "" {
-		var args []string
-		var env, headers map[string]string
-		_ = json.Unmarshal(srv.Args, &args)
-		_ = json.Unmarshal(srv.Env, &env)
-		_ = json.Unmarshal(srv.Headers, &headers)
-
-		discovered, err := mcpbridge.DiscoverTools(r.Context(), srv.Transport, srv.Command, args, env, srv.URL, headers)
-		if err != nil {
-			slog.Warn("mcp.discover_tools", "server", srv.Name, "error", err)
+		if webdavmount.IsEnabledTransport(srv.Transport) {
+			discovered, err := mcpbridge.DiscoverWebDAVTools(srv.Name, srv.ToolPrefix, srv.Settings)
+			if err != nil {
+				slog.Warn("mcp.discover_webdav_tools", "server", srv.Name, "error", err)
+			} else {
+				tools = discovered
+			}
 		} else {
-			tools = discovered
+			var args []string
+			var env, headers map[string]string
+			_ = json.Unmarshal(srv.Args, &args)
+			_ = json.Unmarshal(srv.Env, &env)
+			_ = json.Unmarshal(srv.Headers, &headers)
+
+			discovered, err := mcpbridge.DiscoverTools(r.Context(), srv.Transport, srv.Command, args, env, srv.URL, headers)
+			if err != nil {
+				slog.Warn("mcp.discover_tools", "server", srv.Name, "error", err)
+			} else {
+				tools = discovered
+			}
 		}
 	}
 

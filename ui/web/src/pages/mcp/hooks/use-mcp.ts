@@ -4,9 +4,9 @@ import i18next from "i18next";
 import { useHttp } from "@/hooks/use-ws";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/stores/use-toast-store";
-import type { MCPServerData, MCPServerInput, MCPAgentGrant, MCPToolInfo, MCPUserCredentialStatus, MCPUserCredentialInput } from "@/types/mcp";
+import type { MCPServerData, MCPServerInput, MCPConnectionInput, MCPAgentGrant, MCPToolInfo, MCPUserCredentialStatus, MCPUserCredentialInput } from "@/types/mcp";
 
-export type { MCPServerData, MCPServerInput, MCPAgentGrant, MCPToolInfo, MCPUserCredentialStatus, MCPUserCredentialInput };
+export type { MCPServerData, MCPServerInput, MCPConnectionInput, MCPAgentGrant, MCPToolInfo, MCPUserCredentialStatus, MCPUserCredentialInput };
 
 export function useMCP() {
   const http = useHttp();
@@ -109,7 +109,7 @@ export function useMCP() {
   );
 
   const testConnection = useCallback(
-    async (data: { transport: string; command?: string; args?: string[]; url?: string; headers?: Record<string, string>; env?: Record<string, string> }) => {
+    async (data: MCPConnectionInput) => {
       return http.post<{ success: boolean; tool_count?: number; error?: string }>("/v1/mcp/servers/test", data);
     },
     [http],

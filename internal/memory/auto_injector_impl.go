@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -12,20 +11,21 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// pgAutoInjector implements AutoInjector backed by EpisodicStore + FTS search.
+// pgAutoInjector implements AutoInjector backed by the unified memory search chain.
 type pgAutoInjector struct {
+	memStore     store.MemoryStore
 	episodicStore store.EpisodicStore
-	metricsStore  store.EvolutionMetricsStore // nil = metrics disabled
+	metricsStore store.EvolutionMetricsStore // nil = metrics disabled
 }
 
-// NewAutoInjector creates an AutoInjector backed by episodic store search.
-func NewAutoInjector(es store.EpisodicStore, ms store.EvolutionMetricsStore) AutoInjector {
-	return &pgAutoInjector{episodicStore: es, metricsStore: ms}
+// NewAutoInjector creates an AutoInjector backed by unified memory search.
+func NewAutoInjector(ms store.MemoryStore, es store.EpisodicStore, metrics store.EvolutionMetricsStore) AutoInjector {
+	return &pgAutoInjector{memStore: ms, episodicStore: es, metricsStore: metrics}
 }
 
-// Inject searches episodic memory for relevant L0 abstracts and formats a prompt section.
+// Inject searches unified memory results and formats a prompt section.
 func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*InjectResult, error) {
-	if a.episodicStore == nil {
+	if a.memStore == nil {
 		return &InjectResult{}, nil
 	}
 	if isTrivialMessage(params.UserMessage) {
@@ -48,16 +48,21 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 	// follow-up semantics and returns materially better matches.
 	searchQuery := buildRecallQuery(params.UserMessage, params.RecentContext)
 
-	// Search with FTS bias (faster than vector for auto-inject)
-	results, err := a.episodicStore.Search(ctx, searchQuery, params.AgentID, params.UserID,
-		store.EpisodicSearchOptions{
-			MaxResults:   maxEntries * 2, // fetch more, filter by threshold
-			MinScore:     threshold,
-			VectorWeight: 0.3,
-			TextWeight:   0.7,
-		})
+	results, err := UnifiedSearch(
+		ctx,
+		a.memStore,
+		a.episodicStore,
+		searchQuery,
+		params.AgentID,
+		params.UserID,
+		"",
+		store.MemorySearchOptions{
+			MaxResults: maxEntries * 2,
+			MinScore:   threshold,
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("auto-inject search: %w", err)
+		return nil, err
 	}
 	if len(results) == 0 {
 		return &InjectResult{}, nil
@@ -73,11 +78,11 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 		if injected >= maxEntries {
 			break
 		}
-		if r.L0Abstract == "" {
+		if r.Snippet == "" {
 			continue
 		}
 		sb.WriteString("- ")
-		sb.WriteString(r.L0Abstract)
+		sb.WriteString(r.Snippet)
 		sb.WriteString("\n")
 		injected++
 		if r.Score > topScore {

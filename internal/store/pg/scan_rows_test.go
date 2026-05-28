@@ -271,7 +271,7 @@ func TestSessionRichRow_ToSessionInfoRich(t *testing.T) {
 		InputTokens:     1000,
 		OutputTokens:    500,
 		AgentName:       "assistant",
-		MessagesBytes:   400,
+		ContextBytes:    400,
 		SummaryBytes:    800,
 		ContextWindow:   200000,
 		CompactionCount: 1,

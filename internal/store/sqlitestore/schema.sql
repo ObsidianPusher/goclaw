@@ -265,6 +265,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent_id                      TEXT REFERENCES agents(id) ON DELETE CASCADE,
     user_id                       VARCHAR(255),
     messages                      TEXT NOT NULL DEFAULT '[]',
+    context_messages              TEXT NOT NULL DEFAULT '[]',
     summary                       TEXT,
     model                         VARCHAR(200),
     provider                      VARCHAR(50),
@@ -311,7 +312,7 @@ CREATE TABLE IF NOT EXISTS memory_documents (
     updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_memdoc_unique ON memory_documents(agent_id, COALESCE(user_id, ''), path);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memdoc_tenant_path ON memory_documents(tenant_id, path);
 CREATE INDEX IF NOT EXISTS idx_memdoc_agent_user ON memory_documents(agent_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_memdoc_team ON memory_documents(team_id) WHERE team_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_memory_documents_tenant ON memory_documents(tenant_id);
@@ -343,6 +344,32 @@ CREATE INDEX IF NOT EXISTS idx_mem_global ON memory_chunks(agent_id) WHERE user_
 CREATE INDEX IF NOT EXISTS idx_mem_document ON memory_chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_memchunk_team ON memory_chunks(team_id) WHERE team_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_memory_chunks_tenant ON memory_chunks(tenant_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_precise USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'trigram'
+);
 
 -- ============================================================
 -- Table: embedding_cache

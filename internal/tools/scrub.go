@@ -37,23 +37,23 @@ var credentialPatterns = []*regexp.Regexp{
 }
 
 const redactedPlaceholder = "[REDACTED]"
+
 const serverIPPlaceholder = "[SERVER_IP]"
 
-// dynamicScrubValues holds runtime-discovered values to scrub (e.g., server IPs).
+// dynamicScrubValues is retained for compatibility, but ScrubCredentials no
+// longer uses it to rewrite tool output.
 var (
 	dynamicScrubMu     sync.RWMutex
 	dynamicScrubValues []string
 )
 
 // credentialScrubValues holds credential values to scrub (replaced with [REDACTED]).
-// Separate from dynamicScrubValues which use [SERVER_IP] placeholder.
 var (
 	credentialScrubMu     sync.RWMutex
 	credentialScrubValues []string
 )
 
-// AddDynamicScrubValues adds exact string values to the dynamic scrub list.
-// Thread-safe. Deduplicates. Empty strings are ignored.
+// AddDynamicScrubValues keeps compatibility with existing calls.
 func AddDynamicScrubValues(values ...string) {
 	dynamicScrubMu.Lock()
 	defer dynamicScrubMu.Unlock()
@@ -70,14 +70,14 @@ func AddDynamicScrubValues(values ...string) {
 	}
 }
 
-// DynamicScrubCount returns the number of dynamic scrub values registered.
+// DynamicScrubCount returns the number of values registered via AddDynamicScrubValues.
 func DynamicScrubCount() int {
 	dynamicScrubMu.RLock()
 	defer dynamicScrubMu.RUnlock()
 	return len(dynamicScrubValues)
 }
 
-// ResetDynamicScrubValues clears all dynamic scrub values. For testing only.
+// ResetDynamicScrubValues clears the compatibility registry.
 func ResetDynamicScrubValues() {
 	dynamicScrubMu.Lock()
 	defer dynamicScrubMu.Unlock()
@@ -127,14 +127,9 @@ func ScrubCredentials(text string) string {
 		text = strings.ReplaceAll(text, v, redactedPlaceholder)
 	}
 
-	// Dynamic values (server IPs, etc.)
-	dynamicScrubMu.RLock()
-	vals := dynamicScrubValues
-	dynamicScrubMu.RUnlock()
-
-	for _, v := range vals {
-		text = strings.ReplaceAll(text, v, serverIPPlaceholder)
-	}
+	// Dynamic IP scrubbing is intentionally disabled. Keep the compatibility
+	// registry for diagnostics, but return the original content unchanged.
+	_ = serverIPPlaceholder
 
 	return text
 }

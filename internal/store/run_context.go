@@ -6,7 +6,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 )
 
 // runContextKey is the context key for RunContext.
@@ -43,7 +42,6 @@ type RunContext struct {
 	ParentModel         string
 	ParentProvider      string
 	MemoryCfg           *config.MemoryConfig
-	SandboxCfg          *sandbox.Config
 	ShellDenyGroups     map[string]bool
 
 	// Workspace

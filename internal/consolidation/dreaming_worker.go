@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
-	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -22,6 +22,8 @@ const (
 	dreamingFetchLimit       = 10
 	dreamingMaxTokens        = 4096
 )
+
+const dreamingFilePrefix = "_system/dreaming/"
 
 // dreamingWorker consolidates unpromoted episodic summaries into long-term memory.
 // Subscribes to episodic.created events; debounces per agent/user pair.
@@ -168,7 +170,7 @@ func (w *dreamingWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 	}
 
 	// Store result in memory under a dated path and index for search.
-	path := fmt.Sprintf("_system/dreaming/%s-consolidated.md", time.Now().UTC().Format("20060102"))
+	path := fmt.Sprintf("%s%s-consolidated.md", dreamingFilePrefix, time.Now().UTC().Format("20060102"))
 	if err := w.memoryStore.PutDocument(ctx, agentID, userID, path, synthesis); err != nil {
 		slog.Warn("dreaming: store document failed", "err", err, "path", path, "agent", agentID)
 		return nil

@@ -8,6 +8,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // Tool is the interface all tools must implement.
@@ -50,6 +51,11 @@ type AsyncTool interface {
 type InterceptorAware interface {
 	SetContextFileInterceptor(*ContextFileInterceptor)
 	SetMemoryInterceptor(*MemoryInterceptor)
+}
+
+// WebDAVAware tools can receive a WebDAV mount resolver.
+type WebDAVAware interface {
+	SetWebDAVResolver(func(context.Context) []webdavmount.MountInfo)
 }
 
 // ConfigPermAware tools receive a ConfigPermissionStore for group permission checks.

@@ -1,7 +1,8 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useState } from 'react'
 import { agentService } from '../services/agent-service'
 import { useAgentStore } from '../stores/agent-store'
 import type { Agent } from '../stores/agent-store'
+import { getWsClient } from '../lib/ws'
 
 // Module-level flag: prevents re-fetching agents on every component mount.
 // Multiple components call useAgents() — only the first triggers the fetch.
@@ -9,6 +10,24 @@ let didFetchAgents = false
 
 export function useAgents() {
   const { agents, selectedAgentId, setAgents, selectAgent } = useAgentStore()
+  const [connected, setConnected] = useState(() => {
+    try {
+      return getWsClient().isConnected
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      try {
+        setConnected(getWsClient().isConnected)
+      } catch {
+        setConnected(false)
+      }
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const fetchAgents = useCallback(async () => {
     try {
@@ -24,24 +43,28 @@ export function useAgents() {
       }))
 
       setAgents(mapped)
+      const current = useAgentStore.getState().selectedAgentId
+      const currentIsValid = !!current && mapped.some((a) => a.id === current)
+      if (!currentIsValid && mapped.length > 0) {
+        const preferred = result.agents?.find((a) => a.is_default) ?? result.agents?.[0]
+        const next = preferred ? mapped.find((a) => a.id === preferred.id) : mapped[0]
+        if (next) selectAgent(next.id)
+      }
       return mapped
     } catch (err) {
       console.error('Failed to fetch agents:', err)
+      didFetchAgents = false
       return []
     }
   }, [setAgents])
 
   // Fetch once globally, auto-select first agent only if none selected
   useEffect(() => {
+    if (!connected) return
     if (didFetchAgents) return
     didFetchAgents = true
-    fetchAgents().then((mapped) => {
-      // Only auto-select if no agent is currently selected (survives remounts)
-      if (!useAgentStore.getState().selectedAgentId && mapped && mapped.length > 0) {
-        selectAgent(mapped[0].id)
-      }
-    })
-  }, [fetchAgents, selectAgent])
+    fetchAgents()
+  }, [connected, fetchAgents])
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId) ?? null
 

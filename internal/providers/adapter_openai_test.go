@@ -241,5 +241,62 @@ func TestOpenAIAdapter_FromStreamChunk(t *testing.T) {
 	})
 }
 
+// TestOpenAIAdapter_ProviderTypePropagates verifies adapter config keeps the
+// DB provider_type on the wrapped OpenAIProvider so provider-specific wire
+// shaping uses the correct branch.
+func TestOpenAIAdapter_ProviderTypePropagates(t *testing.T) {
+	a, err := NewOpenAIAdapter(ProviderConfig{
+		APIKey:       "k",
+		BaseURL:      "https://proxy.internal/v1",
+		ProviderType: "gemini_native",
+	})
+	if err != nil {
+		t.Fatalf("NewOpenAIAdapter error: %v", err)
+	}
+
+	oa := a.(*OpenAIAdapter).provider
+	req := ChatRequest{
+		Messages: []Message{
+			{Role: "user", Content: "hi"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID:        "call_1",
+						Name:      "write_file",
+						Arguments: map[string]any{"path": "x"},
+						Metadata:  map[string]string{"thought_signature": "sig-abc"},
+					},
+				},
+			},
+			{Role: "tool", ToolCallID: "call_1", Content: "ok"},
+		},
+	}
+
+	body := oa.buildRequestBody("qwen2.5", req, false)
+	msgs, ok := body["messages"].([]map[string]any)
+	if !ok {
+		t.Fatalf("messages = %T, want []map[string]any", body["messages"])
+	}
+	if len(msgs) != 3 {
+		t.Fatalf("expected 3 messages, got %d", len(msgs))
+	}
+
+	toolCalls, ok := msgs[1]["tool_calls"].([]map[string]any)
+	if !ok || len(toolCalls) != 1 {
+		t.Fatalf("assistant tool_calls = %#v, want single tool call", msgs[1]["tool_calls"])
+	}
+	fn, ok := toolCalls[0]["function"].(map[string]any)
+	if !ok {
+		t.Fatalf("tool function payload = %T, want map[string]any", toolCalls[0]["function"])
+	}
+	if got := fn["thought_signature"]; got != "sig-abc" {
+		t.Fatalf("thought_signature = %v, want sig-abc", got)
+	}
+	if got := msgs[2]["name"]; got != "write_file" {
+		t.Fatalf("tool message name = %v, want write_file", got)
+	}
+}
+
 // ensure the adapter satisfies the interface at compile time.
 var _ ProviderAdapter = (*OpenAIAdapter)(nil)

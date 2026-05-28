@@ -73,14 +73,14 @@ Your final response IS the deliverable — it will be forwarded to the user.
 		prompt += `
 
 ## Sub-Agent Spawning
-You CAN spawn your own sub-agents for parallel or complex work using the spawn tool.
+You can create parallel sub-agent work for complex tasks.
 Your sub-agents will announce their results back to you automatically (not to the main agent).
 Coordinate their work and synthesize results before reporting back.`
 	} else if task.Depth >= 2 {
 		prompt += `
 
 ## Sub-Agent Spawning
-You are a leaf worker and CANNOT spawn further sub-agents. Focus on your assigned task.`
+You are a leaf worker and cannot create further sub-agent work. Focus on your assigned task.`
 	}
 
 	prompt += fmt.Sprintf(`

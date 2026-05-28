@@ -89,11 +89,6 @@ func (b *BridgePromptBuilder) Build(cfg PromptConfig) (string, error) {
 		spc.Workspace = cfg.WorkspaceData.ActivePath
 	}
 
-	if cfg.Sandbox {
-		spc.SandboxEnabled = true
-		spc.SandboxContainerDir = cfg.SandboxData.ContainerDir
-	}
-
 	if cfg.ExtraPrompt != "" {
 		spc.ExtraPrompt = cfg.ExtraPrompt
 	}

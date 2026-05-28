@@ -82,7 +82,7 @@ func TestReconcileUploadedSkillDeps_AutoInstallSuccessClearsMissingDeps(t *testi
 	events := captureEventNames(msgBus)
 	stubUploadDepFns(t,
 		func(context.Context, *skills.SkillManifest, []string) (*skills.InstallResult, error) {
-			return &skills.InstallResult{Pip: []string{"requests"}}, nil
+			return &skills.InstallResult{GitHub: []string{"cli/cli"}}, nil
 		},
 		func(*skills.SkillManifest) (bool, []string) { return true, nil },
 	)
@@ -152,7 +152,7 @@ func TestHandleUpload_AutoInstallsMissingDepsAndKeepsSkillActive(t *testing.T) {
 	stubUploadDepFns(t,
 		func(context.Context, *skills.SkillManifest, []string) (*skills.InstallResult, error) {
 			installCalls++
-			return &skills.InstallResult{Pip: []string{"requests"}}, nil
+			return &skills.InstallResult{GitHub: []string{"cli/cli"}}, nil
 		},
 		func(*skills.SkillManifest) (bool, []string) {
 			checkCalls++
@@ -284,7 +284,7 @@ func TestHandleInstallDeps_ExistingEndpointStillReturnsInstallResult(t *testing.
 		return &skills.SkillManifest{RequiresPython: []string{"requests"}}, []string{"pip:requests"}
 	}
 	installManagedDeps = func(context.Context, *skills.SkillManifest, []string) (*skills.InstallResult, error) {
-		return &skills.InstallResult{Pip: []string{"requests"}}, nil
+		return &skills.InstallResult{GitHub: []string{"cli/cli"}}, nil
 	}
 	t.Cleanup(func() {
 		aggregateInstallDeps = prevAggregate
@@ -303,8 +303,8 @@ func TestHandleInstallDeps_ExistingEndpointStillReturnsInstallResult(t *testing.
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if !reflect.DeepEqual(resp.Pip, []string{"requests"}) {
-		t.Fatalf("pip installs = %v, want [requests]", resp.Pip)
+	if !reflect.DeepEqual(resp.GitHub, []string{"cli/cli"}) {
+		t.Fatalf("github installs = %v, want [cli/cli]", resp.GitHub)
 	}
 }
 

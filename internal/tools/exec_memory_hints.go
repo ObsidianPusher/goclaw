@@ -39,7 +39,7 @@ func MaybeMemoryExecHint(command string) string {
 	// Check if the command references a memory path.
 	for _, token := range memoryPathTokens {
 		if strings.Contains(trimmed, token) {
-			return "[HINT] Memory files are in the database, not on disk. Use memory_search or memory_get tool instead."
+			return "[HINT] Memory files are in the database, not on disk. Use memory_list, memory_get, memory_put, memory_delete, or memory_search instead."
 		}
 	}
 

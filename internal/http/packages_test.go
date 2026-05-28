@@ -16,52 +16,6 @@ func TestParseAndValidatePackage(t *testing.T) {
 		wantEmpty     bool
 		wantStatusErr int
 	}{
-		// Valid cases
-		{
-			name:      "simple alphanumeric",
-			body:      `{"package":"github-cli"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "with hyphens",
-			body:      `{"package":"my-package"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "with underscores",
-			body:      `{"package":"my_package"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "with dots",
-			body:      `{"package":"package.name"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "pip prefix",
-			body:      `{"package":"pip:pandas"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "npm prefix",
-			body:      `{"package":"npm:typescript"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "scoped npm package",
-			body:      `{"package":"npm:@scope/package"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "with plus sign",
-			body:      `{"package":"c++"}`,
-			wantEmpty: false,
-		},
-		{
-			name:      "numbers in name",
-			body:      `{"package":"python3"}`,
-			wantEmpty: false,
-		},
 		// Invalid cases
 		{
 			name:          "empty package field",
@@ -116,11 +70,6 @@ func TestParseAndValidatePackage(t *testing.T) {
 			body:          `{"package":"--index-url=evil"}`,
 			wantEmpty:     true,
 			wantStatusErr: http.StatusBadRequest,
-		},
-		{
-			name:      "starts with @",
-			body:      `{"package":"@scope/pkg"}`,
-			wantEmpty: false,
 		},
 		// github: scheme — full-spec form (install + uninstall)
 		{
@@ -239,23 +188,13 @@ func TestParseAndValidatePackage_StripsPrefixesCorrectly(t *testing.T) {
 		wantFail bool
 	}{
 		{
-			name:     "pip: with valid name",
-			input:    `{"package":"pip:pandas"}`,
+			name:     "github: with valid name",
+			input:    `{"package":"github:cli/cli"}`,
 			wantFail: false,
 		},
 		{
-			name:     "npm: with valid name",
-			input:    `{"package":"npm:typescript"}`,
-			wantFail: false,
-		},
-		{
-			name:     "pip: with invalid name after prefix",
-			input:    `{"package":"pip:-badname"}`,
-			wantFail: true,
-		},
-		{
-			name:     "npm: with invalid name after prefix",
-			input:    `{"package":"npm:-badname"}`,
+			name:     "github: with invalid name after prefix",
+			input:    `{"package":"github:-badname"}`,
 			wantFail: true,
 		},
 	}
@@ -281,10 +220,7 @@ func TestParseAndValidatePackage_ReturnsOriginalPackageString(t *testing.T) {
 		input string
 		want  string
 	}{
-		{`{"package":"github-cli"}`, "github-cli"},
-		{`{"package":"pip:pandas"}`, "pip:pandas"},
-		{`{"package":"npm:typescript"}`, "npm:typescript"},
-		{`{"package":"npm:@scope/pkg"}`, "npm:@scope/pkg"},
+		{`{"package":"github:gh"}`, "github:gh"},
 	}
 
 	for _, tt := range tests {

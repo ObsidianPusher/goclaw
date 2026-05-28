@@ -28,6 +28,7 @@ const transportBadge: Record<string, string> = {
   stdio: "default",
   sse: "secondary",
   "streamable-http": "outline",
+  webdav: "secondary",
 };
 
 export function MCPPage() {

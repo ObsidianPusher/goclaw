@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BrowserOpenURL } from '../../../wailsjs/runtime/runtime'
-import { wails } from '../../lib/wails'
+import { runtime, wails } from '../../lib/wails'
 
 export function AboutTab() {
   const { t } = useTranslation('desktop')
@@ -83,7 +82,7 @@ export function AboutTab() {
 
       <div className="text-xs text-text-muted">
         <button
-          onClick={() => BrowserOpenURL('https://github.com/nextlevelbuilder/goclaw')}
+          onClick={() => runtime.browserOpenURL('https://github.com/nextlevelbuilder/goclaw')}
           className="text-accent hover:underline cursor-pointer"
         >
           GitHub

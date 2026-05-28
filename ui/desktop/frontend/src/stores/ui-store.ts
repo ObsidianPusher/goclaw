@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type AppView = 'chat' | 'settings' | 'team-board'
-export type SettingsTab = 'appearance' | 'providers' | 'agents' | 'channels' | 'mcp' | 'skills' | 'tools' | 'cron' | 'traces' | 'storage' | 'about'
+export type AppView = 'chat' | 'settings'
+export type SettingsTab = 'appearance' | 'providers' | 'agents' | 'channels' | 'mcp' | 'skills' | 'tools' | 'traces' | 'storage' | 'about'
 
 interface UiState {
   theme: 'dark' | 'light'
@@ -13,11 +13,13 @@ interface UiState {
   onboarded: boolean
   activeView: AppView
   settingsTab: SettingsTab
-  activeTeamId: string | null
   toggleTheme: () => void
   setLocale: (locale: string) => void
   setTimezone: (tz: string) => void
   toggleSidebar: () => void
+  setSidebarOpen: (open: boolean) => void
+  openSidebar: () => void
+  closeSidebar: () => void
   setSidebarWidth: (width: number) => void
   completeOnboarding: () => void
   resetOnboarding: () => void
@@ -25,7 +27,6 @@ interface UiState {
   setSettingsTab: (tab: SettingsTab) => void
   openSettings: (tab?: SettingsTab) => void
   closeSettings: () => void
-  openTeamBoard: (teamId: string) => void
 }
 
 export const useUiStore = create<UiState>()(
@@ -38,7 +39,6 @@ export const useUiStore = create<UiState>()(
       sidebarWidth: 260,
       onboarded: false,
       activeView: 'chat',
-      activeTeamId: null,
       settingsTab: 'appearance',
       toggleTheme: () =>
         set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
@@ -48,6 +48,12 @@ export const useUiStore = create<UiState>()(
         set({ timezone: tz }),
       toggleSidebar: () =>
         set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+      setSidebarOpen: (open) =>
+        set({ sidebarOpen: open }),
+      openSidebar: () =>
+        set({ sidebarOpen: true }),
+      closeSidebar: () =>
+        set({ sidebarOpen: false }),
       setSidebarWidth: (width) =>
         set({ sidebarWidth: width }),
       completeOnboarding: () =>
@@ -59,11 +65,9 @@ export const useUiStore = create<UiState>()(
       setSettingsTab: (tab) =>
         set({ settingsTab: tab }),
       openSettings: (tab) =>
-        set((s) => ({ activeView: 'settings', settingsTab: tab ?? s.settingsTab })),
+        set({ activeView: 'settings', settingsTab: tab ?? 'appearance' }),
       closeSettings: () =>
         set({ activeView: 'chat' }),
-      openTeamBoard: (teamId) =>
-        set({ activeView: 'team-board', activeTeamId: teamId }),
     }),
     {
       name: 'goclaw-ui',
@@ -74,6 +78,7 @@ export const useUiStore = create<UiState>()(
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
         onboarded: s.onboarded,
+        activeView: s.activeView,
         settingsTab: s.settingsTab,
       }),
     }

@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MessageSquare, Trash2 } from "lucide-react";
+import { MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { formatRelativeTime } from "@/lib/format";
 import {
   Dialog,
@@ -12,12 +12,14 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { SessionInfo } from "@/types/session";
+import { SessionRenameDialog } from "@/pages/sessions/session-rename-dialog";
 
 interface SessionSwitcherProps {
   sessions: SessionInfo[];
   activeKey: string;
   onSelect: (key: string) => void;
   onDelete?: (key: string) => void;
+  onRename?: (key: string, updates: { label?: string }) => Promise<void> | void;
   loading?: boolean;
 }
 
@@ -45,10 +47,11 @@ function sessionLabel(session: SessionInfo): string {
   return scope.length > 24 ? scope.slice(0, 21) + "…" : scope;
 }
 
-export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, loading }: SessionSwitcherProps) {
+export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, onRename, loading }: SessionSwitcherProps) {
   const { t } = useTranslation("chat");
   const { t: tc } = useTranslation("common");
   const [deleteTarget, setDeleteTarget] = useState<SessionInfo | null>(null);
+  const [renameTarget, setRenameTarget] = useState<SessionInfo | null>(null);
 
   if (sessions.length === 0 && loading) {
     return (
@@ -93,27 +96,53 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
                   <span>{formatRelativeTime(session.updated)}</span>
                 </div>
               </div>
-              {onDelete && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteTarget(session);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      setDeleteTarget(session);
-                    }
-                  }}
-                  className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 max-sm:opacity-100"
-                  title={t("deleteChat")}
-                  aria-label={t("deleteChat")}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </span>
+              {(onRename || onDelete) && (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {onRename && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenameTarget(session);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setRenameTarget(session);
+                        }
+                      }}
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground group-hover:opacity-100 max-sm:opacity-100"
+                      title={t("renameChat")}
+                      aria-label={t("renameChat")}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                  {onDelete && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(session);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setDeleteTarget(session);
+                        }
+                      }}
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 max-sm:opacity-100"
+                      title={t("deleteChat")}
+                      aria-label={t("deleteChat")}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
               )}
             </button>
           );
@@ -145,6 +174,20 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <SessionRenameDialog
+        open={!!renameTarget}
+        initialValue={renameTarget ? sessionLabel(renameTarget) : ""}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+        onConfirm={async (label) => {
+          if (renameTarget && onRename) {
+            await onRename(renameTarget.key, { label });
+            setRenameTarget(null);
+          }
+        }}
+      />
     </>
   );
 });

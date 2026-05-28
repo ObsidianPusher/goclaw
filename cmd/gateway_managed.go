@@ -7,28 +7,22 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/google/uuid"
-
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/agent"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
-	"github.com/nextlevelbuilder/goclaw/internal/edition"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
-	"github.com/nextlevelbuilder/goclaw/internal/hooks"
-	hookbuiltin "github.com/nextlevelbuilder/goclaw/internal/hooks/builtin"
-	"github.com/nextlevelbuilder/goclaw/internal/orchestration"
 	httpapi "github.com/nextlevelbuilder/goclaw/internal/http"
 	kg "github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/media"
 	memorypkg "github.com/nextlevelbuilder/goclaw/internal/memory"
+	"github.com/nextlevelbuilder/goclaw/internal/orchestration"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
-	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/internal/tracing"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
@@ -55,10 +49,9 @@ func wireExtras(
 	workspace string,
 	injectionAction string,
 	appCfg *config.Config,
-	sandboxMgr sandbox.Manager,
 	redisClient any, // nil when built without -tags redis or when Redis is unconfigured
 	domainBus eventbus.DomainEventBus,
-) (*tools.ContextFileInterceptor, *mcpbridge.Pool, *media.Store, tools.PostTurnProcessor) {
+) (*tools.ContextFileInterceptor, *mcpbridge.Pool, *media.Store) {
 	// 1. Build cache instances (in-memory or Redis depending on build tags)
 	agentCtxCache, userCtxCache := makeCaches(redisClient)
 
@@ -76,11 +69,6 @@ func wireExtras(
 
 	// Wire media cleanup on session delete.
 	if mediaStore != nil {
-		if pgSess, ok := sessStore.(*pg.PGSessionStore); ok {
-			pgSess.OnDelete = func(sessionKey string) {
-				_ = mediaStore.DeleteSession(sessionKey)
-			}
-		}
 		// Register media analysis tools (need mediaStore for file access).
 		toolsReg.Register(tools.NewReadDocumentTool(providerReg, mediaStore))
 		toolsReg.Register(tools.NewReadAudioTool(providerReg, mediaStore))
@@ -112,25 +100,10 @@ func wireExtras(
 		contextFileLoader = buildContextFileLoader(contextFileInterceptor)
 	}
 
-	// 4. Compute global sandbox defaults for resolver
-	sandboxEnabled := sandboxMgr != nil
-	sandboxContainerDir := ""
-	sandboxWorkspaceAccess := ""
-	if sandboxEnabled {
-		sbCfg := appCfg.Agents.Defaults.Sandbox
-		if sbCfg != nil {
-			resolved := sbCfg.ToSandboxConfig()
-			sandboxContainerDir = resolved.ContainerWorkdir()
-			sandboxWorkspaceAccess = string(resolved.WorkspaceAccess)
-		}
-	}
-
 	// 5. Shared MCP connection pool (eliminates duplicate connections across agents)
 	var mcpPool *mcpbridge.Pool
-	var mcpGrantChecker mcpbridge.GrantChecker
 	if stores.MCP != nil {
 		mcpPool = mcpbridge.NewPool(mcpbridge.DefaultPoolConfig())
-		mcpGrantChecker = mcpbridge.NewStoreGrantChecker(stores.MCP, msgBus)
 	}
 
 	// 6. Set up agent resolver: lazy-creates Loops from DB
@@ -141,105 +114,60 @@ func wireExtras(
 
 	// V3 auto-inject: create AutoInjector if episodic store is available.
 	var autoInjector memorypkg.AutoInjector
-	if stores.Episodic != nil {
-		autoInjector = memorypkg.NewAutoInjector(stores.Episodic, stores.EvolutionMetrics)
+	if stores.Memory != nil {
+		autoInjector = memorypkg.NewAutoInjector(stores.Memory, stores.Episodic, stores.EvolutionMetrics)
 	}
 
 	// vaultIntc is set later by wireVault but captured by closure in OnTextUploaded.
 	var vaultIntc *tools.VaultInterceptor
 
-	// Agent Hooks (Issue #875) — lifecycle dispatcher + handlers.
-	var hookDispatcher hooks.Dispatcher = hooks.NewNoopDispatcher()
-	if hs, ok := stores.Hooks.(hooks.HookStore); ok && hs != nil {
-		// Phase 04: wire builtin registry. Install a strip-all lookup FIRST so a
-		// Load() failure leaves the dispatcher failing closed (no wide fallback
-		// via the Phase 03 permissive default). On successful Load we swap in the
-		// real per-id allowlist, then UPSERT canonical rows with stable UUIDv5s.
-		// Seed failures log but never block startup.
-		hooks.SetBuiltinAllowlistLookup(func(uuid.UUID) []string { return nil })
-		if err := hookbuiltin.Load(); err != nil {
-			slog.Warn("hooks.builtin_load_failed", "err", err)
-		} else {
-			hooks.SetBuiltinAllowlistLookup(hookbuiltin.AllowlistFor)
-			if err := hookbuiltin.Seed(context.Background(), hs, appCfg.Hooks); err != nil {
-				slog.Warn("hooks.builtin_seed_failed", "err", err)
-			}
-		}
-
-		// Phase 07: runtime migration — auto-disable legacy command-type hooks
-		// on Standard edition. No-op on Lite. Idempotent. Runs synchronously
-		// before listeners so traffic never sees a command hook fire on a
-		// post-Wave-1 Standard instance.
-		if n, err := hooks.DisableLegacyCommandHooks(context.Background(), hs, edition.Current()); err != nil {
-			slog.Warn("hooks.command_migration_failed", "err", err)
-		} else if n > 0 {
-			slog.Info("hooks.command_migration_ran",
-				"disabled_count", n, "edition", edition.Current().Name)
-		}
-
-		handlers := buildHookHandlers(stores, providerReg, appCfg.Hooks)
-		stdOpts := hooks.StdDispatcherOpts{
-			Store:    hs,
-			Audit:    hooks.NewAuditWriter(hs, ""),
-			Handlers: handlers,
-		}
-		hookDispatcher = hooks.NewStdDispatcher(stdOpts)
-		hooks.SubscribeDelegateEvents(domainBus, hookDispatcher)
-		// Stash handlers for later gateway.go wiring (test runner).
-		sharedHookHandlers = handlers
-		slog.Info("agent hooks dispatcher wired", "handlers", "command,http,prompt")
-	}
-
 	resolver := agent.NewManagedResolver(agent.ResolverDeps{
-		AgentStore:             stores.Agents,
-		ProviderStore:          stores.Providers,
-		ProviderReg:            providerReg,
-		ModelRegistry:          modelReg,
-		Bus:                    msgBus,
-		Sessions:               sessStore,
-		Tools:                  toolsReg,
-		ToolPolicy:             toolPE,
-		Skills:                 skillsLoader,
-		SkillAccessStore:       skillAccessStore,
-		HasMemory:              hasMemory,
-		TraceCollector:         traceCollector,
-		EnsureUserProfile:      ensureUserProfile,
-		SeedUserFiles:          seedUserFiles,
-		ContextFileLoader:      contextFileLoader,
-		BootstrapCleanup:       buildBootstrapCleanup(stores.Agents),
-		CacheInvalidate:        buildCacheInvalidate(contextFileInterceptor),
-		DefaultTimezone:        appCfg.Cron.DefaultTimezone,
-		InjectionAction:        injectionAction,
-		MaxMessageChars:        appCfg.Gateway.MaxMessageChars,
-		CompactionCfg:          appCfg.Agents.Defaults.Compaction,
-		ContextPruningCfg:      appCfg.Agents.Defaults.ContextPruning,
-		SandboxEnabled:         sandboxEnabled,
-		SandboxContainerDir:    sandboxContainerDir,
-		SandboxWorkspaceAccess: sandboxWorkspaceAccess,
-		AgentLinkStore:         stores.AgentLinks,
-		TeamStore:              stores.Teams,
-		DataDir:                workspace,
-		SecureCLIStore:         stores.SecureCLI,
-		BuiltinToolStore:       stores.BuiltinTools,
-		MCPStore:               stores.MCP,
-		MCPPool:                mcpPool,
-		MCPGrantChecker:        mcpGrantChecker,
-		ConfigPermStore:        stores.ConfigPermissions,
-		MediaStore:             mediaStore,
-		ModelPricing:           appCfg.Telemetry.ModelPricing,
-		TracingStore:           stores.Tracing,
-		MemoryStore:            stores.Memory,
-		ContactStore:           stores.Contacts,
-		TenantStore:            stores.Tenants,
-		BuiltinToolTenantCfgs:  stores.BuiltinToolTenantCfgs,
-		SkillTenantCfgs:        stores.SkillTenantCfgs,
-		SystemConfigs:          stores.SystemConfigs,
-		Workspace:              workspace,
-		TTSAutoMode:            appCfg.Tts.Auto,
-		AutoInjector:           autoInjector,
-		EvolutionMetricsStore:  stores.EvolutionMetrics,
-		DomainBus:              domainBus,
-		HookDispatcher:         hookDispatcher,
+		AgentStore:            stores.Agents,
+		ProviderStore:         stores.Providers,
+		ProviderReg:           providerReg,
+		ModelRegistry:         modelReg,
+		Bus:                   msgBus,
+		Sessions:              sessStore,
+		Tools:                 toolsReg,
+		ToolPolicy:            toolPE,
+		Skills:                skillsLoader,
+		SkillAccessStore:      skillAccessStore,
+		HasMemory:             hasMemory,
+		TraceCollector:        traceCollector,
+		EnsureUserProfile:     ensureUserProfile,
+		SeedUserFiles:         seedUserFiles,
+		ContextFileLoader:     contextFileLoader,
+		BootstrapCleanup:      buildBootstrapCleanup(stores.Agents),
+		CacheInvalidate:       buildCacheInvalidate(contextFileInterceptor),
+		DefaultTimezone:       appCfg.Cron.DefaultTimezone,
+		InjectionAction:       injectionAction,
+		MaxMessageChars:       appCfg.Gateway.MaxMessageChars,
+		CompactionCfg:         appCfg.Agents.Defaults.Compaction,
+		ContextPruningCfg:     appCfg.Agents.Defaults.ContextPruning,
+		RuntimeDir:            appCfg.ResolvedRuntimeDir(),
+		AgentLinkStore:        stores.AgentLinks,
+		TeamStore:             stores.Teams,
+		DataDir:               workspace,
+		SecureCLIStore:        stores.SecureCLI,
+		BuiltinToolStore:      stores.BuiltinTools,
+		MCPStore:              stores.MCP,
+		MCPPool:               mcpPool,
+		MCPGrantChecker:       nil,
+		ConfigPermStore:       stores.ConfigPermissions,
+		MediaStore:            mediaStore,
+		ModelPricing:          appCfg.Telemetry.ModelPricing,
+		TracingStore:          stores.Tracing,
+		MemoryStore:           stores.Memory,
+		ContactStore:          stores.Contacts,
+		TenantStore:           stores.Tenants,
+		BuiltinToolTenantCfgs: stores.BuiltinToolTenantCfgs,
+		SkillTenantCfgs:       stores.SkillTenantCfgs,
+		SystemConfigs:         stores.SystemConfigs,
+		Workspace:             workspace,
+		TTSAutoMode:           appCfg.Tts.Auto,
+		AutoInjector:          autoInjector,
+		EvolutionMetricsStore: stores.EvolutionMetrics,
+		DomainBus:             domainBus,
 		OnTextUploaded: func(ctx context.Context, path, content string) {
 			if vaultIntc != nil {
 				vaultIntc.AfterWrite(ctx, path, content)
@@ -338,7 +266,7 @@ func wireExtras(
 
 	// Wire config perm store for file writer permission checks
 	if stores.ConfigPermissions != nil {
-		for _, toolName := range []string{"read_file", "write_file", "edit", "cron"} {
+		for _, toolName := range []string{"read_file", "write_file", "edit"} {
 			if t, ok := toolsReg.Get(toolName); ok {
 				if cpa, ok := t.(tools.ConfigPermAware); ok {
 					cpa.SetConfigPermStore(stores.ConfigPermissions)
@@ -350,8 +278,13 @@ func wireExtras(
 		}
 	}
 
-	// Wire memory store on memory tools (search + get)
+	// Wire memory store on memory tools (list + search + get + put + delete)
 	if stores.Memory != nil {
+		if listTool, ok := toolsReg.Get("memory_list"); ok {
+			if ms, ok := listTool.(tools.MemoryStoreAware); ok {
+				ms.SetMemoryStore(stores.Memory)
+			}
+		}
 		if searchTool, ok := toolsReg.Get("memory_search"); ok {
 			if ms, ok := searchTool.(tools.MemoryStoreAware); ok {
 				ms.SetMemoryStore(stores.Memory)
@@ -359,6 +292,16 @@ func wireExtras(
 		}
 		if getTool, ok := toolsReg.Get("memory_get"); ok {
 			if ms, ok := getTool.(tools.MemoryStoreAware); ok {
+				ms.SetMemoryStore(stores.Memory)
+			}
+		}
+		if putTool, ok := toolsReg.Get("memory_put"); ok {
+			if ms, ok := putTool.(tools.MemoryStoreAware); ok {
+				ms.SetMemoryStore(stores.Memory)
+			}
+		}
+		if deleteTool, ok := toolsReg.Get("memory_delete"); ok {
+			if ms, ok := deleteTool.(tools.MemoryStoreAware); ok {
 				ms.SetMemoryStore(stores.Memory)
 			}
 		}
@@ -434,7 +377,6 @@ func wireExtras(
 		}
 		delegateTool := tools.NewDelegateTool(stores.AgentLinks, stores.Agents, domainBus, delegateRunFn)
 		delegateTool.SetMsgBus(msgBus)
-		delegateTool.SetHookDispatcher(hookDispatcher)
 		toolsReg.Register(delegateTool)
 		slog.Info("delegate tool wired")
 	}
@@ -588,59 +530,6 @@ func wireExtras(
 		})
 	}
 
-	// V3 evolution: daily suggestion engine + weekly evaluation cron (background goroutine).
-	if stores.EvolutionMetrics != nil && stores.EvolutionSuggestions != nil {
-		sugEngine := agent.NewSuggestionEngine(stores.EvolutionMetrics, stores.EvolutionSuggestions)
-		go runEvolutionCron(stores, sugEngine)
-	}
-
-	// Register team tools (team_tasks + workspace interceptor) if team store is available.
-	var postTurn tools.PostTurnProcessor
-	if stores.Teams != nil && stores.Agents != nil {
-		teamMgr := tools.NewTeamToolManager(stores.Teams, stores.Agents, msgBus, workspace)
-		postTurn = teamMgr
-		var teamPolicy tools.TeamActionPolicy = tools.FullTeamPolicy{}
-		if !edition.Current().TeamFullMode {
-			teamPolicy = tools.LiteTeamPolicy{}
-		}
-		toolsReg.Register(tools.NewTeamTasksTool(teamMgr, teamPolicy))
-		// Wire workspace interceptor into write_file so team workspace validation
-		// and event broadcasting happen transparently via existing file tools.
-		wsInterceptor := tools.NewWorkspaceInterceptor(teamMgr)
-		if writeTool, ok := toolsReg.Get("write_file"); ok {
-			if wia, ok := writeTool.(tools.WorkspaceInterceptorAware); ok {
-				wia.SetWorkspaceInterceptor(wsInterceptor)
-			}
-		}
-		slog.Info("team tools registered", "workspace", workspace)
-
-		// Team cache invalidation via pub/sub
-		msgBus.Subscribe(bus.TopicCacheTeam, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindTeam {
-				return
-			}
-			teamMgr.InvalidateTeam()
-		})
-
-		// Agent cache invalidation: clear TeamToolManager's agent lookup cache
-		// when agent data changes (update/delete via WS or HTTP).
-		msgBus.Subscribe("cache.agent.team_mgr", func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindAgent {
-				return
-			}
-			teamMgr.InvalidateAgentCache()
-		})
-		slog.Info("team tools registered")
-	}
-
 	// User workspace cache: invalidate per-user workspace path on profile changes
 	msgBus.Subscribe(bus.TopicCacheUserWorkspace, func(event bus.Event) {
 		if event.Name != protocol.EventCacheInvalidate {
@@ -685,7 +574,7 @@ func wireExtras(
 	})
 
 	slog.Info("resolver + interceptors + cache subscribers wired")
-	return contextFileInterceptor, mcpPool, mediaStore, postTurn
+	return contextFileInterceptor, mcpPool, mediaStore
 }
 
 // kgSettings holds KG extraction settings from the builtin_tools table.

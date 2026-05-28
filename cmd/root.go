@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
@@ -27,7 +28,7 @@ var rootCmd = &cobra.Command{
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default: config.json or $GOCLAW_CONFIG)")
+	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default: config.json next to the executable)")
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable debug logging")
 
 	rootCmd.AddCommand(onboardCmd())
@@ -38,7 +39,6 @@ func init() {
 	rootCmd.AddCommand(configCmd())
 	rootCmd.AddCommand(providersCmd())
 	rootCmd.AddCommand(channelsCmd())
-	rootCmd.AddCommand(cronCmd())
 	rootCmd.AddCommand(skillsCmd())
 	rootCmd.AddCommand(sessionsCmd())
 	rootCmd.AddCommand(migrateCmd())
@@ -65,10 +65,7 @@ func resolveConfigPath() string {
 	if cfgFile != "" {
 		return cfgFile
 	}
-	if v := os.Getenv("GOCLAW_CONFIG"); v != "" {
-		return v
-	}
-	return "config.json"
+	return config.DefaultConfigPath()
 }
 
 // Execute runs the root cobra command.

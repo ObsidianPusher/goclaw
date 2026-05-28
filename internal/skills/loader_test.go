@@ -579,10 +579,9 @@ func TestParseSimpleYAMLLists(t *testing.T) {
 			content: `name: test
 deps:
   - pip:psycopg2-binary
-  - system:ffmpeg
 `,
 			key:  "deps",
-			want: []string{"pip:psycopg2-binary", "system:ffmpeg"},
+			want: []string{"pip:psycopg2-binary"},
 		},
 		{
 			name: "quoted items",
@@ -628,13 +627,11 @@ exclude_deps:
 		},
 		{
 			// H2 regression: nested-map under tracked key must drop the key to
-			// avoid silent prefix-loss ("pip:" stripped → miscategorized as system).
+			// avoid silent prefix-loss ("pip:" stripped → miscategorized as unsupported).
 			name: "nested_map_dropped",
 			content: `deps:
   pip:
     - requests
-  system:
-    - ffmpeg
 `,
 			key:  "deps",
 			want: nil,

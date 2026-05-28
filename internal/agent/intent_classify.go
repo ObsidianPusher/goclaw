@@ -182,8 +182,6 @@ func formatToolLabel(tool string) string {
 		return "code execution"
 	case tool == "browser":
 		return "browser"
-	case tool == "spawn":
-		return "delegation"
 	case strings.HasPrefix(tool, "memory"):
 		return "memory"
 	case strings.HasPrefix(tool, "file"):

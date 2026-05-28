@@ -11,35 +11,24 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 )
 
-// wireExtraTools registers cron, heartbeat, session, message tools and aliases
+// wireExtraTools registers session, message tools and aliases
 // onto the tool registry after setupToolRegistry() and setupSkillsSystem() have run.
-// Returns the heartbeat tool (needed for later wiring) and the hasMemory flag.
+// Returns the hasMemory flag.
 func wireExtraTools(
 	pgStores *store.Stores,
 	toolsReg *tools.Registry,
 	msgBus *bus.MessageBus,
 	workspace string,
 	dataDir string,
+	cfg *config.Config,
 	agentCfg config.AgentDefaults,
-	globalSkillsDir string,
-	builtinSkillsDir string,
-) (heartbeatTool *tools.HeartbeatTool, hasMemory bool) {
+) (hasMemory bool) {
 	// web_search: tenant-scoped resolve requires stores + msgBus — register here.
 	toolsReg.Register(tools.NewWebSearchTool(pgStores.ConfigSecrets, msgBus))
 	slog.Info("web_search tool registered (tenant-scoped resolve)")
 
-	// DateTime tool (precise time for cron scheduling, memory timestamps, etc.)
+	// DateTime tool (precise time for memory timestamps, etc.)
 	toolsReg.Register(tools.NewDateTimeTool())
-
-	// Cron tool (agent-facing)
-	toolsReg.Register(tools.NewCronTool(pgStores.Cron))
-	slog.Info("cron tool registered")
-
-	// Heartbeat tool (agent-facing)
-	heartbeatTool = tools.NewHeartbeatTool(pgStores.Heartbeats, pgStores.ConfigPermissions)
-	heartbeatTool.SetAgentStore(pgStores.Agents)
-	toolsReg.Register(heartbeatTool)
-	slog.Info("heartbeat tool registered")
 
 	// Session tools (list, status, history, send)
 	toolsReg.Register(tools.NewSessionsListTool())
@@ -62,15 +51,15 @@ func wireExtraTools(
 
 	// Register Claude Code tool aliases so Claude Code skills work without modification.
 	for alias, canonical := range map[string]string{
-		"Read":       "read_file",
-		"Write":      "write_file",
-		"Edit":       "edit",
-		"Bash":       "exec",
-		"WebFetch":   "web_fetch",
-		"WebSearch":  "web_search",
-		"Agent":      "spawn",
-		"Skill":      "use_skill",
-		"ToolSearch": "mcp_tool_search",
+		"Read":          "read_file",
+		"Write":         "write_file",
+		"Edit":          "edit",
+		"Bash":          "exec",
+		"WebFetch":      "web_fetch",
+		"WebSearch":     "web_search",
+		"Skill":         "use_skill",
+		"install_skill": "publish_skill",
+		"ToolSearch":    "mcp_tool_search",
 	} {
 		toolsReg.RegisterAlias(alias, canonical)
 	}
@@ -78,7 +67,7 @@ func wireExtraTools(
 
 	// Allow read_file and list_files to access skills directories and CLI workspaces.
 	homeDir, _ := os.UserHomeDir()
-	skillsAllowPaths := []string{globalSkillsDir, builtinSkillsDir, filepath.Join(dataDir, "tenants")}
+	skillsAllowPaths := []string{cfg.ResolvedGlobalSkillsDir(), cfg.ResolvedBuiltinSkillsDir(), filepath.Join(dataDir, "tenants")}
 	if homeDir != "" {
 		skillsAllowPaths = append(skillsAllowPaths, filepath.Join(homeDir, ".agents", "skills"))
 	}
@@ -147,5 +136,12 @@ func wireExtraTools(
 		}
 	}
 
-	return heartbeatTool, hasMemory
+	// Remove disallowed modules from the runtime surface.
+	// Keep the tool instances registered so dependent code does not panic,
+	// but exclude them from listing and execution.
+	for _, name := range []string{"cron", "heartbeat", "team_tasks"} {
+		toolsReg.Disable(name)
+	}
+
+	return hasMemory
 }

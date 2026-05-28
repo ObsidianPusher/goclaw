@@ -22,9 +22,6 @@ export interface GitHubPackageInfo {
 }
 
 export interface InstalledPackages {
-  system: PackageInfo[] | null;
-  pip: PackageInfo[] | null;
-  npm: PackageInfo[] | null;
   github?: GitHubPackageInfo[] | null;
 }
 

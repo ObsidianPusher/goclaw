@@ -2,11 +2,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { ArrowLeft, Bot, Eye, Heart, Settings, Sparkles, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Eye, Settings, Sparkles, Star, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AgentData } from "@/types/agent";
-import type { HeartbeatConfig } from "@/pages/agents/hooks/use-agent-heartbeat";
-import { useCountdown } from "@/hooks/use-countdown";
 import { agentDisplayName, agentKeyDisplay, hasActiveChatGPTOAuthRouting, readPromptMode } from "./agent-display-utils";
 import { cn } from "@/lib/utils";
 import { promptModeBadgeClass } from "./prompt-mode-badge-utils";
@@ -14,15 +12,13 @@ import { V3CapabilitiesModal } from "@/components/agents/v3-capabilities-modal/v
 
 interface AgentHeaderProps {
   agent: AgentData;
-  heartbeat: HeartbeatConfig | null;
   onBack: () => void;
   onDelete: () => void;
   onAdvanced: () => void;
-  onHeartbeat: () => void;
   onSystemPrompt?: () => void;
 }
 
-export function AgentHeader({ agent, heartbeat, onBack, onDelete, onAdvanced, onHeartbeat, onSystemPrompt }: AgentHeaderProps) {
+export function AgentHeader({ agent, onBack, onDelete, onAdvanced, onSystemPrompt }: AgentHeaderProps) {
   const { t } = useTranslation("agents");
   const [v3Open, setV3Open] = useState(false);
 
@@ -32,10 +28,6 @@ export function AgentHeader({ agent, heartbeat, onBack, onDelete, onAdvanced, on
   const keyDisplay = agentKeyDisplay(agent.agent_key);
   const hasOAuthRouting = hasActiveChatGPTOAuthRouting(agent.chatgpt_oauth_routing);
   const promptMode = readPromptMode(agent);
-
-  const hbConfigured = heartbeat != null;
-  const hbEnabled = heartbeat?.enabled ?? false;
-  const countdown = useCountdown(hbEnabled ? heartbeat?.nextRunAt : null);
 
   return (
     <TooltipProvider>
@@ -139,19 +131,6 @@ export function AgentHeader({ agent, heartbeat, onBack, onDelete, onAdvanced, on
         <Button variant="ghost" size="sm" onClick={onSystemPrompt} className="shrink-0 gap-1.5">
           <Eye className="h-4 w-4" />
           <span className="hidden sm:inline">{t("files.systemPromptPreview")}</span>
-        </Button>
-        {/* Heartbeat action */}
-        <Button variant="ghost" size="sm" onClick={onHeartbeat} className="shrink-0 gap-1.5 size-9 sm:w-auto sm:px-3">
-          <Heart className={`h-4 w-4 ${hbEnabled ? "fill-rose-500 text-rose-500 animate-pulse" : hbConfigured ? "text-rose-400" : "text-muted-foreground"}`} />
-          <span className={`hidden sm:inline ${hbEnabled ? "text-rose-600 dark:text-rose-400" : ""}`}>
-            {!hbConfigured
-              ? t("heartbeat.notSet")
-              : !hbEnabled
-                ? t("heartbeat.off")
-                : countdown
-                  ? t("heartbeat.nextIn", { time: countdown })
-                  : t("heartbeat.on")}
-          </span>
         </Button>
         <Tooltip>
           <TooltipTrigger asChild>

@@ -12,10 +12,16 @@ func (s *PGSessionStore) TruncateHistory(ctx context.Context, key string, keepLa
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		history := data.ContextMessages
+		if len(history) == 0 {
+			history = cloneMessages(data.Messages)
+		}
 		if keepLast <= 0 {
-			data.Messages = []providers.Message{}
-		} else if len(data.Messages) > keepLast {
-			data.Messages = data.Messages[len(data.Messages)-keepLast:]
+			data.ContextMessages = []providers.Message{}
+		} else if len(history) > keepLast {
+			data.ContextMessages = history[len(history)-keepLast:]
+		} else {
+			data.ContextMessages = history
 		}
 		data.Updated = time.Now()
 	}
@@ -25,7 +31,7 @@ func (s *PGSessionStore) SetHistory(ctx context.Context, key string, msgs []prov
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		data.Messages = msgs
+		data.ContextMessages = cloneMessages(msgs)
 		data.Updated = time.Now()
 	}
 }
@@ -34,6 +40,7 @@ func (s *PGSessionStore) Reset(ctx context.Context, key string) {
 	s.mu.Lock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
 		data.Messages = []providers.Message{}
+		data.ContextMessages = []providers.Message{}
 		data.Summary = ""
 		data.Updated = time.Now()
 		s.mu.Unlock()
@@ -45,7 +52,7 @@ func (s *PGSessionStore) Reset(ctx context.Context, key string) {
 	// so the next GetOrCreate loads a clean session instead of stale history.
 	tid := tenantIDForInsert(ctx)
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET messages = '[]', summary = '', updated_at = $1
+		`UPDATE sessions SET messages = '[]', context_messages = '[]', summary = '', updated_at = $1
 		 WHERE session_key = $2 AND tenant_id = $3`,
 		time.Now(), key, tid,
 	); err != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -42,6 +43,7 @@ func (f *FlexibleStringSlice) UnmarshalJSON(data []byte) error {
 // Config is the root configuration for the GoClaw Gateway.
 type Config struct {
 	DataDir   string          `json:"data_dir,omitempty"` // persistent data directory (default: ~/.goclaw/data)
+	Runtime   RuntimeConfig   `json:"runtime,omitempty"`
 	Agents    AgentsConfig    `json:"agents"`
 	Channels  ChannelsConfig  `json:"channels"`
 	Providers ProvidersConfig `json:"providers"`
@@ -51,6 +53,9 @@ type Config struct {
 	Database  DatabaseConfig  `json:"database"`
 	Tts       TtsConfig       `json:"tts"`
 	Audio     *AudioConfig    `json:"audio,omitempty"` // optional STT/Music defaults (Phase 3/4)
+	Packages  PackagesConfig  `json:"packages,omitempty"`
+	Skills    SkillsConfig    `json:"skills,omitempty"`
+	Scheduler SchedulerConfig `json:"scheduler,omitempty"`
 	Cron      CronConfig      `json:"cron"`
 	Telemetry TelemetryConfig `json:"telemetry"`
 	Tailscale TailscaleConfig `json:"tailscale"`
@@ -81,23 +86,64 @@ type HooksConfig struct {
 type TailscaleConfig struct {
 	Hostname  string `json:"hostname"`             // Tailscale machine name (e.g. "goclaw-gateway")
 	StateDir  string `json:"state_dir,omitempty"`  // persistent state directory (default: os.UserConfigDir/tsnet-goclaw)
-	AuthKey   string `json:"-"`                    // from env GOCLAW_TSNET_AUTH_KEY only
+	AuthKey   string `json:"auth_key,omitempty"`   // Tailscale auth key
 	Ephemeral bool   `json:"ephemeral,omitempty"`  // remove node on exit (default false)
 	EnableTLS bool   `json:"enable_tls,omitempty"` // use ListenTLS for auto HTTPS certs
 }
 
 // DatabaseConfig configures the database connection and optional Redis cache.
-// DSN fields are NEVER read from config.json (secrets) — only from env vars.
 type DatabaseConfig struct {
-	PostgresDSN    string `json:"-"` // from env GOCLAW_POSTGRES_DSN only
-	RedisDSN       string `json:"-"` // from env GOCLAW_REDIS_DSN only (optional, requires -tags redis)
-	StorageBackend string `json:"-"` // from env GOCLAW_STORAGE_BACKEND only ("postgres" or "sqlite", default "postgres")
-	SQLitePath     string `json:"-"` // from env GOCLAW_SQLITE_PATH only (default: {dataDir}/goclaw.db)
+	PostgresDSN    string `json:"postgres_dsn,omitempty"`
+	RedisDSN       string `json:"redis_dsn,omitempty"`       // optional, requires -tags redis
+	StorageBackend string `json:"storage_backend,omitempty"` // "postgres" or "sqlite"
+	SQLitePath     string `json:"sqlite_path,omitempty"`     // default: {dataDir}/goclaw.db
+	EncryptionKey  string `json:"encryption_key,omitempty"`  // AES-256 key for encrypted config secrets
 }
 
 // SkillsConfig configures the skills storage system.
 type SkillsConfig struct {
 	StorageDir string `json:"storage_dir,omitempty"` // directory for skill content (default: dataDir/skills-store/)
+	GlobalDir  string `json:"global_dir,omitempty"`  // user-managed skills (default: dataDir/skills/)
+	BuiltinDir string `json:"builtin_dir,omitempty"` // bundled skills shipped with the app (default: ./bundled-skills)
+	BundledDir string `json:"bundled_dir,omitempty"` // override for built-in skill seed source
+	RuntimeDir string `json:"runtime_dir,omitempty"` // runtime scratch dir (default: dataDir/.runtime)
+}
+
+// RuntimeConfig controls process/runtime defaults that used to live in env vars.
+type RuntimeConfig struct {
+	LogLevel      string `json:"log_level,omitempty"`
+	Edition       string `json:"edition,omitempty"`
+	MigrationsDir string `json:"migrations_dir,omitempty"`
+	Desktop       *bool  `json:"desktop,omitempty"`
+	Debug         bool   `json:"debug,omitempty"`
+	TraceVerbose  bool   `json:"trace_verbose,omitempty"`
+	AutoUpgrade   bool   `json:"auto_upgrade,omitempty"`
+	UserID        string `json:"user_id,omitempty"`
+}
+
+// SchedulerConfig configures scheduler lane concurrency.
+type SchedulerConfig struct {
+	Lanes []SchedulerLaneConfig `json:"lanes,omitempty"`
+}
+
+// SchedulerLaneConfig mirrors scheduler.LaneConfig without creating an import cycle.
+type SchedulerLaneConfig struct {
+	Name        string `json:"name"`
+	Concurrency int    `json:"concurrency"`
+}
+
+// PackagesConfig configures optional package installers.
+type PackagesConfig struct {
+	GitHub GitHubPackagesConfig `json:"github,omitempty"`
+}
+
+// GitHubPackagesConfig configures the GitHub Releases package installer.
+type GitHubPackagesConfig struct {
+	Token          string   `json:"token,omitempty"`
+	BinDir         string   `json:"bin_dir,omitempty"`
+	ManifestPath   string   `json:"manifest_path,omitempty"`
+	AllowedOrgs    []string `json:"allowed_orgs,omitempty"`
+	MaxAssetSizeMB int      `json:"max_asset_size_mb,omitempty"`
 }
 
 // AgentBinding maps a channel/peer pattern to a specific agent.
@@ -202,16 +248,19 @@ type ContextPruningHardClear struct {
 // MemoryConfig configures the agent memory system (SQLite + FTS5 + optional embeddings).
 // Matching TS agents.defaults.memory.
 type MemoryConfig struct {
-	Enabled           *bool   `json:"enabled,omitempty"`            // default true (nil = enabled)
-	EmbeddingProvider string  `json:"embedding_provider,omitempty"` // "openai", "gemini", "openrouter", "" (auto-select)
-	EmbeddingModel    string  `json:"embedding_model,omitempty"`    // default "text-embedding-3-small"
-	EmbeddingAPIBase  string  `json:"embedding_api_base,omitempty"` // custom endpoint URL
-	MaxResults        int     `json:"max_results,omitempty"`        // default 6
-	MaxChunkLen       int     `json:"max_chunk_len,omitempty"`      // default 1000
-	ChunkOverlap      int     `json:"chunk_overlap,omitempty"`      // overlap chars between chunks (default 200)
-	VectorWeight      float64 `json:"vector_weight,omitempty"`      // hybrid search vector weight (default 0.7)
-	TextWeight        float64 `json:"text_weight,omitempty"`        // hybrid search FTS weight (default 0.3)
-	MinScore          float64 `json:"min_score,omitempty"`          // minimum relevance score (default 0.35)
+	Enabled             *bool   `json:"enabled,omitempty"`                // default true (nil = enabled)
+	AutoInjectEnabled   *bool   `json:"auto_inject_enabled,omitempty"`    // default true (nil = enabled)
+	AutoInjectThreshold float64 `json:"auto_inject_threshold,omitempty"`  // default 0.3
+	AutoInjectMaxTokens int     `json:"auto_inject_max_tokens,omitempty"` // default 200
+	EmbeddingProvider   string  `json:"embedding_provider,omitempty"`     // legacy/compat only
+	EmbeddingModel      string  `json:"embedding_model,omitempty"`        // legacy/compat only
+	EmbeddingAPIBase    string  `json:"embedding_api_base,omitempty"`     // legacy/compat only
+	MaxResults          int     `json:"max_results,omitempty"`            // default 6
+	MaxChunkLen         int     `json:"max_chunk_len,omitempty"`          // default 1000
+	ChunkOverlap        int     `json:"chunk_overlap,omitempty"`          // overlap chars between chunks (default 200)
+	VectorWeight        float64 `json:"vector_weight,omitempty"`          // legacy/compat only
+	TextWeight          float64 `json:"text_weight,omitempty"`            // legacy/compat only
+	MinScore            float64 `json:"min_score,omitempty"`              // minimum relevance score (default 0.35)
 
 	// Dreaming configures the episodic → long-term consolidation worker.
 	// nil = use hardcoded defaults (threshold=5, debounce=10min, enabled).
@@ -230,7 +279,7 @@ type DreamingConfig struct {
 	VerboseLog *bool `json:"verbose_log,omitempty"` // log debounce/below-threshold skips at info level (default false)
 }
 
-// SandboxConfig configures Docker-based sandbox execution.
+// SandboxConfig configures sandbox execution defaults.
 // Matching TS agents.defaults.sandbox.
 type SandboxConfig struct {
 	Mode            string            `json:"mode,omitempty"`             // "off" (default), "non-main", "all"
@@ -244,6 +293,7 @@ type SandboxConfig struct {
 	ReadOnlyRoot    *bool             `json:"read_only_root,omitempty"`   // read-only root fs (default true)
 	SetupCommand    string            `json:"setup_command,omitempty"`    // run once after container creation
 	Env             map[string]string `json:"env,omitempty"`              // extra environment variables
+	RuntimeDir      string            `json:"runtime_dir,omitempty"`      // mounted runtime dir for plugin packages (default: dataDir/.runtime)
 
 	// Enhanced security
 	User           string `json:"user,omitempty"`             // container user (e.g. "1000:1000", "nobody")
@@ -310,6 +360,9 @@ func (sc *SandboxConfig) ToSandboxConfig() sandbox.Config {
 	}
 	if len(sc.Env) > 0 {
 		cfg.Env = sc.Env
+	}
+	if sc.RuntimeDir != "" {
+		cfg.RuntimeDir = resolveExecutablePath(sc.RuntimeDir, filepath.Join("./data", ".runtime"))
 	}
 
 	// Enhanced security
@@ -442,6 +495,7 @@ func (c *Config) ReplaceFrom(src *Config) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.DataDir = src.DataDir
+	c.Runtime = src.Runtime
 	c.Agents = src.Agents
 	c.Channels = src.Channels
 	c.Providers = src.Providers
@@ -450,6 +504,9 @@ func (c *Config) ReplaceFrom(src *Config) {
 	c.Sessions = src.Sessions
 	c.Database = src.Database
 	c.Tts = src.Tts
+	c.Audio = src.Audio
+	c.Packages = src.Packages
+	c.Skills = src.Skills
 	c.Cron = src.Cron
 	c.Telemetry = src.Telemetry
 	c.Tailscale = src.Tailscale

@@ -10,6 +10,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
+	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
@@ -36,7 +37,11 @@ func (l *Loop) runViaPipeline(ctx context.Context, req RunRequest) (*RunResult, 
 	if err != nil {
 		return nil, err
 	}
-	return convertRunResult(pResult), nil
+	result := convertRunResult(pResult)
+	if result != nil {
+		result.Workspace = tools.ToolWorkspaceFromCtx(ctx)
+	}
+	return result, nil
 }
 
 // buildPipelineDeps maps Loop fields + methods to PipelineDeps callbacks.
@@ -282,13 +287,33 @@ func (l *Loop) makeAutoInjectCallback(req *RunRequest) func(ctx context.Context,
 	if l.autoInjector == nil {
 		return nil
 	}
+	if mc := l.memoryCfg; mc != nil && mc.AutoInjectEnabled != nil && !*mc.AutoInjectEnabled {
+		return nil
+	}
 	return func(ctx context.Context, userMessage, userID, recentContext string) (string, error) {
+		maxEntries := 5
+		maxTokens := 200
+		threshold := 0.3
+		if mc := l.memoryCfg; mc != nil {
+			if mc.MaxResults > 0 {
+				maxEntries = mc.MaxResults
+			}
+			if mc.AutoInjectMaxTokens > 0 {
+				maxTokens = mc.AutoInjectMaxTokens
+			}
+			if mc.AutoInjectThreshold > 0 {
+				threshold = mc.AutoInjectThreshold
+			}
+		}
 		result, err := l.autoInjector.Inject(ctx, memory.InjectParams{
 			AgentID:       l.agentUUID.String(),
 			UserID:        store.MemoryUserID(ctx),
 			TenantID:      store.TenantIDFromContext(ctx).String(),
 			UserMessage:   userMessage,
 			RecentContext: recentContext,
+			MaxEntries:    maxEntries,
+			MaxTokens:     maxTokens,
+			Threshold:     threshold,
 		})
 		if err != nil || result == nil {
 			return "", err

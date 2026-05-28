@@ -25,6 +25,7 @@ import (
 	"github.com/titanous/json5"
 
 	"github.com/nextlevelbuilder/goclaw/internal/crypto"
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -34,9 +35,14 @@ const webSearchMigrateHookName = "055_web_search_legacy_keys_to_config_secrets"
 // It reads config.json5 as raw JSON5 (map[string]any) to avoid any dependency
 // on config.Config struct fields deleted in phase 01.
 func migrateWebSearchInlineKeys(ctx context.Context, db *sql.DB) error {
-	encKey := os.Getenv("GOCLAW_ENCRYPTION_KEY")
+	cfg, err := config.Load(config.DefaultConfigPath())
+	if err != nil {
+		slog.Warn("web_search migrate: cannot load config, skipping key migration", "error", err)
+		return nil
+	}
+	encKey := cfg.Database.EncryptionKey
 	if encKey == "" {
-		slog.Warn("web_search migrate: no GOCLAW_ENCRYPTION_KEY, skipping key migration")
+		slog.Warn("web_search migrate: no encryption key in config.json, skipping key migration")
 		return nil
 	}
 
@@ -53,10 +59,7 @@ func migrateWebSearchInlineKeys(ctx context.Context, db *sql.DB) error {
 // config.json5 (raw JSON5 parse) and inserts into config_secrets under MasterTenantID.
 // Skips if the row already exists (do not overwrite user-saved secrets).
 func migrateConfigJSON5Keys(ctx context.Context, db *sql.DB, encKey string) {
-	cfgPath := os.Getenv("GOCLAW_CONFIG")
-	if cfgPath == "" {
-		return // no config path — nothing to migrate
-	}
+	cfgPath := config.DefaultConfigPath()
 
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {

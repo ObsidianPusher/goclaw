@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -37,10 +36,10 @@ var defaultPlaceholderProviders = []store.LLMProviderData{
 
 // seedOnboardPlaceholders opens a PG store and seeds disabled placeholder providers
 // so they appear in the UI for easy configuration.
-func seedOnboardPlaceholders(dsn string) error {
+func seedOnboardPlaceholders(dsn, encryptionKey string) error {
 	storeCfg := store.StoreConfig{
 		PostgresDSN:   dsn,
-		EncryptionKey: os.Getenv("GOCLAW_ENCRYPTION_KEY"),
+		EncryptionKey: encryptionKey,
 	}
 	stores, err := pg.NewPGStores(storeCfg)
 	if err != nil {

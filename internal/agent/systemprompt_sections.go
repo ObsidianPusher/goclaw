@@ -9,6 +9,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bootstrap"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // mcpOptionalParamInstruction is the shared instruction for MCP tool optional parameters.
@@ -44,13 +45,37 @@ func buildMCPToolsSearchSection() []string {
 	}
 }
 
+// buildWebDAVMountSection renders the mounted WebDAV paths available to the agent.
+func buildWebDAVMountSection(mounts []webdavmount.MountInfo) []string {
+	if len(mounts) == 0 {
+		return nil
+	}
+	lines := []string{
+		"## WebDAV Mounts",
+		"",
+		"Use these mounted paths directly with file tools. They live under `/mnt/<mount_name>/...`.",
+		"Do not guess mount names; use the exact path listed below.",
+		"",
+	}
+	for _, m := range mounts {
+		label := m.ServerName
+		if m.DisplayName != "" {
+			label = m.DisplayName
+		}
+		lines = append(lines, fmt.Sprintf("- %s -> %s (%s)", m.Path, label, m.BaseURL))
+	}
+	lines = append(lines, "")
+	return lines
+}
+
 // buildMCPToolsInlineSection generates the MCP tools section for inline mode.
-// Lists each MCP tool with its real description (truncated to mcpToolDescMaxLen).
+// Lists each MCP tool with its real description, grouped by server name.
 func buildMCPToolsInlineSection(descs map[string]string) []string {
 	lines := []string{
 		"## MCP Tools",
 		"",
-		"External tool integrations (MCP servers). Prefer an MCP tool when it overlaps with a core tool.",
+		"External server tools. Each tool name uses `mcp_<server>__<method>` and acts on that specific MCP server.",
+		"Use the exact server-specific tool. Do not treat MCP tools as local filesystem tools.",
 		"",
 		mcpOptionalParamInstruction,
 		"",
@@ -61,15 +86,40 @@ func buildMCPToolsInlineSection(descs map[string]string) []string {
 		sortedNames = append(sortedNames, name)
 	}
 	slices.Sort(sortedNames)
+	currentServer := ""
 	for _, name := range sortedNames {
+		server, method := splitMCPToolName(name)
+		if server != currentServer {
+			currentServer = server
+			if currentServer != "" {
+				lines = append(lines, fmt.Sprintf("### Server `%s`", currentServer))
+			}
+		}
 		desc := descs[name]
 		if len(desc) > mcpToolDescMaxLen {
 			desc = desc[:mcpToolDescMaxLen] + "…"
 		}
-		lines = append(lines, fmt.Sprintf("- %s: %s", name, desc))
+		if server != "" {
+			desc = fmt.Sprintf("Server `%s`. %s", server, desc)
+			lines = append(lines, fmt.Sprintf("- %s (%s): %s", name, method, desc))
+		} else {
+			lines = append(lines, fmt.Sprintf("- %s: %s", name, desc))
+		}
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+func splitMCPToolName(name string) (server, method string) {
+	if !strings.HasPrefix(name, "mcp_") {
+		return "", name
+	}
+	rest := strings.TrimPrefix(name, "mcp_")
+	parts := strings.SplitN(rest, "__", 2)
+	if len(parts) != 2 {
+		return "", rest
+	}
+	return parts[0], parts[1]
 }
 
 // buildSafetySlimSection generates a 2-line safety section for task mode.
@@ -409,17 +459,6 @@ func buildProjectContextSection(files []bootstrap.ContextFile, agentType string,
 	return lines
 }
 
-func buildSpawnSection() []string {
-	return []string{
-		"## Sub-Agent Spawning",
-		"",
-		"Use `spawn` for complex or parallel work. For multiple independent items, spawn one per item in parallel.",
-		"Actually call the spawn tool; do not just describe spawning.",
-		"Completion is push-based — do not poll. Synthesize results before reporting to the user.",
-		"",
-	}
-}
-
 func buildRuntimeSection(cfg SystemPromptConfig) []string {
 	var parts []string
 	if cfg.AgentID != "" {
@@ -651,7 +690,7 @@ func findContextFileContent(files []bootstrap.ContextFile, name string) string {
 // buildOrchestrationSection generates the delegation targets prompt section.
 // Only shown when orchestration mode is delegate or team.
 func buildOrchestrationSection(data OrchestrationSectionData) []string {
-	if data.Mode == ModeSpawn || len(data.DelegateTargets) == 0 {
+	if len(data.DelegateTargets) == 0 {
 		return nil
 	}
 	lines := []string{

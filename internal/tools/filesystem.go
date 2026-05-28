@@ -11,6 +11,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bootstrap"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // virtualSystemFiles are files dynamically injected into the system prompt.
@@ -56,6 +57,13 @@ func ensureWithinFileAccessRoot(resolved string) error {
 	return nil
 }
 
+func rejectDreamingPath(path string) error {
+	if isDreamingPath(path) {
+		return fmt.Errorf("access denied: dreaming files are disabled")
+	}
+	return nil
+}
+
 // ReadFileTool reads file contents, optionally through a sandbox container.
 type ReadFileTool struct {
 	workspace       string
@@ -64,6 +72,7 @@ type ReadFileTool struct {
 	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
 	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
 	memIntc         *MemoryInterceptor          // nil = no memory routing
+	webdavResolver  func(context.Context) []webdavmount.MountInfo
 	permStore       store.ConfigPermissionStore // nil = no group read restriction
 	vaultIntc       *VaultInterceptor           // nil = no vault lazy sync
 }
@@ -76,6 +85,11 @@ func (t *ReadFileTool) SetContextFileInterceptor(intc *ContextFileInterceptor) {
 // SetMemoryInterceptor enables virtual FS routing for memory files.
 func (t *ReadFileTool) SetMemoryInterceptor(intc *MemoryInterceptor) {
 	t.memIntc = intc
+}
+
+// SetWebDAVResolver enables mounted WebDAV resolution for /mnt/<mount>/... paths.
+func (t *ReadFileTool) SetWebDAVResolver(fn func(context.Context) []webdavmount.MountInfo) {
+	t.webdavResolver = fn
 }
 
 // SetConfigPermStore enables group read restriction for SOUL.md/AGENTS.md.
@@ -193,6 +207,9 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *Result
 	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
 		return ErrorResult(err.Error())
 	}
+	if err := rejectDreamingPath(resolved); err != nil {
+		return ErrorResult(err.Error())
+	}
 
 	// Block binary files — reading them wastes context with garbled data.
 	if isBinaryFileExt(resolved) {
@@ -203,6 +220,17 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *Result
 	// Vault lazy sync: update hash if file was modified outside the agent.
 	if t.vaultIntc != nil {
 		go t.vaultIntc.BeforeRead(context.WithoutCancel(ctx), resolved)
+	}
+
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		data, err := client.ReadFile(ctx, remotePath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return ErrorResult(fmt.Sprintf("failed to read file: %v", err))
+			}
+			return ErrorResult(fmt.Sprintf("failed to read webdav file: %v", err))
+		}
+		return t.paginateOutput(string(data), args)
 	}
 
 	data, err := os.ReadFile(resolved)
@@ -217,6 +245,29 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *Result
 	}
 
 	return t.paginateOutput(string(data), args)
+}
+
+func (t *ReadFileTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
+	if t.webdavResolver == nil {
+		return "", false, nil
+	}
+	for _, mount := range t.webdavResolver(ctx) {
+		if rel, ok := webdavmount.RelPath(resolved, mount.MountName); ok {
+			client, err := webdavmount.NewClient(webdavmount.Config{
+				IP:        mount.IP,
+				Port:      mount.Port,
+				DAVSuffix: mount.DAVSuffix,
+				Username:  mount.Username,
+				Password:  mount.Password,
+				MountName: mount.MountName,
+			})
+			if err != nil {
+				return "", true, nil
+			}
+			return rel, true, client
+		}
+	}
+	return "", false, nil
 }
 
 // readFileMaxChars is the output cap for read_file. Large files require offset/limit pagination.

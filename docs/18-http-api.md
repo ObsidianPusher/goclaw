@@ -1057,7 +1057,7 @@ POST /v1/packages/install
 }
 ```
 
-Package name can optionally include prefix: `"pip:pandas"` or `"npm:typescript"`. Without prefix, defaults to system (apk).
+Package name must include a prefix. Supported prefixes are `"pip:"`, `"npm:"`, and `"github:"`.
 
 **Validation:** Package names must match `^[a-zA-Z0-9@][a-zA-Z0-9._+\-/@]*$` (max 4096 bytes). Names starting with `-` are rejected to prevent argument injection.
 
@@ -1072,9 +1072,9 @@ Package name can optionally include prefix: `"pip:pandas"` or `"npm:typescript"`
 
 | Category | Manager | Behavior |
 |----------|---------|----------|
-| System (apk) | root-privileged pkg-helper | Sent to `/tmp/pkg.sock`, persisted to `/app/data/.runtime/apk-packages` for container recreates |
 | Python (pip) | direct install | Installs to `$PIP_TARGET` (writable runtime dir) with `PIP_BREAK_SYSTEM_PACKAGES=1` |
 | Node (npm) | direct install | Installs globally to `$NPM_CONFIG_PREFIX` (writable runtime dir) |
+| GitHub release | direct install | Installs release assets to `$GOCLAW_DATA_DIR/.runtime/bin` |
 
 ### Uninstall Package
 
@@ -1082,7 +1082,7 @@ Package name can optionally include prefix: `"pip:pandas"` or `"npm:typescript"`
 POST /v1/packages/uninstall
 ```
 
-Same format as install. System packages are removed from persist file and container state.
+Same format as install. The command only affects plugin-style packages and never installs or removes system-level packages.
 
 ### Check Runtime Availability
 
@@ -1100,8 +1100,7 @@ Check which prerequisite runtimes are available inside the active GoClaw runtime
     {"name": "python3", "available": false},
     {"name": "pip3", "available": false},
     {"name": "node", "available": false},
-    {"name": "npm", "available": false},
-    {"name": "pkg-helper", "available": true, "version": "socket"}
+    {"name": "npm", "available": false}
   ],
   "ready": false
 }

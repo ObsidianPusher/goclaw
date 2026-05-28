@@ -112,7 +112,7 @@
       "title": "Điều phối",
       "delegateTargets": "Mục tiêu ủy quyền",
       "team": "Nhóm",
-      "noDelegates": "Chế độ spawn tiêu chuẩn — chưa cấu hình ủy quyền"
+      "noDelegates": "Chế độ độc lập — chưa cấu hình ủy quyền"
     },
     "evolutionTab": {
       "notEnabled": "Tiến hóa chưa được bật",
@@ -336,16 +336,6 @@
     "advancedDesc": "Kiểm tra chất lượng và cấu hình tùy chỉnh"
   },
   "configSections": {
-    "subagents": {
-      "title": "Agent con",
-      "description": "Kiểm soát giới hạn sinh sản agent con và hành vi",
-      "maxConcurrent": "Tối đa đồng thời",
-      "maxSpawnDepth": "Độ sâu sinh sản tối đa",
-      "maxChildrenPerAgent": "Con tối đa mỗi agent",
-      "archiveAfter": "Lưu trữ sau (phút)",
-      "modelOverride": "Ghi đè model",
-      "inheritFromAgent": "(kế thừa từ agent)"
-    },
     "toolPolicy": {
       "title": "Chính sách công cụ",
       "description": "Kiểm soát công cụ nào agent có thể sử dụng",
@@ -370,11 +360,15 @@
       "sharedUsersTip": "Danh sách user ID cụ thể luôn dùng chung workspace. Định dạng: channel:userId (vd: telegram:386246614)",
       "userIdPlaceholder": "Nhập user ID (vd: telegram:386246614)",
       "warning": "Khi bật chia sẻ, tất cả người dùng được chia sẻ có thể đọc và ghi file trong cùng thư mục workspace. Chia sẻ bộ nhớ được cài đặt riêng. File ngữ cảnh vẫn được cô lập theo từng người dùng.",
-      "memoryGroupLabel": "Memory & Knowledge Graph",
+      "sharedDataGroupLabel": "Memory & Knowledge Graph",
+      "sharedDataGroupDescription": "Control shared memory and knowledge graph behavior between users",
       "folderGroupLabel": "Thư mục Workspace",
-      "shareMemory": "Chia sẻ Memory & KG",
-      "shareMemoryTip": "Tất cả người dùng truy cập chung Memory và Knowledge Graph. Độc lập với việc chia sẻ thư mục workspace. Khi tắt, mỗi người dùng có vùng nhớ riêng.",
-      "shareMemoryNote": "Bật/tắt không di chuyển dữ liệu — memory per-user trước đó sẽ không truy cập được trong chế độ shared."
+      "shareKG": "Chia sẻ Knowledge Graph",
+      "shareKGTip": "Tất cả người dùng truy cập chung Knowledge Graph. Khi tắt, mỗi người dùng có KG riêng.",
+      "shareKGNote": "Bật/tắt không di chuyển dữ liệu — KG per-user trước đó sẽ không truy cập được trong chế độ shared.",
+      "shareSessions": "Chia sẻ phiên hội thoại",
+      "shareSessionsTip": "Cho phép agent truy cập các phiên hội thoại trên tất cả người dùng. Khi tắt, phiên được cô lập theo từng người dùng.",
+      "shareSessionsNote": "Bật/tắt không di chuyển dữ liệu — phiên per-user trước đó sẽ không truy cập được trong chế độ shared."
     },
     "compaction": {
       "title": "Nén ngữ cảnh",

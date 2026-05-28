@@ -15,7 +15,6 @@ import enMemory from './locales/en/memory.json'
 import enStorage from './locales/en/storage.json'
 import enSessions from './locales/en/sessions.json'
 import enDesktop from './locales/en/desktop.json'
-import enTeams from './locales/en/teams.json'
 import enChannels from './locales/en/channels.json'
 import enTts from './locales/en/tts.json'
 
@@ -33,7 +32,6 @@ import viMemory from './locales/vi/memory.json'
 import viStorage from './locales/vi/storage.json'
 import viSessions from './locales/vi/sessions.json'
 import viDesktop from './locales/vi/desktop.json'
-import viTeams from './locales/vi/teams.json'
 import viChannels from './locales/vi/channels.json'
 import viTts from './locales/vi/tts.json'
 
@@ -51,7 +49,6 @@ import zhMemory from './locales/zh/memory.json'
 import zhStorage from './locales/zh/storage.json'
 import zhSessions from './locales/zh/sessions.json'
 import zhDesktop from './locales/zh/desktop.json'
-import zhTeams from './locales/zh/teams.json'
 import zhChannels from './locales/zh/channels.json'
 import zhTts from './locales/zh/tts.json'
 
@@ -72,22 +69,22 @@ i18n.use(initReactI18next).init({
       common: enCommon, chat: enChat, agents: enAgents, providers: enProviders,
       skills: enSkills, cron: enCron, mcp: enMcp, tools: enTools,
       traces: enTraces, memory: enMemory, storage: enStorage, sessions: enSessions,
-      desktop: enDesktop, teams: enTeams, channels: enChannels, tts: enTts,
+      desktop: enDesktop, channels: enChannels, tts: enTts,
     },
     vi: {
       common: viCommon, chat: viChat, agents: viAgents, providers: viProviders,
       skills: viSkills, cron: viCron, mcp: viMcp, tools: viTools,
       traces: viTraces, memory: viMemory, storage: viStorage, sessions: viSessions,
-      desktop: viDesktop, teams: viTeams, channels: viChannels, tts: viTts,
+      desktop: viDesktop, channels: viChannels, tts: viTts,
     },
     zh: {
       common: zhCommon, chat: zhChat, agents: zhAgents, providers: zhProviders,
       skills: zhSkills, cron: zhCron, mcp: zhMcp, tools: zhTools,
       traces: zhTraces, memory: zhMemory, storage: zhStorage, sessions: zhSessions,
-      desktop: zhDesktop, teams: zhTeams, channels: zhChannels, tts: zhTts,
+      desktop: zhDesktop, channels: zhChannels, tts: zhTts,
     },
   },
-  ns: ['common', 'chat', 'agents', 'providers', 'skills', 'cron', 'mcp', 'tools', 'traces', 'memory', 'storage', 'sessions', 'desktop', 'teams', 'channels', 'tts'],
+  ns: ['common', 'chat', 'agents', 'providers', 'skills', 'cron', 'mcp', 'tools', 'traces', 'memory', 'storage', 'sessions', 'desktop', 'channels', 'tts'],
   defaultNS: 'common',
   lng: getInitialLanguage(),
   fallbackLng: 'en',

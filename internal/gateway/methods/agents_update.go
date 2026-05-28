@@ -38,7 +38,6 @@ func (m *AgentsMethods) handleUpdate(ctx context.Context, client *gateway.Client
 		// Per-agent config overrides
 		ToolsConfig      json.RawMessage `json:"tools_config,omitempty"`
 		SubagentsConfig  json.RawMessage `json:"subagents_config,omitempty"`
-		SandboxConfig    json.RawMessage `json:"sandbox_config,omitempty"`
 		MemoryConfig     json.RawMessage `json:"memory_config,omitempty"`
 		CompactionConfig json.RawMessage `json:"compaction_config,omitempty"`
 		ContextPruning   json.RawMessage `json:"context_pruning,omitempty"`
@@ -114,11 +113,8 @@ func (m *AgentsMethods) handleUpdate(ctx context.Context, client *gateway.Client
 		if len(params.SubagentsConfig) > 0 {
 			updates["subagents_config"] = []byte(params.SubagentsConfig)
 		}
-		if len(params.SandboxConfig) > 0 {
-			updates["sandbox_config"] = []byte(params.SandboxConfig)
-		}
 		if len(params.MemoryConfig) > 0 {
-			updates["memory_config"] = []byte(params.MemoryConfig)
+			updates["memory_config"] = config.NormalizeMemoryConfigJSON(params.MemoryConfig)
 		}
 		if len(params.CompactionConfig) > 0 {
 			updates["compaction_config"] = []byte(params.CompactionConfig)

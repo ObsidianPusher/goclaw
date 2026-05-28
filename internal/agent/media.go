@@ -255,12 +255,16 @@ func (l *Loop) persistMedia(sessionKey string, files []bus.MediaFile, workspace 
 			continue
 		}
 
-		if err := copyMediaFile(srcPath, dstPath); err != nil {
-			slog.Warn("media: failed to persist file", "path", f.Path, "error", err)
-			if sanitizedTemp != "" {
-				os.Remove(sanitizedTemp)
+		if sameOrWithinDir(srcPath, uploadsDir) {
+			dstPath = srcPath
+		} else {
+			if err := copyMediaFile(srcPath, dstPath); err != nil {
+				slog.Warn("media: failed to persist file", "path", f.Path, "error", err)
+				if sanitizedTemp != "" {
+					os.Remove(sanitizedTemp)
+				}
+				continue
 			}
-			continue
 		}
 		if sanitizedTemp != "" {
 			os.Remove(sanitizedTemp) // cleanup sanitized temp file
@@ -275,6 +279,20 @@ func (l *Loop) persistMedia(sessionKey string, files []bus.MediaFile, workspace 
 		slog.Debug("media: persisted file", "id", id, "kind", kind, "path", dstPath, "agent", l.id)
 	}
 	return refs
+}
+
+func sameOrWithinDir(path, dir string) bool {
+	if path == "" || dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != "" && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".."
 }
 
 // copyMediaFile copies src to dst using buffered I/O.

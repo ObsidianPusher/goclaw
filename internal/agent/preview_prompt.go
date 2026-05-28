@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,10 +11,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bootstrap"
+	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // PreviewDeps holds optional dependencies for building a preview system prompt.
@@ -21,6 +25,7 @@ type PreviewDeps struct {
 	AgentStore       store.AgentStore
 	TeamStore        store.TeamStore
 	AgentLinks       store.AgentLinkStore
+	MCPStore         store.MCPServerStore
 	ProviderReg      *providers.Registry
 	SkillAccessStore store.SkillAccessStore
 	ToolLister       interface {
@@ -75,6 +80,26 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		toolNames = deps.ToolLister.List()
 	} else {
 		toolNames = fallbackPreviewToolNames
+	}
+
+	// Merge active MCP server tools directly into preview prompt generation so the
+	// preview matches runtime tool visibility. This ignores per-agent grants by
+	// design: active MCP servers are shared across agents.
+	var previewMCPDescs map[string]string
+	if deps.MCPStore != nil {
+		seen := make(map[string]bool, len(toolNames))
+		for _, name := range toolNames {
+			seen[name] = true
+		}
+		if names, descs := discoverPreviewMCPTools(ctx, deps.MCPStore); len(names) > 0 {
+			for _, name := range names {
+				if !seen[name] {
+					toolNames = append(toolNames, name)
+					seen[name] = true
+				}
+			}
+			previewMCPDescs = descs
+		}
 	}
 
 	// --- skill_manage gating (matches loop_history.go:124-131) ---
@@ -133,13 +158,13 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 			mcpToolDescs = descs
 		}
 	}
-
-	// --- Sandbox ---
-	sandboxCfg := ag.ParseSandboxConfig()
-	sandboxEnabled := sandboxCfg != nil && sandboxCfg.Mode != "" && sandboxCfg.Mode != "off"
-	var sandboxContainerDir string
-	if sandboxEnabled {
-		sandboxContainerDir = "/workspace"
+	if len(previewMCPDescs) > 0 {
+		if mcpToolDescs == nil {
+			mcpToolDescs = make(map[string]string, len(previewMCPDescs))
+		}
+		for k, v := range previewMCPDescs {
+			mcpToolDescs[k] = v
+		}
 	}
 
 	// --- Pinned skills ---
@@ -219,6 +244,13 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		}
 	}
 
+	var webDAVMounts []webdavmount.MountInfo
+	if deps.MCPStore != nil {
+		if mounts, err := webdavmount.ListMountInfos(ctx, deps.MCPStore); err == nil {
+			webDAVMounts = mounts
+		}
+	}
+
 	// --- Tool definitions (schemas sent to LLM alongside the system prompt) ---
 	var toolDefs []providers.ToolDefinition
 	if deps.ToolLister != nil {
@@ -254,8 +286,8 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		AgentType:            ag.AgentType,
 		Workspace:            ag.Workspace,
 		HasMemory:            true,
-		HasSpawn:             slices.Contains(toolNames, "spawn"),
 		HasSkillSearch:       slices.Contains(toolNames, "skill_search"),
+		HasSkillPublish:      slices.Contains(toolNames, "publish_skill"),
 		HasSkillManage:       ag.ParseSkillEvolve() && slices.Contains(toolNames, "skill_manage"),
 		HasMCPToolSearch:     slices.Contains(toolNames, "mcp_tool_search"),
 		HasKnowledgeGraph:    slices.Contains(toolNames, "knowledge_graph_search"),
@@ -264,8 +296,6 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		ProviderType:         ag.Provider,
 		ProviderContribution: providerContrib,
 		ShellDenyGroups:      ag.ParseShellDenyGroups(),
-		SandboxEnabled:       sandboxEnabled,
-		SandboxContainerDir:  sandboxContainerDir,
 		PinnedSkillsSummary:  pinnedSummary,
 		SkillsSummary:        skillsSummary,
 		MCPToolDescs:         mcpToolDescs,
@@ -275,11 +305,58 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		TeamGuidance:         teamGuidance,
 		DelegateTargets:      delegateTargets,
 		OrchMode:             orchMode,
+		WebDAVMounts:         webDAVMounts,
 		// Runtime-only fields left at zero: Channel, ChannelType, ChatTitle,
 		// PeerKind, OwnerIDs, ExtraPrompt, CredentialCLIContext, IsBootstrap,
-		// SandboxWorkspaceAccess
+		// Sandbox-related fields intentionally left unset.
 	})
 	return PreviewResult{Prompt: prompt, ToolDefs: toolDefs}
+}
+
+func discoverPreviewMCPTools(ctx context.Context, mcpStore store.MCPServerStore) ([]string, map[string]string) {
+	servers, err := mcpStore.ListServers(ctx)
+	if err != nil {
+		slog.Warn("mcp.preview.list_servers_failed", "error", err)
+		return nil, nil
+	}
+
+	var names []string
+	descs := make(map[string]string)
+	for _, srv := range servers {
+		if !srv.Enabled {
+			continue
+		}
+
+		var infos []mcpbridge.ToolInfo
+		if webdavmount.IsEnabledTransport(srv.Transport) {
+			infos, err = mcpbridge.DiscoverWebDAVTools(srv.Name, srv.ToolPrefix, srv.Settings)
+		} else {
+			var args []string
+			var env, headers map[string]string
+			_ = json.Unmarshal(srv.Args, &args)
+			_ = json.Unmarshal(srv.Env, &env)
+			_ = json.Unmarshal(srv.Headers, &headers)
+			infos, err = mcpbridge.DiscoverTools(ctx, srv.Transport, srv.Command, args, env, srv.URL, headers)
+		}
+		if err != nil {
+			slog.Warn("mcp.preview.discover_failed", "server", srv.Name, "transport", srv.Transport, "error", err)
+			continue
+		}
+
+		for _, info := range infos {
+			if info.Name == "" {
+				continue
+			}
+			names = append(names, info.Name)
+			if info.Description != "" {
+				descs[info.Name] = info.Description
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return names, descs
 }
 
 // mergePreviewUserFiles overlays per-user files onto base agent-level files.
@@ -332,7 +409,7 @@ func defaultTeamGuidance() string {
 // fallbackPreviewToolNames used when tool registry is not available.
 var fallbackPreviewToolNames = []string{
 	"read_file", "write_file", "list_files", "edit", "exec",
-	"memory_search", "memory_get", "spawn",
+	"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete",
 	"web_search", "web_fetch", "skill_search", "use_skill",
 	"datetime", "cron",
 }

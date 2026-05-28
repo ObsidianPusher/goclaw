@@ -4,13 +4,14 @@
 
 export interface MemoryConfig {
   enabled?: boolean
+  auto_inject_enabled?: boolean
+  auto_inject_threshold?: number
+  auto_inject_max_tokens?: number
   embedding_provider?: string
   embedding_model?: string
   max_results?: number
   max_chunk_len?: number
   chunk_overlap?: number
-  vector_weight?: number
-  text_weight?: number
   min_score?: number
 }
 

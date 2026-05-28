@@ -18,11 +18,11 @@ import (
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 	"github.com/nextlevelbuilder/goclaw/internal/tracing"
 	"github.com/nextlevelbuilder/goclaw/internal/tts"
 	"github.com/nextlevelbuilder/goclaw/pkg/browser"
@@ -30,18 +30,18 @@ import (
 )
 
 // setupToolRegistry creates the tool registry and registers all tools.
-// Returns the registry, exec approval manager, MCP manager, sandbox manager,
+// Returns the registry, exec approval manager, MCP manager,
 // browser manager (caller must defer Close), web fetch tool, TTS tool,
 // permission policy engine, tool policy engine, data directory, and resolved agent defaults.
 func setupToolRegistry(
 	cfg *config.Config,
+	stores *store.Stores,
 	workspace string,
 	providerRegistry *providers.Registry,
 ) (
 	toolsReg *tools.Registry,
 	execApprovalMgr *tools.ExecApprovalManager,
 	mcpMgr *mcpbridge.Manager,
-	sandboxMgr sandbox.Manager,
 	browserMgr *browser.Manager,
 	webFetchTool *tools.WebFetchTool,
 	ttsTool *tools.TtsTool,
@@ -54,39 +54,39 @@ func setupToolRegistry(
 	// Create tool registry with all tools
 	toolsReg = tools.NewRegistry()
 	agentCfg = cfg.ResolveAgent("default")
+	if runtimeDir := cfg.ResolvedRuntimeDir(); runtimeDir != "" {
+		_ = os.MkdirAll(filepath.Join(runtimeDir, "npm-global", "lib"), 0755)
+	}
 
-	// Sandbox manager (optional — routes tools through Docker containers)
-	if sbCfg := cfg.Agents.Defaults.Sandbox; sbCfg != nil && sbCfg.Mode != "" && sbCfg.Mode != "off" {
-		if err := sandbox.CheckDockerAvailable(context.Background()); err != nil {
-			slog.Warn("sandbox disabled: Docker not available",
-				"configured_mode", sbCfg.Mode,
-				"error", err,
-			)
-		} else {
-			resolved := sbCfg.ToSandboxConfig()
-			sandboxMgr = sandbox.NewDockerManager(resolved)
-			slog.Info("sandbox enabled", "mode", string(resolved.Mode), "image", resolved.Image, "scope", string(resolved.Scope))
+	toolsReg.Register(tools.NewReadFileTool(workspace, agentCfg.RestrictToWorkspace))
+	toolsReg.Register(tools.NewWriteFileTool(workspace, agentCfg.RestrictToWorkspace))
+	toolsReg.Register(tools.NewListFilesTool(workspace, agentCfg.RestrictToWorkspace))
+	toolsReg.Register(tools.NewEditTool(workspace, agentCfg.RestrictToWorkspace))
+	toolsReg.Register(tools.NewExecTool(workspace, agentCfg.RestrictToWorkspace))
+	if execToolAny, ok := toolsReg.Get("exec"); ok {
+		if execTool, ok := execToolAny.(*tools.ExecTool); ok {
+			execTool.SetRuntimeDir(cfg.ResolvedRuntimeDir())
 		}
 	}
 
-	// Register file tools + exec tool (with sandbox routing via FsBridge if enabled)
-	if sandboxMgr != nil {
-		toolsReg.Register(tools.NewSandboxedReadFileTool(workspace, agentCfg.RestrictToWorkspace, sandboxMgr))
-		toolsReg.Register(tools.NewSandboxedWriteFileTool(workspace, agentCfg.RestrictToWorkspace, sandboxMgr))
-		toolsReg.Register(tools.NewSandboxedListFilesTool(workspace, agentCfg.RestrictToWorkspace, sandboxMgr))
-		toolsReg.Register(tools.NewSandboxedEditTool(workspace, agentCfg.RestrictToWorkspace, sandboxMgr))
-		toolsReg.Register(tools.NewSandboxedExecTool(workspace, agentCfg.RestrictToWorkspace, sandboxMgr))
-	} else {
-		toolsReg.Register(tools.NewReadFileTool(workspace, agentCfg.RestrictToWorkspace))
-		toolsReg.Register(tools.NewWriteFileTool(workspace, agentCfg.RestrictToWorkspace))
-		toolsReg.Register(tools.NewListFilesTool(workspace, agentCfg.RestrictToWorkspace))
-		toolsReg.Register(tools.NewEditTool(workspace, agentCfg.RestrictToWorkspace))
-		toolsReg.Register(tools.NewExecTool(workspace, agentCfg.RestrictToWorkspace))
+	webdavResolver := func(ctx context.Context) []webdavmount.MountInfo {
+		if stores == nil || stores.MCP == nil {
+			return nil
+		}
+		mounts, err := webdavmount.ListMountInfos(ctx, stores.MCP)
+		if err != nil {
+			slog.Warn("webdav.mounts.list_failed", "error", err)
+			return nil
+		}
+		return mounts
 	}
 
 	// Memory tools — PG-backed; always registered (PG memory is always available)
+	toolsReg.Register(tools.NewMemoryListTool())
 	toolsReg.Register(tools.NewMemorySearchTool())
 	toolsReg.Register(tools.NewMemoryGetTool())
+	toolsReg.Register(tools.NewMemoryPutTool())
+	toolsReg.Register(tools.NewMemoryDeleteTool())
 	toolsReg.Register(tools.NewMemoryExpandTool())
 	toolsReg.Register(tools.NewKnowledgeGraphSearchTool())
 	slog.Info("memory + knowledge graph tools registered (PG-backed)")
@@ -185,12 +185,6 @@ func setupToolRegistry(
 		}
 		execApprovalMgr = tools.NewExecApprovalManager(approvalCfg)
 
-		// Wire approval to exec tools in the registry
-		if execTool, ok := toolsReg.Get("exec"); ok {
-			if aa, ok := execTool.(tools.ApprovalAware); ok {
-				aa.SetApprovalManager(execApprovalMgr, "default")
-			}
-		}
 		slog.Info("exec approval enabled", "security", string(approvalCfg.Security), "ask", string(approvalCfg.Ask))
 	}
 
@@ -230,9 +224,6 @@ func setupToolRegistry(
 				filepath.Join(dataDir, "goclaw.db-wal"),
 				filepath.Join(dataDir, "goclaw.db-shm"),
 			)
-			if cfgPath := os.Getenv("GOCLAW_CONFIG"); cfgPath != "" {
-				et.DenyPaths(cfgPath)
-			}
 		}
 	}
 
@@ -279,6 +270,32 @@ func setupToolRegistry(
 		}
 	}
 
+	if rf, ok := toolsReg.Get("read_file"); ok {
+		if wa, ok := rf.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+	if lf, ok := toolsReg.Get("list_files"); ok {
+		if wa, ok := lf.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+	if wf, ok := toolsReg.Get("write_file"); ok {
+		if wa, ok := wf.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+	if ed, ok := toolsReg.Get("edit"); ok {
+		if wa, ok := ed.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+	if sf, ok := toolsReg.Get("send_file"); ok {
+		if wa, ok := sf.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+
 	return
 }
 
@@ -292,7 +309,7 @@ func wireTracingAndCron(
 ) (*tracing.Collector, *tracing.SnapshotWorker) {
 	var traceCollector *tracing.Collector
 	if stores.Tracing != nil {
-		traceCollector = tracing.NewCollector(stores.Tracing)
+		traceCollector = tracing.NewCollector(stores.Tracing, cfg.Runtime.TraceVerbose)
 		traceCollector.OnFlush = func(traceIDs []uuid.UUID) {
 			ids := make([]string, len(traceIDs))
 			for i, id := range traceIDs {
@@ -342,12 +359,10 @@ func wireTracingAndCron(
 		}
 	}
 
-	// Load secrets from config_secrets table before env overrides.
-	// Precedence: config.json → DB secrets → env vars (highest).
+	// Load secrets from config_secrets table.
 	if stores.ConfigSecrets != nil {
 		if secrets, err := stores.ConfigSecrets.GetAll(context.Background()); err == nil && len(secrets) > 0 {
 			cfg.ApplyDBSecrets(secrets)
-			cfg.ApplyEnvOverrides()
 			slog.Info("config secrets loaded from DB", "count", len(secrets))
 		}
 	}
@@ -361,65 +376,71 @@ func setupMemoryEmbeddings(
 	pgStores *store.Stores,
 	providerRegistry *providers.Registry,
 ) {
-	if pgStores.Memory != nil {
-		if embProvider := resolveEmbeddingProvider(pgStores.Providers, providerRegistry, pgStores.SystemConfigs); embProvider != nil {
-			pgStores.Memory.SetEmbeddingProvider(embProvider)
-			slog.Info("memory embeddings enabled", "provider", embProvider.Name(), "model", embProvider.Model())
+	if pgStores.Memory == nil {
+		return
+	}
+	if _, ok := pgStores.Memory.(*pg.PGMemoryStore); !ok {
+		slog.Info("memory embeddings skipped for sqlite/fts5 backend")
+		return
+	}
 
-			// Backfill embeddings for existing chunks that were stored without vectors.
-			type backfiller interface {
-				BackfillEmbeddings(ctx context.Context) (int, error)
-			}
-			if bf, ok := pgStores.Memory.(backfiller); ok {
-				go func() {
-					bgCtx := context.Background()
-					count, err := bf.BackfillEmbeddings(bgCtx)
-					if err != nil {
-						slog.Warn("memory embeddings backfill failed", "error", err)
-					} else if count > 0 {
-						slog.Info("memory embeddings backfill complete", "chunks_updated", count)
-					}
-				}()
-			}
+	if embProvider := resolveEmbeddingProvider(pgStores.Providers, providerRegistry, pgStores.SystemConfigs); embProvider != nil {
+		pgStores.Memory.SetEmbeddingProvider(embProvider)
+		slog.Info("memory embeddings enabled", "provider", embProvider.Name(), "model", embProvider.Model())
 
-			// Wire embedding provider into team store for semantic task search.
-			if pgTeamStore, ok := pgStores.Teams.(*pg.PGTeamStore); ok {
-				pgTeamStore.SetEmbeddingProvider(embProvider)
-				go func() {
-					if count, err := pgTeamStore.BackfillTaskEmbeddings(context.Background()); err != nil {
-						slog.Warn("task embeddings backfill failed", "error", err)
-					} else if count > 0 {
-						slog.Info("task embeddings backfill complete", "tasks_updated", count)
-					}
-				}()
-			}
-
-			// Wire embedding provider into KG store for entity semantic search.
-			if pgKG, ok := pgStores.KnowledgeGraph.(*pg.PGKnowledgeGraphStore); ok {
-				pgKG.SetEmbeddingProvider(embProvider)
-				go func() {
-					if count, err := pgKG.BackfillKGEmbeddings(context.Background()); err != nil {
-						slog.Warn("KG embeddings backfill failed", "error", err)
-					} else if count > 0 {
-						slog.Info("KG embeddings backfill complete", "entities_updated", count)
-					}
-				}()
-			}
-
-			// Wire embedding provider into vault store for semantic document search.
-			if pgStores.Vault != nil {
-				pgStores.Vault.SetEmbeddingProvider(embProvider)
-				slog.Info("vault embeddings enabled", "provider", embProvider.Name())
-			}
-
-			// V3: Wire embedding provider into episodic store for semantic search.
-			if pgStores.Episodic != nil {
-				pgStores.Episodic.SetEmbeddingProvider(embProvider)
-				slog.Info("episodic embeddings enabled", "provider", embProvider.Name())
-			}
-		} else {
-			slog.Warn("memory embeddings disabled (no API key), chunks stored without vectors")
+		// Backfill embeddings for existing chunks that were stored without vectors.
+		type backfiller interface {
+			BackfillEmbeddings(ctx context.Context) (int, error)
 		}
+		if bf, ok := pgStores.Memory.(backfiller); ok {
+			go func() {
+				bgCtx := context.Background()
+				count, err := bf.BackfillEmbeddings(bgCtx)
+				if err != nil {
+					slog.Warn("memory embeddings backfill failed", "error", err)
+				} else if count > 0 {
+					slog.Info("memory embeddings backfill complete", "chunks_updated", count)
+				}
+			}()
+		}
+
+		// Wire embedding provider into team store for semantic task search.
+		if pgTeamStore, ok := pgStores.Teams.(*pg.PGTeamStore); ok {
+			pgTeamStore.SetEmbeddingProvider(embProvider)
+			go func() {
+				if count, err := pgTeamStore.BackfillTaskEmbeddings(context.Background()); err != nil {
+					slog.Warn("task embeddings backfill failed", "error", err)
+				} else if count > 0 {
+					slog.Info("task embeddings backfill complete", "tasks_updated", count)
+				}
+			}()
+		}
+
+		// Wire embedding provider into KG store for entity semantic search.
+		if pgKG, ok := pgStores.KnowledgeGraph.(*pg.PGKnowledgeGraphStore); ok {
+			pgKG.SetEmbeddingProvider(embProvider)
+			go func() {
+				if count, err := pgKG.BackfillKGEmbeddings(context.Background()); err != nil {
+					slog.Warn("KG embeddings backfill failed", "error", err)
+				} else if count > 0 {
+					slog.Info("KG embeddings backfill complete", "entities_updated", count)
+				}
+			}()
+		}
+
+		// Wire embedding provider into vault store for semantic document search.
+		if pgStores.Vault != nil {
+			pgStores.Vault.SetEmbeddingProvider(embProvider)
+			slog.Info("vault embeddings enabled", "provider", embProvider.Name())
+		}
+
+		// V3: Wire embedding provider into episodic store for semantic search.
+		if pgStores.Episodic != nil {
+			pgStores.Episodic.SetEmbeddingProvider(embProvider)
+			slog.Info("episodic embeddings enabled", "provider", embProvider.Name())
+		}
+	} else {
+		slog.Warn("memory embeddings disabled (no API key), chunks stored without vectors")
 	}
 }
 
@@ -499,21 +520,13 @@ func setupSkillsSystem(
 	toolsReg *tools.Registry,
 	providerRegistry *providers.Registry,
 	msgBus *bus.MessageBus,
-) (*skills.Loader, *tools.SkillSearchTool, string, string, string) {
-	var bundledSkillsDir string // resolved later; returned for HTTP handler fallback
+) (*skills.Loader, *tools.SkillSearchTool) {
 
 	// Skills loader + search tool
-	// Global skills live under ~/.goclaw/skills/ (user-managed), not data/skills/.
-	globalSkillsDir := os.Getenv("GOCLAW_SKILLS_DIR")
-	if globalSkillsDir == "" {
-		globalSkillsDir = filepath.Join(dataDir, "skills")
-	}
-	// Bundled skills: shipped with the Docker image at /app/bundled-skills/.
-	// Lowest priority — managed (skills-store) and user-uploaded skills override these.
-	builtinSkillsDir := os.Getenv("GOCLAW_BUILTIN_SKILLS_DIR")
-	if builtinSkillsDir == "" {
-		builtinSkillsDir = "/app/bundled-skills"
-	}
+	// Global skills live in the configured user-managed skills directory.
+	globalSkillsDir := cfg.ResolvedGlobalSkillsDir()
+	// Bundled skills: shipped with the executable checkout.
+	builtinSkillsDir := cfg.ResolvedBuiltinSkillsDir()
 	skillsLoader := skills.NewLoader(workspace, globalSkillsDir, builtinSkillsDir)
 	skillSearchTool := tools.NewSkillSearchTool(skillsLoader)
 	toolsReg.Register(skillSearchTool)
@@ -529,16 +542,9 @@ func setupSkillsSystem(
 			slog.Info("skills-store directory wired into loader", "dir", storeDirs[0])
 
 			// Seed system/bundled skills into DB
-			bundledSkillsDir = os.Getenv("GOCLAW_BUNDLED_SKILLS_DIR")
-			if bundledSkillsDir == "" {
-				// Check common locations in deterministic priority order:
-				// explicit sibling of the executable, then cwd, then container default.
-				for _, candidate := range bundledSkillsCandidates() {
-					if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-						bundledSkillsDir = candidate
-						break
-					}
-				}
+			bundledSkillsDir := cfg.ResolvedBundledSkillsDir()
+			if info, err := os.Stat(bundledSkillsDir); err != nil || !info.IsDir() {
+				bundledSkillsDir = ""
 			}
 			if bundledSkillsDir != "" {
 				if seederStore, ok := pgStores.Skills.(skills.SystemSkillStore); ok {
@@ -561,16 +567,18 @@ func setupSkillsSystem(
 		}
 	}
 
-	// Publish skill tool — lets agents register created skills in the database.
-	// Disabled in lite edition: agents should not self-manage skills on desktop.
-	if pgStores.Skills != nil && edition.Current().TeamFullMode {
+	// Publish skill tool — lets agents install shared skills into the database.
+	// Available in all editions so chat sessions can promote reusable skills.
+	if pgStores.Skills != nil {
 		if manageStore, ok := pgStores.Skills.(store.SkillManageStore); ok {
 			storeDirs := pgStores.Skills.Dirs()
 			if len(storeDirs) > 0 {
 				toolsReg.Register(tools.NewPublishSkillTool(manageStore, storeDirs[0], dataDir, skillsLoader))
 				slog.Info("publish_skill tool registered")
-				toolsReg.Register(tools.NewSkillManageTool(manageStore, storeDirs[0], dataDir, skillsLoader))
-				slog.Info("skill_manage tool registered")
+				if edition.Current().TeamFullMode {
+					toolsReg.Register(tools.NewSkillManageTool(manageStore, storeDirs[0], dataDir, skillsLoader))
+					slog.Info("skill_manage tool registered")
+				}
 			}
 		}
 	}
@@ -599,17 +607,5 @@ func setupSkillsSystem(
 		}
 	}
 
-	return skillsLoader, skillSearchTool, globalSkillsDir, bundledSkillsDir, builtinSkillsDir
-}
-
-func bundledSkillsCandidates() []string {
-	candidates := []string{"bundled-skills", "skills", "/app/bundled-skills"}
-	if exe, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exe)
-		candidates = append([]string{
-			filepath.Join(exeDir, "bundled-skills"),
-			filepath.Join(exeDir, "skills"),
-		}, candidates...)
-	}
-	return candidates
+	return skillsLoader, skillSearchTool
 }

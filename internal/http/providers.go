@@ -38,6 +38,7 @@ type ProvidersHandler struct {
 	tracingStore    store.TracingStore      // optional: for provider-scoped pool activity
 	agents          store.AgentCRUDStore    // optional: for provider pool activity agent lookup
 	modelReg        providers.ModelRegistry // optional: forward-compat model resolver for Anthropic
+	debug           bool
 }
 
 // NewProvidersHandler creates a handler for provider management endpoints.
@@ -82,6 +83,11 @@ func (h *ProvidersHandler) SetAgentStore(as store.AgentCRUDStore) {
 // for model alias resolution and token counting. Must be called before serving requests.
 func (h *ProvidersHandler) SetModelRegistry(r providers.ModelRegistry) {
 	h.modelReg = r
+}
+
+// SetDebug enables extra provider runtime debugging from config.
+func (h *ProvidersHandler) SetDebug(enabled bool) {
+	h.debug = enabled
 }
 
 // resolveAPIBase returns the provider's api_base, falling back to config/env if empty.
@@ -185,6 +191,9 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 			providers.WithClaudeCLIName(p.Name),
 			providers.WithClaudeCLISecurityHooks("", true),
 		}
+		if h.debug {
+			cliOpts = append(cliOpts, providers.WithClaudeCLIDebug(true))
+		}
 		if h.gatewayAddr != "" {
 			mcpData := providers.BuildCLIMCPConfigData(nil, h.gatewayAddr, pkgGatewayToken)
 			mcpData.AgentMCPLookup = h.mcpLookup
@@ -201,7 +210,8 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		if host == "" {
 			host = "http://localhost:11434/v1"
 		}
-		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, "ollama", config.DockerLocalhost(host), "llama3.3"))
+		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, "ollama", config.DockerLocalhost(host), "llama3.3").
+			WithProviderType(store.ProviderOllama))
 		return
 	}
 	if p.APIKey == "" {
@@ -226,23 +236,31 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		}
 		h.providerReg.RegisterForTenant(p.TenantID, providers.NewAnthropicProvider(p.APIKey, anthOpts...))
 	case store.ProviderDashScope:
-		h.providerReg.RegisterForTenant(p.TenantID, providers.NewDashScopeProvider(p.Name, p.APIKey, apiBase, ""))
+		prov := providers.NewDashScopeProvider(p.Name, p.APIKey, apiBase, "")
+		prov.WithProviderType(store.ProviderDashScope)
+		h.providerReg.RegisterForTenant(p.TenantID, prov)
 	case store.ProviderBailian:
 		base := apiBase
 		if base == "" {
 			base = "https://coding-intl.dashscope.aliyuncs.com/v1"
 		}
-		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "qwen3.5-plus"))
+		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "qwen3.5-plus").
+			WithProviderType(store.ProviderBailian))
 	case store.ProviderNovita:
 		base := apiBase
 		if base == "" {
 			base = store.NovitaDefaultAPIBase
 		}
-		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel))
+		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel).
+			WithProviderType(store.ProviderNovita))
 	default:
 		prov := providers.NewOpenAIProvider(p.Name, p.APIKey, apiBase, "")
+		prov.WithProviderType(p.ProviderType)
 		if p.ProviderType == store.ProviderMiniMax {
 			prov.WithChatPath("/text/chatcompletion_v2")
+		}
+		if p.ProviderType == store.ProviderOpenRouter {
+			prov.WithSiteInfo("https://goclaw.sh", "GoClaw")
 		}
 		h.providerReg.RegisterForTenant(p.TenantID, prov)
 	}

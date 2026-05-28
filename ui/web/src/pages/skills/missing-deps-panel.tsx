@@ -1,73 +1,22 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Button } from "@/components/ui/button";
-import { Download, Loader2, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { ROUTES } from "@/lib/constants";
 import type { RuntimeStatus } from "./hooks/use-runtimes";
 
 interface MissingDepsPanelProps {
   missing: string[];
-  onInstallItem: (dep: string) => Promise<unknown>;
   runtimes?: RuntimeStatus | null;
 }
 
-type ItemStatus = "idle" | "installing" | "success" | "error";
-
-export function MissingDepsPanel({ missing, onInstallItem, runtimes }: MissingDepsPanelProps) {
+export function MissingDepsPanel({ missing, runtimes }: MissingDepsPanelProps) {
   const { t } = useTranslation("skills");
-  const [itemStatus, setItemStatus] = useState<Record<string, ItemStatus>>({});
 
   const runtimesReady = runtimes?.ready ?? true;
   const missingRuntimes = runtimes?.runtimes?.filter((r) => !r.available) ?? [];
-
-  const system = missing.filter((d) => !d.includes(":"));
-  const pip = missing.filter((d) => d.startsWith("pip:")).map((d) => d.slice(4));
-  const npm = missing.filter((d) => d.startsWith("npm:")).map((d) => d.slice(4));
+  const reportOnly = missing;
 
   if (missing.length === 0 && runtimesReady) return null;
-
-  async function handleInstall(dep: string) {
-    setItemStatus((s) => ({ ...s, [dep]: "installing" }));
-    try {
-      await onInstallItem(dep);
-      setItemStatus((s) => ({ ...s, [dep]: "success" }));
-    } catch {
-      setItemStatus((s) => ({ ...s, [dep]: "error" }));
-    }
-  }
-
-  function renderDepRow(dep: string, label: string) {
-    const status = itemStatus[dep] ?? "idle";
-    return (
-      <div key={dep} className="flex items-center justify-between gap-2 py-1 px-2 -mx-2 rounded hover:bg-amber-100/60 dark:hover:bg-amber-900/20 transition-colors">
-        <span className="text-xs text-amber-700 dark:text-amber-300 font-mono">{label}</span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {status === "success" && <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />}
-          {status === "error" && <XCircle className="h-3.5 w-3.5 text-red-500" />}
-          {status !== "success" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-6 px-2 text-xs border border-amber-300 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
-              onClick={() => handleInstall(dep)}
-              disabled={status === "installing" || !runtimesReady}
-              title={!runtimesReady ? t("deps.runtimeRequired") : undefined}
-            >
-              {status === "installing" ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <>
-                  <Download className="mr-1 h-3 w-3" />
-                  {t("deps.installItem")}
-                </>
-              )}
-            </Button>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-3 mb-4">
@@ -104,37 +53,21 @@ export function MissingDepsPanel({ missing, onInstallItem, runtimes }: MissingDe
         </div>
       )}
 
-      {/* Missing package dependencies — only show when runtimes are ready (installing deps without runtime is pointless) */}
+      {/* Missing package dependencies — report only, no runtime package install path */}
       {missing.length > 0 && runtimesReady && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30 p-4">
           <h3 className="text-sm font-medium text-amber-800 dark:text-amber-200 mb-2">
             {t("deps.missingTitle")}
           </h3>
           <div className="space-y-1">
-            {system.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-0.5">
-                  {t("deps.systemLabel")}
-                </p>
-                {system.map((pkg) => renderDepRow(pkg, pkg))}
+            {reportOnly.map((dep) => (
+              <div key={dep} className="flex items-center justify-between gap-2 py-1 px-2 -mx-2 rounded bg-amber-100/40 dark:bg-amber-900/15">
+                <span className="text-xs text-amber-700 dark:text-amber-300 font-mono">{dep}</span>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-200/60 dark:bg-amber-800/40 text-amber-900 dark:text-amber-100">
+                  {t("deps.reportOnly")}
+                </span>
               </div>
-            )}
-            {pip.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-0.5">
-                  {t("deps.pythonLabel")}
-                </p>
-                {pip.map((pkg) => renderDepRow(`pip:${pkg}`, pkg))}
-              </div>
-            )}
-            {npm.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-0.5">
-                  {t("deps.nodeLabel")}
-                </p>
-                {npm.map((pkg) => renderDepRow(`npm:${pkg}`, pkg))}
-              </div>
-            )}
+            ))}
           </div>
         </div>
       )}

@@ -9,11 +9,11 @@ import { ConfigGroupHeader } from "@/components/shared/config-group-header";
 import type {
   AgentData, ChatGPTOAuthRoutingConfig, CompactionConfig, ContextPruningConfig,
   ReasoningOverrideMode,
-  SandboxConfig, WorkspaceSharingConfig,
+  WorkspaceSharingConfig,
 } from "@/types/agent";
 import {
   ChatGPTOAuthRoutingSection, ThinkingSection, WorkspaceSharingSection, CompactionSection,
-  ContextPruningSection, SandboxSection,
+  ContextPruningSection,
 } from "./config-sections";
 import { WorkspaceSection } from "./general-sections";
 import { useProviders } from "@/pages/providers/hooks/use-providers";
@@ -58,8 +58,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
   const [comp, setComp] = useState<CompactionConfig>(init.comp);
   const [pruneEnabled, setPruneEnabled] = useState(init.pruneEnabled);
   const [prune, setPrune] = useState<ContextPruningConfig>(init.prune);
-  const [sbEnabled, setSbEnabled] = useState(init.sbEnabled);
-  const [sb, setSb] = useState<SandboxConfig>(init.sb);
 
   // Re-sync local state when dialog opens (picks up latest agent data from React Query)
   useEffect(() => {
@@ -76,9 +74,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
     setComp(s.comp);
     setPruneEnabled(s.pruneEnabled);
     setPrune(s.prune);
-    setSbEnabled(s.sbEnabled);
-    setSb(s.sb);
-   
   }, [open]);
 
   useEffect(() => {
@@ -128,8 +123,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
         comp,
         pruneEnabled,
         prune,
-        sbEnabled,
-        sb,
       });
       await onUpdate(updates);
       onOpenChange(false);
@@ -223,12 +216,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
               value={prune}
               onToggle={(v) => { setPruneEnabled(v); if (!v) setPrune({}); }}
               onChange={setPrune}
-            />
-            <SandboxSection
-              enabled={sbEnabled}
-              value={sb}
-              onToggle={(v) => { setSbEnabled(v); if (!v) setSb({}); }}
-              onChange={setSb}
             />
           </div>
         </div>

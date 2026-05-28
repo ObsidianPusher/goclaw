@@ -62,12 +62,9 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
 
   if (!data) return null;
 
-  const subagents = defaults.subagents ?? {};
   const memory = defaults.memory ?? {};
   const compaction = defaults.compaction ?? {};
   const pruning = defaults.contextPruning ?? {};
-  const sandbox = defaults.sandbox ?? {};
-
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -138,22 +135,6 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
           </div>
         </div>
 
-        {/* Collapsible sub-sections */}
-        <SubSection
-          title={t("agents.subagents.title")}
-          desc={t("agents.subagents.desc")}
-          open={openSubs.has("subagents")}
-          onToggle={() => toggleSub("subagents")}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={t("agents.subagents.maxConcurrent")} tip={t("agents.subagents.maxConcurrentTip")} type="number" value={subagents.maxConcurrent} onChange={(v) => updateNested("subagents", { maxConcurrent: Number(v) })} placeholder="20" />
-            <Field label={t("agents.subagents.maxSpawnDepth")} tip={t("agents.subagents.maxSpawnDepthTip")} type="number" value={subagents.maxSpawnDepth} onChange={(v) => updateNested("subagents", { maxSpawnDepth: Number(v) })} placeholder="1" />
-            <Field label={t("agents.subagents.maxChildrenPerAgent")} tip={t("agents.subagents.maxChildrenPerAgentTip")} type="number" value={subagents.maxChildrenPerAgent} onChange={(v) => updateNested("subagents", { maxChildrenPerAgent: Number(v) })} placeholder="5" />
-            <Field label={t("agents.subagents.archiveAfterMin")} tip={t("agents.subagents.archiveAfterMinTip")} type="number" value={subagents.archiveAfterMinutes} onChange={(v) => updateNested("subagents", { archiveAfterMinutes: Number(v) })} placeholder="60" />
-          </div>
-          <Field label={t("agents.subagents.modelOverride")} tip={t("agents.subagents.modelOverrideTip")} value={subagents.model} onChange={(v) => updateNested("subagents", { model: v })} placeholder={t("agents.subagents.modelOverridePlaceholder")} />
-        </SubSection>
-
         <SubSection
           title={t("agents.memory.title")}
           desc={t("agents.memory.desc")}
@@ -164,19 +145,32 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
             <Label>{t("agents.memory.enabled")}</Label>
             <Switch checked={memory.enabled !== false} onCheckedChange={(v) => updateNested("memory", { enabled: v })} />
           </div>
-          <ProviderModelSelect
-            provider={memory.embedding_provider ?? ""}
-            onProviderChange={(v) => updateNested("memory", { embedding_provider: v || undefined })}
-            model={memory.embedding_model ?? ""}
-            onModelChange={(v) => updateNested("memory", { embedding_model: v || undefined })}
-            providerLabel={t("agents.memory.embeddingProvider")}
-            modelLabel={t("agents.memory.embeddingModel")}
-            providerTip={t("agents.memory.embeddingProviderTip")}
-            modelTip={t("agents.memory.embeddingModelTip")}
-            providerPlaceholder="(auto)"
-            modelPlaceholder="text-embedding-3-small"
-            allowEmpty
-          />
+          <div className="flex items-center justify-between">
+            <Label>{t("agents.memory.autoInjectEnabled", "Auto Inject")}</Label>
+            <Switch checked={memory.auto_inject_enabled !== false} onCheckedChange={(v) => updateNested("memory", { auto_inject_enabled: v })} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field
+              label={t("agents.memory.autoInjectThreshold", "Auto Inject Threshold")}
+              tip={t("agents.memory.autoInjectThresholdTip", "Minimum relevance score required before memory is injected.")}
+              type="number"
+              step="0.01"
+              value={memory.auto_inject_threshold}
+              onChange={(v) => updateNested("memory", { auto_inject_threshold: Number(v) })}
+              placeholder="0.3"
+            />
+            <Field
+              label={t("agents.memory.autoInjectMaxTokens", "Auto Inject Max Tokens")}
+              tip={t("agents.memory.autoInjectMaxTokensTip", "Maximum tokens reserved for injected memory context.")}
+              type="number"
+              value={memory.auto_inject_max_tokens}
+              onChange={(v) => updateNested("memory", { auto_inject_max_tokens: Number(v) })}
+              placeholder="200"
+            />
+          </div>
+          <div className="rounded-lg border border-dashed border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            {t("agents.memory.ftsOnly", "FTS5 full-text search is enabled. Embedding configuration is disabled.")}
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("agents.memory.maxResults")} tip={t("agents.memory.maxResultsTip")} type="number" value={memory.max_results} onChange={(v) => updateNested("memory", { max_results: Number(v) })} placeholder="6" />
             <Field label={t("agents.memory.minScore")} tip={t("agents.memory.minScoreTip")} type="number" step="0.01" value={memory.min_score} onChange={(v) => updateNested("memory", { min_score: Number(v) })} placeholder="0.35" />
@@ -220,35 +214,6 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
           </div>
         </SubSection>
 
-        <SubSection
-          title={t("agents.sandbox.title")}
-          desc={t("agents.sandbox.desc")}
-          open={openSubs.has("sandbox")}
-          onToggle={() => toggleSub("sandbox")}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label>{t("agents.sandbox.mode")}</Label>
-              <Select value={sandbox.mode ?? "off"} onValueChange={(v) => updateNested("sandbox", { mode: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="off">Off</SelectItem>
-                  <SelectItem value="non-main">Non-Main Only</SelectItem>
-                  <SelectItem value="all">All</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Field label={t("agents.sandbox.image")} tip={t("agents.sandbox.imageTip")} value={sandbox.image} onChange={(v) => updateNested("sandbox", { image: v })} placeholder="goclaw-sandbox:bookworm-slim" />
-            <Field label={t("agents.sandbox.memoryMb")} tip={t("agents.sandbox.memoryMbTip")} type="number" value={sandbox.memory_mb} onChange={(v) => updateNested("sandbox", { memory_mb: Number(v) })} placeholder="512" />
-            <Field label={t("agents.sandbox.cpus")} tip={t("agents.sandbox.cpusTip")} type="number" step="0.5" value={sandbox.cpus} onChange={(v) => updateNested("sandbox", { cpus: Number(v) })} placeholder="1.0" />
-            <Field label={t("agents.sandbox.timeoutSec")} tip={t("agents.sandbox.timeoutSecTip")} type="number" value={sandbox.timeout_sec} onChange={(v) => updateNested("sandbox", { timeout_sec: Number(v) })} placeholder="300" />
-            <div className="flex items-center justify-between">
-              <Label>{t("agents.sandbox.networkEnabled")}</Label>
-              <Switch checked={sandbox.network_enabled ?? false} onCheckedChange={(v) => updateNested("sandbox", { network_enabled: v })} />
-            </div>
-          </div>
-        </SubSection>
-
         {dirty && (
           <div className="flex justify-end pt-2">
             <Button size="sm" onClick={async () => {
@@ -263,4 +228,3 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
     </Card>
   );
 }
-

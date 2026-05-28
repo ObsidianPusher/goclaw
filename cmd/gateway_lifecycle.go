@@ -12,11 +12,8 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/channels"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/edition"
-	"github.com/nextlevelbuilder/goclaw/internal/heartbeat"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
-	"github.com/nextlevelbuilder/goclaw/internal/tasks"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -24,12 +21,9 @@ import (
 // lifecycleDeps bundles the extra parameters needed by runLifecycle that are not in gatewayDeps.
 type lifecycleDeps struct {
 	sched             *scheduler.Scheduler
-	heartbeatTicker   *heartbeat.Ticker
 	quotaChecker      *channels.QuotaChecker
 	webFetchTool      *tools.WebFetchTool
 	ttsTool           *tools.TtsTool
-	sandboxMgr        sandbox.Manager
-	postTurn          tools.PostTurnProcessor
 	subagentMgr       *tools.SubagentManager
 	consumerTeamStore store.TeamStore
 	auditCh           chan bus.AuditEventPayload
@@ -59,18 +53,6 @@ func (d *gatewayDeps) runLifecycle(
 			slog.Info("quota config reloaded via pub/sub")
 		})
 	}
-
-	// Reload cron default timezone on config changes via pub/sub.
-	d.msgBus.Subscribe("cron-config-reload", func(evt bus.Event) {
-		if evt.Name != bus.TopicConfigChanged {
-			return
-		}
-		updatedCfg, ok := evt.Payload.(*config.Config)
-		if !ok {
-			return
-		}
-		d.pgStores.Cron.SetDefaultTimezone(updatedCfg.Cron.DefaultTimezone)
-	})
 
 	// Reload web_fetch domain policy on config changes via pub/sub.
 	d.msgBus.Subscribe("webfetch-config-reload", func(evt bus.Event) {
@@ -135,14 +117,7 @@ func (d *gatewayDeps) runLifecycle(
 		d.channelMgr.SetContactCollector(contactCollector)
 	}
 
-	go consumeInboundMessages(ctx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, deps.quotaChecker, d.pgStores.Sessions, d.pgStores.Agents, contactCollector, deps.postTurn, deps.subagentMgr)
-
-	// Task recovery ticker: re-dispatches stale/pending team tasks on startup and periodically.
-	var taskTicker *tasks.TaskTicker
-	if d.pgStores.Teams != nil {
-		taskTicker = tasks.NewTaskTicker(d.pgStores.Teams, d.pgStores.Agents, d.msgBus, d.cfg.Gateway.TaskRecoveryIntervalSec)
-		taskTicker.Start()
-	}
+	go consumeInboundMessages(ctx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, deps.quotaChecker, d.pgStores.Sessions, d.pgStores.Agents, contactCollector, nil, deps.subagentMgr)
 
 	go func() {
 		sig := <-deps.sigCh
@@ -151,13 +126,8 @@ func (d *gatewayDeps) runLifecycle(
 		// Broadcast shutdown event
 		d.server.BroadcastEvent(*protocol.NewEvent(protocol.EventShutdown, nil))
 
-		// Stop channels, cron, heartbeat, and task ticker
+		// Stop channels and background workers
 		d.channelMgr.StopAll(context.Background())
-		d.pgStores.Cron.Stop()
-		deps.heartbeatTicker.Stop()
-		if taskTicker != nil {
-			taskTicker.Stop()
-		}
 
 		// Drain audit log queue before closing DB
 		if deps.auditCh != nil {
@@ -170,13 +140,6 @@ func (d *gatewayDeps) runLifecycle(
 		// Stop permission cache sweep goroutines so they don't leak past shutdown.
 		if d.permCache != nil {
 			d.permCache.Close()
-		}
-
-		// Stop sandbox pruning + release containers
-		if deps.sandboxMgr != nil {
-			deps.sandboxMgr.Stop()
-			slog.Info("releasing sandbox containers...")
-			deps.sandboxMgr.ReleaseAll(context.Background())
 		}
 
 		if deps.sched != nil {

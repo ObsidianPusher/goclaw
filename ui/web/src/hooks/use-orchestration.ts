@@ -8,7 +8,7 @@ export interface DelegateTarget {
 }
 
 export interface OrchestrationInfo {
-  mode: "spawn" | "delegate" | "team";
+  mode: "delegate" | "team";
   delegate_targets: DelegateTarget[];
   team: { id: string; name: string } | null;
 }
@@ -23,7 +23,7 @@ export function useOrchestration(agentId: string) {
   });
 
   return {
-    mode: data?.mode ?? "spawn",
+    mode: data?.mode ?? "delegate",
     delegateTargets: data?.delegate_targets ?? [],
     team: data?.team ?? null,
     loading: isLoading,

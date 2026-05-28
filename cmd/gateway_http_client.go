@@ -44,12 +44,8 @@ func resolveGatewayBaseURL() string {
 	return fmt.Sprintf("http://%s:%d", host, port)
 }
 
-// resolveGatewayToken returns the gateway auth token.
-// Priority: GOCLAW_GATEWAY_TOKEN env → config file token.
+// resolveGatewayToken returns the gateway auth token from config.
 func resolveGatewayToken() string {
-	if t := os.Getenv("GOCLAW_GATEWAY_TOKEN"); t != "" {
-		return t
-	}
 	cfg, _ := config.Load(resolveConfigPath())
 	if cfg != nil {
 		return cfg.Gateway.Token

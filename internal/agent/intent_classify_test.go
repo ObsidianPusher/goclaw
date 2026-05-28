@@ -195,7 +195,6 @@ func TestFormatToolLabel(t *testing.T) {
 		{"web_fetch", "web search"},
 		{"exec", "code execution"},
 		{"browser", "browser"},
-		{"spawn", "delegation"},
 		{"memory_read", "memory"},
 		{"file_write", "file operations"},
 		{"custom_tool", "custom_tool"},

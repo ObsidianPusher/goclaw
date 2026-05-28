@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
@@ -116,6 +117,9 @@ type ToolInfo struct {
 // DiscoverTools connects temporarily to an MCP server, lists its tools, and disconnects.
 // Used for on-demand discovery when no persistent Manager connection exists (DB-backed servers).
 func DiscoverTools(ctx context.Context, transportType, command string, args []string, env map[string]string, url string, headers map[string]string) ([]ToolInfo, error) {
+	if transportType == "webdav" {
+		return []ToolInfo{}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -176,11 +180,12 @@ func (m *Manager) filterTools(serverName string, allow, deny []string) {
 			continue
 		}
 		bridge, ok := bt.(*BridgeTool)
-		if !ok {
-			kept = append(kept, toolName)
-			continue
+		origName := toolName
+		if ok {
+			origName = bridge.OriginalName()
+		} else if idx := strings.LastIndex(toolName, "__"); idx >= 0 && idx+2 < len(toolName) {
+			origName = toolName[idx+2:]
 		}
-		origName := bridge.OriginalName()
 
 		// Deny takes priority
 		if _, denied := denySet[origName]; denied {

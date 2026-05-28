@@ -9,14 +9,39 @@ RUNTIME_DIR="/app/data/.runtime"
 # The app starts fine without .runtime; package installs will fail gracefully.
 mkdir -p "$RUNTIME_DIR/pip" "$RUNTIME_DIR/npm-global/lib" "$RUNTIME_DIR/pip-cache" "$RUNTIME_DIR/bin" || true
 
-# Fix .runtime ownership for split root/goclaw access.
-# .runtime itself must be root-owned so pkg-helper (root) can write apk-packages.
-# Subdirs pip/, npm-global/, pip-cache/ must be goclaw-owned for runtime installs.
-# This also handles upgrades from older images where .runtime was fully goclaw-owned.
+# Fix .runtime ownership for app-managed plugin installs.
 if [ "$(id -u)" = "0" ] && [ -d "$RUNTIME_DIR" ]; then
-  chown root:goclaw "$RUNTIME_DIR" 2>/dev/null || true
+  chown goclaw:goclaw "$RUNTIME_DIR" 2>/dev/null || true
   chmod 0750 "$RUNTIME_DIR" 2>/dev/null || true
   chown -R goclaw:goclaw "$RUNTIME_DIR/pip" "$RUNTIME_DIR/npm-global" "$RUNTIME_DIR/pip-cache" "$RUNTIME_DIR/bin" 2>/dev/null || true
+fi
+
+# Create runtime shims for built-in executables so agent commands resolve via
+# the writable runtime/bin directory instead of relying on a globally modified
+# container PATH.
+mkdir -p "$RUNTIME_DIR/bin" || true
+if command -v pip3 >/dev/null 2>&1; then
+  ln -sf "$(command -v pip3)" "$RUNTIME_DIR/bin/pip3" 2>/dev/null || true
+  ln -sf "$(command -v pip3)" "$RUNTIME_DIR/bin/pip" 2>/dev/null || true
+elif command -v python3 >/dev/null 2>&1; then
+  cat >"$RUNTIME_DIR/bin/pip" <<'EOF'
+#!/bin/sh
+exec python3 -m pip "$@"
+EOF
+  chmod +x "$RUNTIME_DIR/bin/pip" 2>/dev/null || true
+  ln -sf "$RUNTIME_DIR/bin/pip" "$RUNTIME_DIR/bin/pip3" 2>/dev/null || true
+fi
+if command -v python3 >/dev/null 2>&1; then
+  ln -sf "$(command -v python3)" "$RUNTIME_DIR/bin/python3" 2>/dev/null || true
+fi
+if command -v node >/dev/null 2>&1; then
+  ln -sf "$(command -v node)" "$RUNTIME_DIR/bin/node" 2>/dev/null || true
+fi
+if command -v npm >/dev/null 2>&1; then
+  ln -sf "$(command -v npm)" "$RUNTIME_DIR/bin/npm" 2>/dev/null || true
+fi
+if command -v npx >/dev/null 2>&1; then
+  ln -sf "$(command -v npx)" "$RUNTIME_DIR/bin/npx" 2>/dev/null || true
 fi
 
 # Fix workspace directory ownership: handle dirs created by root in previous
@@ -26,59 +51,6 @@ fi
 if [ "$(id -u)" = "0" ] && [ -d /app/workspace ]; then
   find /app/workspace -maxdepth 5 -type d -not -user goclaw \
     -exec chown goclaw:goclaw {} + 2>/dev/null || true
-fi
-
-# Python: allow agent to pip install to writable target dir
-export PYTHONPATH="$RUNTIME_DIR/pip:${PYTHONPATH:-}"
-export PIP_TARGET="$RUNTIME_DIR/pip"
-export PIP_BREAK_SYSTEM_PACKAGES=1
-export PIP_CACHE_DIR="$RUNTIME_DIR/pip-cache"
-
-# Node.js: allow agent to npm install -g to writable prefix
-# NODE_PATH includes both pre-installed system globals and runtime-installed globals.
-export NPM_CONFIG_PREFIX="$RUNTIME_DIR/npm-global"
-export NODE_PATH="/usr/local/lib/node_modules:$RUNTIME_DIR/npm-global/lib/node_modules:${NODE_PATH:-}"
-export PATH="$RUNTIME_DIR/bin:$RUNTIME_DIR/npm-global/bin:$RUNTIME_DIR/pip/bin:$PATH"
-
-# System packages: re-install on-demand packages persisted across recreates.
-# After chown above, root owns .runtime and can create this file.
-APK_LIST="$RUNTIME_DIR/apk-packages"
-if [ "$(id -u)" = "0" ]; then
-  touch "$APK_LIST" 2>/dev/null || true
-  chown root:goclaw "$APK_LIST" 2>/dev/null || true
-  chmod 0640 "$APK_LIST" 2>/dev/null || true
-fi
-if [ -f "$APK_LIST" ] && [ -s "$APK_LIST" ]; then
-  echo "Re-installing persisted system packages..."
-  VALID_PKGS=""
-  while IFS= read -r pkg || [ -n "$pkg" ]; do
-    pkg="$(printf '%s' "$pkg" | tr -d '[:space:]')"
-    case "$pkg" in
-      [a-zA-Z0-9@]*) VALID_PKGS="$VALID_PKGS $pkg" ;;
-      "") ;;
-      *) echo "WARNING: skipping invalid package: $pkg" ;;
-    esac
-  done < "$APK_LIST"
-  if [ -n "$VALID_PKGS" ]; then
-    # shellcheck disable=SC2086
-    apk add --no-cache $VALID_PKGS 2>/dev/null || \
-      echo "Warning: some packages failed to install"
-  fi
-fi
-
-# Start the root-privileged package helper (listens on /tmp/pkg.sock).
-# Only in Docker (running as root). Outside Docker, pkg-helper is not available.
-if [ -x /app/pkg-helper ] && [ "$(id -u)" = "0" ]; then
-  /app/pkg-helper &
-  PKG_PID=$!
-  for _i in 1 2 3 4; do
-    [ -S /tmp/pkg.sock ] && break
-    sleep 0.5
-  done
-  if ! [ -S /tmp/pkg.sock ]; then
-    echo "ERROR: pkg-helper failed to start (PID $PKG_PID)"
-    kill "$PKG_PID" 2>/dev/null || true
-  fi
 fi
 
 # Copy Claude CLI credentials from root-owned read-only mount to goclaw-accessible location.
@@ -99,6 +71,10 @@ fi
 if [ -d /app/.claude-host ] && ! command -v claude >/dev/null 2>&1; then
   echo "WARNING: Claude credentials mounted but claude CLI not installed. Rebuild with: --build"
 fi
+
+# Runtime paths are intentionally not exported globally. Tool execution injects
+# its own PATH and package env vars so the container's default environment
+# remains stable and predictable.
 
 # Run command with privilege drop (su-exec in Docker, direct otherwise).
 run_as_goclaw() {

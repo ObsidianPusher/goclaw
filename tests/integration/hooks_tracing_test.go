@@ -26,7 +26,7 @@ func TestHooksTracing_EmitHookSpan(t *testing.T) {
 	tenantID, _ := seedTenantAgent(t, db)
 
 	ts := pg.NewPGTracingStore(db)
-	c := tracing.NewCollector(ts)
+	c := tracing.NewCollector(ts, false)
 	c.Start()
 	// No defer Stop — tests call Stop explicitly to flush before polling.
 
@@ -82,7 +82,7 @@ func TestHooksTracing_DispatcherEmitsSpan(t *testing.T) {
 	defer srv.Close()
 
 	ts := pg.NewPGTracingStore(db)
-	c := tracing.NewCollector(ts)
+	c := tracing.NewCollector(ts, false)
 	c.Start()
 	// No defer Stop — tests call Stop explicitly to flush before polling.
 
@@ -164,4 +164,3 @@ func (w tracedHandler) Execute(ctx_ctx context.Context, cfg hooks.HookConfig, ev
 	hooks.EmitHookSpan(ctx_ctx, ev.HookEvent, cfg.HandlerType, start, dec, errMsg)
 	return dec, err
 }
-

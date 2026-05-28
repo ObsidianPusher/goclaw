@@ -157,7 +157,7 @@ func parseJSONL[T any](data []byte) ([]T, error) {
 	return result, scanner.Err()
 }
 
-// countUserMemory returns the total number of per-user memory docs.
+// countUserMemory returns the total number of memory docs.
 func countUserMemory(m map[string][]MemoryExport) int {
 	n := 0
 	for _, docs := range m {

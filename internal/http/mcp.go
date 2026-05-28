@@ -10,7 +10,6 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
-	"github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
@@ -151,7 +150,7 @@ func (h *MCPHandler) handleCreateServer(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if err := mcp.ValidateServerConfig(srv.Transport, srv.Command, args, srv.URL); err != nil {
+	if err := validateMCPServerTransport(srv.Transport, srv.Settings, srv.Command, args, srv.URL); err != nil {
 		userID := store.UserIDFromContext(r.Context())
 		slog.Warn("security.mcp.server_rejected",
 			"user_id", userID,
@@ -249,7 +248,14 @@ func (h *MCPHandler) handleUpdateServer(w http.ResponseWriter, r *http.Request) 
 			_ = json.Unmarshal(existingSrv.Args, &args)
 		}
 
-		if err := mcp.ValidateServerConfig(transport, command, args, url); err != nil {
+		settings := existingSrv.Settings
+		if raw, ok := updates["settings"]; ok {
+			if b, err := json.Marshal(raw); err == nil {
+				settings = b
+			}
+		}
+
+		if err := validateMCPServerTransport(transport, settings, command, args, url); err != nil {
 			userID := store.UserIDFromContext(r.Context())
 			slog.Warn("security.mcp.server_update_rejected",
 				"user_id", userID,

@@ -1,26 +1,15 @@
 {
   "title": "运行时与软件包",
-  "description": "管理当前 GoClaw 运行时容器内的运行时和已安装软件包",
+  "description": "管理当前 GoClaw 进程可见的系统运行时和 GitHub 安装的二进制",
   "runtimes": {
     "title": "运行时",
-    "scopeTitle": "容器范围内的运行时状态",
-    "scopeDesc": "这些检查在当前活动的 GoClaw 运行时容器内执行。宿主机已安装的运行时、shell profile 变更以及由 nvm 管理的二进制文件都不会在这里被使用。",
-    "minimalImageHint": "已发布的 latest 镜像是最小化变体，因此缺少 Python 或 Node 运行时在该镜像中可能是正常现象。请改用 python、node 或 full 镜像变体，或使用 ENABLE_PYTHON=true / ENABLE_NODE=true / ENABLE_FULL_SKILLS=true 重新构建，或者直接在此容器中手动安装运行时。",
+    "scopeTitle": "系统 PATH 运行时状态",
+    "scopeDesc": "这些检查只针对当前活动 GoClaw 进程通过系统 PATH 可见的 Python，以及 runtime data 目录下的 GitHub 二进制。GoClaw 不会改写你的 shell PATH。",
+    "minimalImageHint": "当前产物依赖系统 PATH 中的 Python，因此缺失通常表示宿主机未安装运行时，或当前 PATH 不可见。",
     "available": "可用",
     "missing": "缺失",
-    "missingInContainer": "容器内缺失"
-  },
-  "system": {
-    "title": "系统软件包",
-    "placeholder": "包名（例如 github-cli）"
-  },
-  "pip": {
-    "title": "Python 软件包",
-    "placeholder": "包名（例如 pandas）"
-  },
-  "npm": {
-    "title": "Node 软件包",
-    "placeholder": "包名（例如 typescript）"
+    "missingInContainer": "系统 PATH 中缺失",
+    "githubBinNote": "这里只显示 GitHub 二进制安装目录状态。具体版本请看下方 GitHub 二进制列表。"
   },
   "github": {
     "title": "GitHub 二进制",

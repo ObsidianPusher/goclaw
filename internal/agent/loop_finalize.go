@@ -181,6 +181,11 @@ func (l *Loop) finalizeRun(
 	if serialized := toolTiming.Serialize(); serialized != "" {
 		l.sessions.SetSessionMetadata(ctx, req.SessionKey, map[string]string{"tool_timing": serialized})
 	}
+	if workspacePath := tools.ToolWorkspaceFromCtx(ctx); workspacePath != "" {
+		l.sessions.SetSessionMetadata(ctx, req.SessionKey, map[string]string{
+			store.SessionMetadataKeyWorkspacePath: workspacePath,
+		})
+	}
 
 	// Write session metadata (matching TS session entry updates)
 	l.sessions.UpdateMetadata(ctx, req.SessionKey, l.model, l.provider.Name(), req.Channel)

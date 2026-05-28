@@ -1,8 +1,8 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 
@@ -25,22 +25,13 @@ var shellMetaChars = regexp.MustCompile(`[;|&$` + "`" + `(){}[\]<>]`)
 
 // Dangerous arg flags that enable code execution.
 var dangerousArgPatterns = []string{
-	"--eval", "-e", "-c",      // Code execution flags
-	"--require", "-r",         // Module injection
-	"--import",                // ES module injection
-	"exec(", "eval(",          // Inline code
-	"__import__",              // Python import injection
-	"child_process",           // Node.js process spawning
-	"subprocess",              // Python subprocess
-}
-
-// Fail-closed env var allowlist — only these are permitted for env: resolution.
-var allowedEnvVars = map[string]bool{
-	"HOME": true, "USER": true, "PATH": true,
-	"SHELL": true, "LANG": true, "LC_ALL": true,
-	"TZ": true, "TERM": true,
-	"NODE_ENV": true, "ENVIRONMENT": true,
-	"LOG_LEVEL": true, "DEBUG": true,
+	"--eval", "-e", "-c", // Code execution flags
+	"--require", "-r", // Module injection
+	"--import",       // ES module injection
+	"exec(", "eval(", // Inline code
+	"__import__",    // Python import injection
+	"child_process", // Node.js process spawning
+	"subprocess",    // Python subprocess
 }
 
 // ValidateCommand checks stdio command for injection vulnerabilities.
@@ -124,28 +115,22 @@ func ValidateURL(rawURL string) error {
 	return nil
 }
 
-// ValidateAndResolveEnvVar checks and resolves env: prefix values.
-// Uses FAIL-CLOSED approach: only allowlisted vars are permitted.
-// Returns the resolved value or an error if the var is not allowed.
+// ValidateAndResolveEnvVar rejects env: prefix values.
+// Runtime environment expansion is not supported; values must be literal config values.
 func ValidateAndResolveEnvVar(value string) (string, error) {
 	after, ok := strings.CutPrefix(value, "env:")
 	if !ok {
 		return value, nil // Not an env var reference
 	}
-
-	varName := strings.ToUpper(after)
-
-	// FAIL-CLOSED: only allowlisted vars permitted
-	if !allowedEnvVars[varName] {
-		return "", fmt.Errorf("env var %q not in allowlist (allowed: HOME, USER, PATH, SHELL, LANG, LC_ALL, TZ, TERM, NODE_ENV, ENVIRONMENT, LOG_LEVEL, DEBUG)", after)
-	}
-
-	return os.Getenv(after), nil
+	return "", fmt.Errorf("env references are not supported: %q", after)
 }
 
 // ValidateServerConfig performs all validations for an MCP server configuration.
 // This is a convenience function that validates command+args (for stdio) or URL (for HTTP transports).
 func ValidateServerConfig(transport, command string, args []string, url string) error {
+	if transport == "webdav" {
+		return nil
+	}
 	if transport == "stdio" {
 		if err := ValidateCommand(command); err != nil {
 			return fmt.Errorf("invalid command: %w", err)
@@ -173,4 +158,10 @@ func ValidateHeaders(headers map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// ValidateWebDAVServerSettings validates a WebDAV transport settings blob.
+func ValidateWebDAVServerSettings(raw json.RawMessage) error {
+	_, err := parseWebDAVSettings(raw)
+	return err
 }

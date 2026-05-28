@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -709,24 +708,6 @@ func WithIterationProgress(ctx context.Context, p IterationProgress) context.Con
 func IterationProgressFromCtx(ctx context.Context) (IterationProgress, bool) {
 	v, ok := ctx.Value(ctxIterProgress).(IterationProgress)
 	return v, ok
-}
-
-// --- Per-agent sandbox config override ---
-
-const ctxSandboxCfg toolContextKey = "tool_sandbox_config"
-
-func WithSandboxConfig(ctx context.Context, cfg *sandbox.Config) context.Context {
-	return context.WithValue(ctx, ctxSandboxCfg, cfg)
-}
-
-func SandboxConfigFromCtx(ctx context.Context) *sandbox.Config {
-	if v, _ := ctx.Value(ctxSandboxCfg).(*sandbox.Config); v != nil {
-		return v
-	}
-	if rc := store.RunContextFromCtx(ctx); rc != nil {
-		return rc.SandboxCfg
-	}
-	return nil
 }
 
 // --- Per-tenant allowed paths (filesystem tool access beyond workspace) ---

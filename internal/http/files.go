@@ -54,20 +54,8 @@ func (h *FilesHandler) handleSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate path is within workspace or dataDir before signing.
-	// Defense-in-depth: prevents signing tokens for arbitrary system files.
-	absPath := filepath.Clean(body.Path)
-	if !filepath.IsAbs(absPath) {
-		// Windows drive letter path (e.g. "C:\...") — keep as-is, consistent with handleServe.
-		if len(absPath) >= 2 && absPath[1] == ':' {
-			// already absolute on Windows
-		} else {
-			absPath = filepath.Clean("/" + absPath)
-		}
-	}
-	sep := string(filepath.Separator)
-	if (h.workspace == "" || (!strings.HasPrefix(absPath, h.workspace+sep) && absPath != h.workspace)) &&
-		(h.dataDir == "" || (!strings.HasPrefix(absPath, h.dataDir+sep) && absPath != h.dataDir)) {
+	absPath := normalizeFilePath(body.Path)
+	if absPath == "" || !pathInsideAllowedRoots(absPath, h.workspace, h.dataDir) {
 		slog.Warn("security.files_sign_path_denied", "path", absPath, "workspace", h.workspace, "data_dir", h.dataDir)
 		http.Error(w, `{"error":"path outside allowed directories"}`, http.StatusForbidden)
 		return
@@ -76,17 +64,15 @@ func (h *FilesHandler) handleSign(w http.ResponseWriter, r *http.Request) {
 	// Multi-tenant (RBAC): additionally restrict to the requesting tenant's dirs.
 	// Prevents tenant A from signing a URL for tenant B's files.
 	if edition.Current().RBACEnabled {
-		tenantData := config.TenantDataDir(h.dataDir, store.TenantIDFromContext(authedReq.Context()), store.TenantSlugFromContext(authedReq.Context()))
-		tenantWs := config.TenantWorkspace(h.workspace, store.TenantIDFromContext(authedReq.Context()), store.TenantSlugFromContext(authedReq.Context()))
-		if (!strings.HasPrefix(absPath, tenantData+sep) && absPath != tenantData) &&
-			(!strings.HasPrefix(absPath, tenantWs+sep) && absPath != tenantWs) {
+		tenantData, tenantWs := h.tenantAllowedRoots(authedReq)
+		if !pathInsideAllowedRoots(absPath, tenantData, tenantWs) {
 			slog.Warn("security.files_sign_tenant_denied", "path", absPath, "tenant_data", tenantData, "tenant_ws", tenantWs)
 			http.Error(w, `{"error":"path outside allowed directories"}`, http.StatusForbidden)
 			return
 		}
 	}
 
-	urlPath := "/v1/files/" + strings.TrimPrefix(filepath.Clean(body.Path), "/")
+	urlPath := "/v1/files/" + strings.TrimPrefix(filepath.Clean(absPath), "/")
 	ft := SignFileToken(urlPath, FileSigningKey(), FileTokenTTL)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"url": urlPath + "?ft=" + ft,
@@ -124,6 +110,88 @@ var deniedFilePrefixes = []string{
 	"/var/run/", "/var/log/",
 }
 
+func pathInsideAllowedRoots(path string, roots ...string) bool {
+	childForms := uniqueNonEmptyPaths(filepath.Clean(path), canonicalRealPath(path))
+	if len(childForms) == 0 {
+		return false
+	}
+	for _, root := range roots {
+		rootForms := uniqueNonEmptyPaths(filepath.Clean(root), canonicalRealPath(root))
+		if len(rootForms) == 0 {
+			continue
+		}
+		for _, child := range childForms {
+			for _, rootCandidate := range rootForms {
+				if isPathInside(child, rootCandidate) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func normalizeFilePath(path string) string {
+	cleaned := filepath.Clean(path)
+	if cleaned == "." || cleaned == string(filepath.Separator) {
+		return ""
+	}
+	if filepath.IsAbs(cleaned) {
+		return cleaned
+	}
+	// Windows drive letter path (e.g. "C:\\...") should stay absolute.
+	if len(cleaned) >= 2 && cleaned[1] == ':' {
+		return cleaned
+	}
+	return filepath.Clean(string(filepath.Separator) + cleaned)
+}
+
+func uniqueNonEmptyPaths(paths ...string) []string {
+	out := make([]string, 0, len(paths))
+	seen := make(map[string]struct{}, len(paths))
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
+func canonicalRealPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(path)
+	absPath, err := filepath.Abs(cleaned)
+	if err != nil {
+		absPath = cleaned
+	}
+	if real, err := filepath.EvalSymlinks(absPath); err == nil {
+		return real
+	}
+	if parentReal, err := filepath.EvalSymlinks(filepath.Dir(absPath)); err == nil {
+		return filepath.Join(parentReal, filepath.Base(absPath))
+	}
+	return absPath
+}
+
+func isPathInside(child, parent string) bool {
+	if child == "" || parent == "" {
+		return false
+	}
+	childClean := filepath.Clean(child)
+	parentClean := filepath.Clean(parent)
+	if childClean == parentClean {
+		return true
+	}
+	return strings.HasPrefix(childClean, parentClean+string(filepath.Separator))
+}
+
 func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 	locale := extractLocale(r)
 	urlPath := r.PathValue("path")
@@ -142,7 +210,9 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 	// URL path is the absolute path with leading "/" stripped (e.g. "app/.goclaw/workspace/file.png")
 	// Windows drive letter: "C:/Users/..." → use directly without prepending "/"
 	var absPath string
-	if len(urlPath) >= 2 && urlPath[1] == ':' {
+	if h.workspace != "" && looksLikeWorkspaceRelativePath(urlPath) {
+		absPath = filepath.Clean(filepath.Join(h.workspace, strings.TrimPrefix(urlPath, "/")))
+	} else if len(urlPath) >= 2 && urlPath[1] == ':' {
 		absPath = filepath.Clean(urlPath)
 	} else {
 		absPath = filepath.Clean("/" + urlPath)
@@ -162,10 +232,7 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 	// absolute path stays within allowed directories to limit blast radius of any
 	// bug in the signing flow.
 	if r.URL.Query().Get("ft") != "" {
-		sep := string(filepath.Separator)
-		inWorkspace := h.workspace != "" && (strings.HasPrefix(absPath, h.workspace+sep) || absPath == h.workspace)
-		inDataDir := h.dataDir != "" && (strings.HasPrefix(absPath, h.dataDir+sep) || absPath == h.dataDir)
-		if !inWorkspace && !inDataDir {
+		if !pathInsideAllowedRoots(absPath, h.workspace, h.dataDir) {
 			slog.Warn("security.files_ft_path_denied", "path", absPath, "workspace", h.workspace, "data_dir", h.dataDir)
 			http.NotFound(w, r)
 			return
@@ -178,21 +245,14 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 
 		// Always allow files within workspace root and data dir root.
 		// These are the two top-level directories that contain all user files.
-		sep := string(filepath.Separator)
-		if h.workspace != "" && (strings.HasPrefix(absPath, h.workspace+sep) || absPath == h.workspace) {
-			allowed = true
-		}
-		if !allowed && h.dataDir != "" && (strings.HasPrefix(absPath, h.dataDir+sep) || absPath == h.dataDir) {
+		if pathInsideAllowedRoots(absPath, h.workspace, h.dataDir) {
 			allowed = true
 		}
 
 		// Multi-tenant (standard edition): additionally restrict to tenant-scoped subdirectories.
 		if allowed && edition.Current().RBACEnabled {
-			tenantData := config.TenantDataDir(h.dataDir, store.TenantIDFromContext(r.Context()), store.TenantSlugFromContext(r.Context()))
-			tenantWs := h.tenantWorkspace(r)
-			if !strings.HasPrefix(absPath, tenantData+sep) &&
-				!strings.HasPrefix(absPath, tenantWs+sep) &&
-				absPath != tenantData && absPath != tenantWs {
+			tenantData, tenantWs := h.tenantAllowedRoots(r)
+			if !pathInsideAllowedRoots(absPath, tenantData, tenantWs) {
 				allowed = false
 			}
 		}
@@ -206,7 +266,7 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 
 	info, err := os.Stat(absPath)
 	if err != nil && !os.IsNotExist(err) {
-		http.NotFound(w, r)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to resolve file"})
 		return
 	}
 	// Fuzzy match: generated files have timestamp suffixes (e.g. "file_20260326-232559_269000.png")
@@ -218,24 +278,17 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil || info.IsDir() {
-		// For ft= signed requests, the path is cryptographically bound — no fallback search.
-		// Searching the global workspace could cross tenant boundaries if a same-basename
-		// file exists in another tenant's directory.
-		if r.URL.Query().Get("ft") != "" {
-			http.NotFound(w, r)
-			return
-		}
-		// Fallback: search workspace for file by basename (handles LLM-hallucinated paths).
-		// Generated media filenames include timestamps and are globally unique.
-		// Scoped to tenant workspace (bearer auth always has tenant context).
-		ws := h.tenantWorkspace(r)
-		if resolved := h.findInWorkspace(ws, filepath.Base(absPath)); resolved != "" {
+		if resolved := h.findBestMatchingFile(r, urlPath, absPath); resolved != "" {
 			absPath = resolved
-			info, _ = os.Stat(absPath)
-		} else {
-			http.NotFound(w, r)
-			return
+			info, err = os.Stat(absPath)
 		}
+	}
+	if err != nil || info.IsDir() {
+		// Return a structured client error instead of 404 so callers can surface
+		// a deterministic "file not found" message and avoid ambiguous browser errors.
+		writeError(w, http.StatusUnprocessableEntity, "FILE_NOT_FOUND",
+			fmt.Sprintf("file not found: %s", filepath.Base(urlPath)))
+		return
 	}
 
 	// Set Content-Type from extension
@@ -251,13 +304,6 @@ func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.ServeFile(w, r, absPath)
-}
-
-// tenantWorkspace resolves the workspace scoped to the requesting tenant.
-func (h *FilesHandler) tenantWorkspace(r *http.Request) string {
-	tid := store.TenantIDFromContext(r.Context())
-	slug := store.TenantSlugFromContext(r.Context())
-	return config.TenantWorkspace(h.workspace, tid, slug)
 }
 
 // findInWorkspace searches the workspace directory tree for a file by basename.
@@ -305,6 +351,102 @@ func (h *FilesHandler) findInWorkspace(workspace, basename string) string {
 	return found
 }
 
+// findBestMatchingFile resolves a requested file by trying the tenant workspace first,
+// then broader allowed roots, using exact path matches before basename matches.
+// This is a resilience fallback for stale links, not a replacement for canonical paths.
+func (h *FilesHandler) findBestMatchingFile(r *http.Request, urlPath, absPath string) string {
+	basename := filepath.Base(absPath)
+	if basename == "" || basename == "." || basename == string(filepath.Separator) {
+		return ""
+	}
+	requestedRel := strings.TrimPrefix(filepath.Clean("/"+strings.TrimPrefix(urlPath, "/")), string(filepath.Separator))
+	if requestedRel == "." || requestedRel == "" {
+		requestedRel = basename
+	}
+
+	roots := h.matchSearchRoots(r)
+	type candidate struct {
+		path  string
+		score int
+	}
+	var best candidate
+	seen := map[string]struct{}{}
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		root = filepath.Clean(root)
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return filepath.SkipDir
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if d.Name() != basename {
+				return nil
+			}
+			if _, ok := seen[path]; ok {
+				return nil
+			}
+			seen[path] = struct{}{}
+			rel, relErr := filepath.Rel(root, path)
+			if relErr != nil {
+				rel = d.Name()
+			}
+			score := 10
+			if rel == requestedRel {
+				score += 100
+			}
+			if strings.HasSuffix(rel, requestedRel) {
+				score += 60
+			}
+			if filepath.Base(rel) == basename {
+				score += 20
+			}
+			if strings.HasSuffix(rel, basename) {
+				score += 10
+			}
+			if score > best.score {
+				best = candidate{path: path, score: score}
+			}
+			return nil
+		})
+	}
+	return best.path
+}
+
+func (h *FilesHandler) tenantAllowedRoots(r *http.Request) (string, string) {
+	tid := store.TenantIDFromContext(r.Context())
+	slug := store.TenantSlugFromContext(r.Context())
+	return config.TenantDataDir(h.dataDir, tid, slug), config.TenantWorkspace(h.workspace, tid, slug)
+}
+
+func (h *FilesHandler) matchSearchRoots(r *http.Request) []string {
+	roots := make([]string, 0, 3)
+	add := func(root string) {
+		root = filepath.Clean(root)
+		for _, existing := range roots {
+			if existing == root {
+				return
+			}
+		}
+		if root != "." && root != string(filepath.Separator) {
+			roots = append(roots, root)
+		}
+	}
+	if ws := config.TenantWorkspace(h.workspace, store.TenantIDFromContext(r.Context()), store.TenantSlugFromContext(r.Context())); ws != "" {
+		add(ws)
+	}
+	if h.workspace != "" {
+		add(h.workspace)
+	}
+	if h.dataDir != "" {
+		add(h.dataDir)
+	}
+	return roots
+}
+
 // fuzzyMatchInDir handles LLM-hallucinated filenames missing timestamp suffixes.
 // E.g. requested "file.png" matches "file_20260326-232559_269000.png" in the same directory.
 func fuzzyMatchInDir(absPath string) string {
@@ -339,4 +481,3 @@ func isNumeric(s string) bool {
 	}
 	return len(s) > 0
 }
-

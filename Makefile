@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --abbrev=0 --match "v[0-9]*" 2>/dev/null 
 LDFLAGS  = -s -w -X github.com/nextlevelbuilder/goclaw/cmd.Version=$(VERSION)
 BINARY   = goclaw
 
-.PHONY: build build-full build-tui build-linux-musl-sqlite package-linux-musl-sqlite test-sqliteonly run clean version up up-build down logs reset test vet check-web dev migrate setup ci desktop-dev desktop-build desktop-dmg test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
+.PHONY: build build-full build-tui build-linux-musl-sqlite build-linux-musl-arm64 package-linux-musl-sqlite package-linux-musl-arm64 test-sqliteonly run clean version up up-build down logs reset test vet check-web dev migrate setup ci desktop-dev desktop-build desktop-dmg test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
 
 # Build backend only (API-only, no embedded web UI)
 build:
@@ -22,8 +22,12 @@ build-tui:
 build-linux-musl-sqlite:
 	./scripts/package-linux-musl-sqlite.sh --arch arm64
 
+build-linux-musl-arm64: build-linux-musl-sqlite
+
 package-linux-musl-sqlite:
 	./scripts/package-linux-musl-sqlite.sh
+
+package-linux-musl-arm64: package-linux-musl-sqlite
 
 run: build
 	./$(BINARY)

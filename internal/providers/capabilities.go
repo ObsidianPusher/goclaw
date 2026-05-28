@@ -50,9 +50,10 @@ type AdapterFactory func(cfg ProviderConfig) (ProviderAdapter, error)
 // ProviderConfig is passed to AdapterFactory during registration.
 // Wraps the fields needed to construct a provider-specific adapter.
 type ProviderConfig struct {
-	Name      string
-	BaseURL   string
-	APIKey    string
-	Model     string
-	ExtraOpts map[string]any
+	Name         string
+	BaseURL      string
+	APIKey       string
+	Model        string
+	ProviderType string
+	ExtraOpts    map[string]any
 }

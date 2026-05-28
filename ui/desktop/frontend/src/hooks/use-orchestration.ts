@@ -13,7 +13,7 @@ export interface OrchestrationInfo {
 }
 
 export function useOrchestration(agentId: string) {
-  const [mode, setMode] = useState('spawn')
+  const [mode, setMode] = useState('standalone')
   const [delegateTargets, setDelegateTargets] = useState<DelegateTarget[]>([])
   const [team, setTeam] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -22,7 +22,7 @@ export function useOrchestration(agentId: string) {
     if (!isApiClientReady()) { setLoading(false); return }
     try {
       const res = await getApiClient().get<OrchestrationInfo>(`/v1/agents/${agentId}/orchestration`)
-      setMode(res.mode ?? 'spawn')
+      setMode(res.mode === 'delegate' || res.mode === 'team' ? res.mode : 'standalone')
       setDelegateTargets(res.delegate_targets ?? [])
       setTeam(res.team ?? null)
     } catch (err) {

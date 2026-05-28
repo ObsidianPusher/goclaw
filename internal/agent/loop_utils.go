@@ -52,12 +52,6 @@ func (l *Loop) shouldShareWorkspace(userID, peerKind string) bool {
 	return false
 }
 
-// shouldShareMemory returns true if memory/KG should be shared across all users.
-// Independent of workspace folder sharing.
-func (l *Loop) shouldShareMemory() bool {
-	return l.workspaceSharing != nil && l.workspaceSharing.ShareMemory
-}
-
 // shouldShareKnowledgeGraph returns true if knowledge graph should be shared
 // across all users of the agent (agent-level, no per-user scoping).
 func (l *Loop) shouldShareKnowledgeGraph() bool {

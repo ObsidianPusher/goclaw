@@ -10,6 +10,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // providerTypeOf extracts the DB provider_type (e.g. "chatgpt_oauth", "codex")
@@ -107,7 +108,6 @@ type SystemPromptConfig struct {
 	ToolNames     []string                // registered tool names
 	SkillsSummary string                  // XML from skills.Loader.BuildSummary()
 	HasMemory     bool                    // memory tools available (list/get/search/put/delete)
-	HasSpawn      bool                    // spawn tool available?
 	IsTeamContext bool                    // inject team sections (leader inbound OR team dispatch)
 	TeamWorkspace string                  // absolute path to team shared workspace (empty if not in team)
 	TeamMembers   []store.TeamMemberData  // team member roster for task assignment
@@ -124,6 +124,7 @@ type SystemPromptConfig struct {
 	HasKnowledgeGraph   bool              // knowledge_graph_search tool registered?
 	HasMemoryExpand     bool              // memory_expand tool registered? (v3 episodic deep retrieval)
 	MCPToolDescs        map[string]string // MCP tool name → description (inline mode only)
+	WebDAVMounts        []webdavmount.MountInfo
 
 	// ProviderType identifies the LLM provider (e.g. "openai", "anthropic", "codex").
 	// Used for provider-specific prompt adjustments (e.g. SOUL echo for GPT models).
@@ -145,7 +146,7 @@ type SystemPromptConfig struct {
 	CredentialCLIContext string
 
 	// Bootstrap mode: BOOTSTRAP.md is present — slim prompt with only write_file tool.
-	// Skips skills, MCP, team workspace, spawn, self-evolve, recency reminders.
+	// Skips skills, MCP, team workspace, self-evolve, recency reminders.
 	IsBootstrap bool
 
 	// Delegation targets from agent_links — shown in "## Delegation Targets" section.
@@ -180,7 +181,6 @@ var coreToolSummaries = map[string]string{
 	"memory_get":             "Read a specific memory document or section from the memory store.",
 	"memory_put":             "Create or update a memory document and reindex it.",
 	"memory_delete":          "Delete a memory document from the memory store.",
-	"spawn":                  "Start a background subagent for a separate bounded task.",
 	"web_search":             "Search the web for current information.",
 	"web_fetch":              "Fetch and extract content from a URL.",
 	"datetime":               "Get current date/time with timezone. Use before creating cron jobs.",
@@ -335,7 +335,12 @@ func BuildSystemPrompt(cfg SystemPromptConfig) string {
 	}
 
 	// 2. ## Tooling
-	lines = append(lines, buildToolingSection(cfg.ToolNames, false, cfg.ShellDenyGroups)...)
+	lines = append(lines, buildToolingSection(cfg.ToolNames, cfg.ShellDenyGroups)...)
+
+	// 2.1. ## MCP Tools — explicit external-server section to avoid confusion with local tools.
+	if len(cfg.MCPToolDescs) > 0 && !cfg.IsBootstrap {
+		lines = append(lines, buildMCPToolsInlineSection(cfg.MCPToolDescs)...)
+	}
 
 	// 2.05. ## Execution Constraints — clarify command/file boundaries
 	if isFull || isTask {
@@ -404,14 +409,13 @@ func BuildSystemPrompt(cfg SystemPromptConfig) string {
 		lines = append(lines, buildPinnedSkillsMinimalSection(cfg.PinnedSkillsSummary)...)
 	}
 
-	// 4.5. ## MCP Tools — full + task + none (none: search-only)
-	if (isFull || isTask || isNone) && !cfg.IsBootstrap {
-		if isFull && len(cfg.MCPToolDescs) > 0 {
-			lines = append(lines, buildMCPToolsInlineSection(cfg.MCPToolDescs)...)
-		}
-		if cfg.HasMCPToolSearch {
-			lines = append(lines, buildMCPToolsSearchSection()...)
-		}
+	// 4.5. MCP search hint stays separate from the explicit MCP tool inventory above.
+	if cfg.HasMCPToolSearch && !cfg.IsBootstrap {
+		lines = append(lines, buildMCPToolsSearchSection()...)
+	}
+
+	if len(cfg.WebDAVMounts) > 0 {
+		lines = append(lines, buildWebDAVMountSection(cfg.WebDAVMounts)...)
 	}
 
 	// 6. ## Workspace
@@ -505,11 +509,6 @@ func BuildSystemPrompt(cfg SystemPromptConfig) string {
 		lines = append(lines, buildProjectContextSection(dynamicFiles, cfg.AgentType, false)...)
 	}
 
-	// 13. ## Sub-Agent Spawning — full mode only
-	if isFull && !cfg.IsBootstrap && cfg.HasSpawn && !cfg.IsTeamContext {
-		lines = append(lines, buildSpawnSection()...)
-	}
-
 	// 15. ## Runtime
 	lines = append(lines, buildRuntimeSection(cfg)...)
 
@@ -526,7 +525,6 @@ func BuildSystemPrompt(cfg SystemPromptConfig) string {
 		"mode", string(cfg.Mode),
 		"contextFiles", len(cfg.ContextFiles),
 		"hasMemory", cfg.HasMemory,
-		"hasSpawn", cfg.HasSpawn,
 		"isBootstrap", cfg.IsBootstrap,
 		"promptLen", len(result),
 	)
@@ -536,7 +534,7 @@ func BuildSystemPrompt(cfg SystemPromptConfig) string {
 
 // --- Section builders ---
 
-func buildToolingSection(toolNames []string, _ bool, shellDenyGroups map[string]bool) []string {
+func buildToolingSection(toolNames []string, shellDenyGroups map[string]bool) []string {
 	lines := []string{
 		"## Tooling",
 		"",
@@ -556,8 +554,9 @@ func buildToolingSection(toolNames []string, _ bool, shellDenyGroups map[string]
 	sortedTools := slices.Clone(toolNames)
 	slices.Sort(sortedTools)
 	for _, name := range sortedTools {
-		// Skip MCP tools — they get their own section with real descriptions.
-		if strings.HasPrefix(name, "mcp_") && name != "mcp_tool_search" {
+		// MCP tools are rendered in a dedicated section below so the model
+		// can distinguish external server calls from local tools.
+		if strings.HasPrefix(name, "mcp_") {
 			continue
 		}
 		desc := coreToolSummaries[name]
@@ -565,6 +564,11 @@ func buildToolingSection(toolNames []string, _ bool, shellDenyGroups map[string]
 			desc = "(custom tool)"
 		}
 		lines = append(lines, fmt.Sprintf("- %s: %s", name, desc))
+	}
+
+	if len(toolNames) > 0 {
+		// WebDAV mounts are injected as a separate section to keep the core
+		// tool list short and make the file paths directly visible.
 	}
 
 	lines = append(lines,
@@ -580,7 +584,6 @@ func buildToolingSection(toolNames []string, _ bool, shellDenyGroups map[string]
 		"- `publish_skill`: install a finished skill directory only.",
 		"- `use_skill`: run a discovered skill only.",
 		"- `mcp_tool_search`: discovery only; it never executes MCP tools.",
-		"- `spawn`: only for a separate bounded task that can run in parallel.",
 		"- `browser`: interactive navigation/click/type/scroll/page inspection only.",
 		"",
 	)

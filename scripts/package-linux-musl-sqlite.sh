@@ -16,6 +16,8 @@ usage() {
 说明:
   生成仅面向 linux + musl + sqliteonly 的单文件二进制。
   只构建 arm64，并内嵌 ui/web 前端。
+  产物不附带运行时 bundle，执行时直接使用系统 PATH 中的 python3，
+  同时保留 GitHub 二进制安装目录。
 EOF
 }
 
@@ -297,9 +299,9 @@ fi
 LDFLAGS="-s -w -buildid= -X github.com/nextlevelbuilder/goclaw/cmd.Version=${VERSION}"
 
 for arch in "${ARCHES[@]}"; do
-  binary_path="${OUT_DIR}/goclaw-${VERSION_NO_V}-linux-musl-sqlite-${arch}"
+  binary_path="${OUT_DIR}/goclaw-${VERSION_NO_V}-linux-musl-arm64"
 
-  echo "==> 构建 $(basename "${binary_path}")"
+  echo "==> 构建 $(basename "${binary_path}") (arch=${arch})"
 
   (
     cd "${ROOT_DIR}"

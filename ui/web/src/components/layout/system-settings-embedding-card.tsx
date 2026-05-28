@@ -14,6 +14,7 @@ interface EmbVerifyResult {
 }
 
 interface SystemSettingsEmbeddingCardProps {
+  disabled?: boolean;
   embProvider: string;
   setEmbProvider: (v: string) => void;
   embModel: string;
@@ -30,6 +31,7 @@ interface SystemSettingsEmbeddingCardProps {
 }
 
 export function SystemSettingsEmbeddingCard({
+  disabled = false,
   embProvider, setEmbProvider,
   embModel, setEmbModel,
   embMaxChunkLen, setEmbMaxChunkLen,
@@ -37,6 +39,25 @@ export function SystemSettingsEmbeddingCard({
   extraModels, onVerify, verifying, verifyResult, canVerify,
 }: SystemSettingsEmbeddingCardProps) {
   const { t } = useTranslation("system-settings");
+
+  if (disabled) {
+    return (
+      <Card className="border-dashed border-border/70">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Brain className="h-4 w-4 text-muted-foreground" />
+            {t("embedding.title")}
+          </CardTitle>
+          <CardDescription>{t("embedding.description")}</CardDescription>
+        </CardHeader>
+        <CardContent className="pt-0">
+          <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            {t("embedding.disabled", "Embedding configuration is disabled. FTS5 full-text search is used instead.")}
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <Card className="border-blue-200 dark:border-blue-800">

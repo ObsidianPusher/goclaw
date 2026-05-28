@@ -30,6 +30,10 @@ declare global {
         }
       }
     }
+    runtime: {
+      EventsOn(event: string, cb: (...args: any[]) => void): () => void
+      BrowserOpenURL(url: string): Promise<void>
+    }
   }
 }
 
@@ -47,4 +51,9 @@ export const wails = {
   openFile: (path: string): Promise<void> => window.go.main.App.OpenFile(path),
   saveFile: (srcPath: string): Promise<void> => window.go.main.App.SaveFile(srcPath),
   downloadURL: (url: string, filename: string): Promise<void> => window.go.main.App.DownloadURL(url, filename),
+}
+
+export const runtime = {
+  eventsOn: (event: string, cb: (...args: any[]) => void): () => void => window.runtime.EventsOn(event, cb),
+  browserOpenURL: (url: string): Promise<void> => window.runtime.BrowserOpenURL(url),
 }

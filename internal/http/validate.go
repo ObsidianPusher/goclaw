@@ -1,10 +1,13 @@
 package http
 
 import (
+	"encoding/json"
 	"log/slog"
 	"regexp"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
+	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 var slugRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -36,6 +39,14 @@ func validateAgentTTSParams(ttsParams map[string]any) error {
 	return audio.ValidateAgentTTSParams(ttsParams)
 }
 
+// validateMCPServerTransport validates transport-specific MCP server settings.
+func validateMCPServerTransport(transport string, settings json.RawMessage, command string, args []string, url string) error {
+	if webdavmount.IsEnabledTransport(transport) {
+		return mcpbridge.ValidateWebDAVServerSettings(settings)
+	}
+	return mcpbridge.ValidateServerConfig(transport, command, args, url)
+}
+
 // --- Field allowlists for update endpoints ---
 // Each map lists the columns that HTTP clients may update.
 // Immutable fields (id, owner_id, created_at, deleted_at) are excluded.
@@ -44,11 +55,11 @@ var agentAllowedFields = map[string]bool{
 	"agent_key": true, "agent_type": true, "display_name": true,
 	"provider": true, "model": true, "status": true,
 	"context_window": true, "max_tool_iterations": true,
-	"workspace": true,
+	"workspace":   true,
 	"frontmatter": true, "compaction_config": true,
 	"memory_config": true, "other_config": true, "tools_config": true,
-	"sandbox_config": true, "context_pruning": true,
-	"is_default": true, "budget_monthly_cents": true, "subagents_config": true,
+	"context_pruning": true,
+	"is_default":      true, "budget_monthly_cents": true, "subagents_config": true,
 	// Promoted from other_config
 	"emoji": true, "agent_description": true, "thinking_level": true, "max_tokens": true,
 	"self_evolve": true, "skill_evolve": true, "skill_nudge_interval": true,

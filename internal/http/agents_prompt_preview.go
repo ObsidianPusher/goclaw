@@ -55,6 +55,7 @@ func (h *AgentsHandler) handleSystemPromptPreview(w http.ResponseWriter, r *http
 		AgentStore:       h.agents,
 		TeamStore:        h.teamStore,
 		AgentLinks:       h.agentLinkStore,
+		MCPStore:         h.mcpStore,
 		ProviderReg:      h.providerReg,
 		ToolLister:       h.toolsReg,
 		SkillsLoader:     h.skillsLoader,

@@ -10,31 +10,32 @@ import (
 
 // SessionData holds conversation state for one session.
 type SessionData struct {
-	Key      string              `json:"key" db:"key"`
-	Messages []providers.Message `json:"messages" db:"messages"`
-	Summary  string              `json:"summary,omitempty" db:"summary"`
-	Created  time.Time           `json:"created" db:"created_at"`
-	Updated  time.Time           `json:"updated" db:"updated_at"`
+	Key             string              `json:"key" db:"key"`
+	Messages        []providers.Message `json:"messages" db:"messages"`                          // full transcript, never truncated by compaction
+	ContextMessages []providers.Message `json:"contextMessages,omitempty" db:"context_messages"` // runtime context slice used for LLM calls
+	Summary         string              `json:"summary,omitempty" db:"summary"`
+	Created         time.Time           `json:"created" db:"created_at"`
+	Updated         time.Time           `json:"updated" db:"updated_at"`
 
 	AgentUUID uuid.UUID  `json:"agentUUID,omitempty" db:"agent_id"` // DB agent UUID
 	UserID    string     `json:"userID,omitempty" db:"user_id"`     // External user ID (e.g. Telegram user ID)
 	TeamID    *uuid.UUID `json:"teamID,omitempty" db:"team_id"`     // Team UUID (set for team sessions)
 
-	Model                      string `json:"model,omitempty" db:"model"`
-	Provider                   string `json:"provider,omitempty" db:"provider"`
-	Channel                    string `json:"channel,omitempty" db:"channel"`
-	InputTokens                int64  `json:"inputTokens,omitempty" db:"input_tokens"`
-	OutputTokens               int64  `json:"outputTokens,omitempty" db:"output_tokens"`
-	CompactionCount            int    `json:"compactionCount,omitempty" db:"compaction_count"`
-	MemoryFlushCompactionCount int    `json:"memoryFlushCompactionCount,omitempty" db:"memory_flush_compaction_count"`
-	MemoryFlushAt              int64  `json:"memoryFlushAt,omitempty" db:"-"`
-	Label                      string `json:"label,omitempty" db:"label"`
+	Model                      string            `json:"model,omitempty" db:"model"`
+	Provider                   string            `json:"provider,omitempty" db:"provider"`
+	Channel                    string            `json:"channel,omitempty" db:"channel"`
+	InputTokens                int64             `json:"inputTokens,omitempty" db:"input_tokens"`
+	OutputTokens               int64             `json:"outputTokens,omitempty" db:"output_tokens"`
+	CompactionCount            int               `json:"compactionCount,omitempty" db:"compaction_count"`
+	MemoryFlushCompactionCount int               `json:"memoryFlushCompactionCount,omitempty" db:"memory_flush_compaction_count"`
+	MemoryFlushAt              int64             `json:"memoryFlushAt,omitempty" db:"-"`
+	Label                      string            `json:"label,omitempty" db:"label"`
 	SpawnedBy                  string            `json:"spawnedBy,omitempty" db:"spawned_by"`
 	SpawnDepth                 int               `json:"spawnDepth,omitempty" db:"spawn_depth"`
 	Metadata                   map[string]string `json:"metadata,omitempty" db:"metadata"`
 
 	// Adaptive throttle: cached per-session so scheduler reads without DB lookup.
-	ContextWindow    int `json:"contextWindow,omitempty" db:"context_window"`       // agent's context window (set on first run)
+	ContextWindow    int `json:"contextWindow,omitempty" db:"context_window"`        // agent's context window (set on first run)
 	LastPromptTokens int `json:"lastPromptTokens,omitempty" db:"last_prompt_tokens"` // actual prompt tokens from last LLM response
 	LastMessageCount int `json:"lastMessageCount,omitempty" db:"last_message_count"` // message count at time of last LLM call
 }
@@ -75,8 +76,8 @@ type SessionInfoRich struct {
 	InputTokens     int64  `json:"inputTokens,omitempty" db:"input_tokens"`
 	OutputTokens    int64  `json:"outputTokens,omitempty" db:"output_tokens"`
 	AgentName       string `json:"agentName,omitempty" db:"agent_name"`
-	EstimatedTokens int    `json:"estimatedTokens,omitempty" db:"-"` // estimated current context tokens (messages bytes/4 + 12k system prompt)
-	ContextWindow   int    `json:"contextWindow,omitempty" db:"context_window"` // agent's context window size
+	EstimatedTokens int    `json:"estimatedTokens,omitempty" db:"-"`                // estimated current context tokens (context bytes/4 + 12k system prompt)
+	ContextWindow   int    `json:"contextWindow,omitempty" db:"context_window"`     // agent's context window size
 	CompactionCount int    `json:"compactionCount,omitempty" db:"compaction_count"` // number of compactions performed
 }
 
@@ -103,6 +104,21 @@ type SessionCoreStore interface {
 	Reset(ctx context.Context, key string)
 	Delete(ctx context.Context, key string) error
 	Save(ctx context.Context, key string) error
+}
+
+// TranscriptStore exposes the full persisted transcript separately from the
+// runtime context history used by the agent loop.
+type TranscriptStore interface {
+	GetTranscript(ctx context.Context, key string) []providers.Message
+}
+
+// TranscriptMessages returns the full conversation transcript when the store
+// supports it, falling back to GetHistory for older implementations.
+func TranscriptMessages(ctx context.Context, s SessionCoreStore, key string) []providers.Message {
+	if ts, ok := any(s).(TranscriptStore); ok {
+		return ts.GetTranscript(ctx, key)
+	}
+	return s.GetHistory(ctx, key)
 }
 
 // SessionMetadataStore manages session metadata, token tracking, and calibration.

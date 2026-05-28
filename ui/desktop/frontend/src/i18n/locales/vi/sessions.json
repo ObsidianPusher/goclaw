@@ -17,6 +17,11 @@
     "compacted": "Đã nén {{count}} lần"
   },
   "detail": {
+    "rename": "Đổi tên",
+    "renameTitle": "Đổi tên hội thoại",
+    "renameDescription": "Đặt lại tên cho hội thoại này.",
+    "renamePlaceholder": "Tên hội thoại",
+    "confirmRename": "Lưu",
     "reset": "Đặt lại",
     "delete": "Xóa",
     "deleteTitle": "Xóa session",

@@ -3,10 +3,9 @@ import { useWs } from "@/hooks/use-ws";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { Methods, Events } from "@/api/protocol";
 import type { Message, SessionUsage } from "@/types/session";
-import type { ChatMessage, AgentEventPayload, ToolStreamEntry, RunActivity, ActiveTeamTask, MediaItem } from "@/types/chat";
+import type { ChatMessage, AgentEventPayload, ToolStreamEntry, RunActivity, MediaItem } from "@/types/chat";
 import { toFileUrl, mediaKindFromMime } from "@/lib/file-helpers";
 import { transformHistoryMessages } from "@/adapters/chat-message.adapter";
-import { useChatTeamTasks } from "./use-chat-team-tasks";
 import { useChatMessagesStore } from "@/stores/use-chat-messages-store";
 
 // Stable empty array — avoids creating a new reference on every render inside
@@ -63,9 +62,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     }
   }, [sessionKey, updateSessionMessages]);
 
-  // Team task handling (extracted hook)
-  const { teamTasks, setTeamTasks } = useChatTeamTasks(addLocalMessage);
-
   // When transitioning from empty to a new session key (new-chat send flow),
   // skip the next loadHistory() call. The optimistic user message is already
   // in state, and loadHistory() would race with chat.send — potentially
@@ -93,7 +89,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     setToolStream([]);
     setActivity(null);
     setBlockReplies([]);
-    setTeamTasks([]);
     runIdRef.current = null;
     expectingRunRef.current = false;
     streamRef.current = "";
@@ -108,7 +103,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       window.clearTimeout(timer);
     }
     statusRefreshTimersRef.current = [];
-  }, [sessionKey, setTeamTasks, setSessionStream, setSessionThinking, setSessionRunning]);
+  }, [sessionKey, setSessionStream, setSessionThinking, setSessionRunning]);
 
   const refreshSessionStatus = useCallback((delaysMs: number[] = [0]) => {
     if (!ws.isConnected || !sessionKeyRef.current) return;
@@ -154,8 +149,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   // Load history + restore running state when session changes
   useEffect(() => {
-    let cancelled = false;
-    if (sessionKey) {
+      if (sessionKey) {
       // Skip loadHistory for new-chat flow (empty → key) to avoid racing
       // with chat.send. The optimistic user message is already displayed.
       if (skipNextHistoryRef.current) {
@@ -164,18 +158,14 @@ export function useChatMessages(sessionKey: string, agentId: string) {
         loadHistory();
       }
       refreshSessionStatus();
-      ws.call<{ tasks?: ActiveTeamTask[] }>(Methods.TEAMS_TASK_ACTIVE_BY_SESSION, { sessionKey })
-        .then((res) => { if (!cancelled && res.tasks?.length) setTeamTasks(res.tasks); })
-        .catch((err) => console.error("[useChatMessages] active tasks failed:", err));
     }
     return () => {
-      cancelled = true;
       for (const timer of statusRefreshTimersRef.current) {
         window.clearTimeout(timer);
       }
       statusRefreshTimersRef.current = [];
     };
-  }, [sessionKey, loadHistory, ws, setTeamTasks, refreshSessionStatus]);
+  }, [sessionKey, loadHistory, ws, refreshSessionStatus]);
 
   // Called before sending so event handler captures run.started
   const expectRun = useCallback(() => { expectingRunRef.current = true; }, []);
@@ -347,20 +337,10 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   useWsEvent(Events.AGENT, handleAgentEvent);
 
-  // Leader processing: backend emits when announce queue drains
-  const handleLeaderProcessing = useCallback((payload: unknown) => {
-    const event = payload as { agentId?: string; tasks?: number };
-    if (event?.agentId === agentIdRef.current) {
-      activityRef.current = { phase: "leader_processing" };
-      setActivity(activityRef.current);
-    }
-  }, []);
-  useWsEvent(Events.TEAM_LEADER_PROCESSING, handleLeaderProcessing);
-
-  const isBusy = isRunning || teamTasks.length > 0 || activity?.phase === "leader_processing";
+  const isBusy = isRunning;
 
   return {
     messages, streamText, thinkingText, toolStream, isRunning, isBusy,
-    loading, activity, blockReplies, teamTasks, sessionUsage, expectRun, loadHistory, addLocalMessage,
+    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage,
   };
 }

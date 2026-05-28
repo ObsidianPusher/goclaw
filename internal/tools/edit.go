@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 )
 
 // EditTool performs search-and-replace edits on files.
@@ -21,6 +22,7 @@ type EditTool struct {
 	deniedPrefixes  []string // path prefixes to deny access to (e.g. .goclaw)
 	contextFileIntc *ContextFileInterceptor
 	memIntc         *MemoryInterceptor
+	webdavResolver  func(context.Context) []webdavmount.MountInfo
 	vaultIntc       *VaultInterceptor
 	permStore       store.ConfigPermissionStore // nil = no group write restriction
 }
@@ -44,6 +46,11 @@ func (t *EditTool) SetContextFileInterceptor(intc *ContextFileInterceptor) {
 
 func (t *EditTool) SetMemoryInterceptor(intc *MemoryInterceptor) {
 	t.memIntc = intc
+}
+
+// SetWebDAVResolver enables mounted WebDAV resolution for /mnt/<mount>/... paths.
+func (t *EditTool) SetWebDAVResolver(fn func(context.Context) []webdavmount.MountInfo) {
+	t.webdavResolver = fn
 }
 
 // SetConfigPermStore enables group write permission checks.
@@ -101,6 +108,9 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 	}
 	if oldStr == newStr {
 		return ErrorResult("old_string and new_string are identical")
+	}
+	if err := rejectDreamingPath(path); err != nil {
+		return ErrorResult(err.Error())
 	}
 
 	// Group write permission check
@@ -169,6 +179,26 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 		return ErrorResult(err.Error())
 	}
 
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		if client == nil {
+			return ErrorResult("failed to resolve webdav client")
+		}
+		data, err := client.ReadFile(ctx, remotePath)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("failed to read webdav file: %v", err))
+		}
+		content := string(data)
+		newContent, result := applyEditWithFallbacks(content, oldStr, newStr, replaceAll)
+		if result != nil {
+			return result
+		}
+		if err := client.WriteFile(ctx, remotePath, []byte(newContent), false); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to write webdav file: %v", err))
+		}
+		count := strings.Count(content, oldStr)
+		return SilentResult(fmt.Sprintf("WebDAV file edited: %s (%d replacement(s))", path, count))
+	}
+
 	data, err := os.ReadFile(resolved)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to read file: %v", err))
@@ -194,6 +224,29 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 
 	count := strings.Count(content, oldStr)
 	return SilentResult(fmt.Sprintf("File edited: %s (%d replacement(s))", path, count))
+}
+
+func (t *EditTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
+	if t.webdavResolver == nil {
+		return "", false, nil
+	}
+	for _, mount := range t.webdavResolver(ctx) {
+		if rel, ok := webdavmount.RelPath(resolved, mount.MountName); ok {
+			client, err := webdavmount.NewClient(webdavmount.Config{
+				IP:        mount.IP,
+				Port:      mount.Port,
+				DAVSuffix: mount.DAVSuffix,
+				Username:  mount.Username,
+				Password:  mount.Password,
+				MountName: mount.MountName,
+			})
+			if err != nil {
+				return "", true, nil
+			}
+			return rel, true, client
+		}
+	}
+	return "", false, nil
 }
 
 // applyEdit performs the search-and-replace. Returns (newContent, nil) on success
@@ -233,6 +286,12 @@ func applyEditWithFallbacks(content, oldStr, newStr string, replaceAll bool) (st
 
 	if fuzzyContent, ok := applyEditMemoryFuzzy(content, oldStr, newStr, replaceAll); ok {
 		return fuzzyContent, nil
+	}
+
+	// Idempotent retry: if another run already applied the replacement, treat
+	// the edit as successful instead of surfacing a stale-match failure.
+	if !strings.Contains(content, oldStr) && strings.Contains(content, newStr) {
+		return content, nil
 	}
 
 	return "", ErrorResult("old_string not found in file")

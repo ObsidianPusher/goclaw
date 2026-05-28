@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
@@ -31,11 +32,17 @@ var validGitHubBareName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 var validRepoPath = regexp.MustCompile(`^([A-Za-z0-9](?:[A-Za-z0-9-]{0,37})?[A-Za-z0-9]|[A-Za-z0-9])/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // PackagesHandler handles runtime package management HTTP endpoints.
-type PackagesHandler struct{}
+type PackagesHandler struct {
+	cfg *config.Config
+}
 
 // NewPackagesHandler creates a handler for package management endpoints.
-func NewPackagesHandler() *PackagesHandler {
-	return &PackagesHandler{}
+func NewPackagesHandler(cfg ...*config.Config) *PackagesHandler {
+	var c *config.Config
+	if len(cfg) > 0 {
+		c = cfg[0]
+	}
+	return &PackagesHandler{cfg: c}
 }
 
 // RegisterRoutes registers all package management routes on the given mux.
@@ -60,9 +67,9 @@ func (h *PackagesHandler) adminAuth(next http.HandlerFunc) http.HandlerFunc {
 	return requireAuth(permissions.RoleAdmin, next)
 }
 
-// handleList returns all installed packages grouped by category (system/pip/npm).
+// handleList returns all installed packages grouped by category (github only).
 func (h *PackagesHandler) handleList(w http.ResponseWriter, r *http.Request) {
-	pkgs := skills.ListInstalledPackages(r.Context())
+	pkgs := skills.ListInstalledPackages(r.Context(), h.cfg)
 	writeJSON(w, http.StatusOK, pkgs)
 }
 
@@ -102,14 +109,17 @@ func parseAndValidatePackage(w http.ResponseWriter, r *http.Request) string {
 
 	// Strip prefix for validation, then validate the bare package name.
 	name := body.Package
-	for _, prefix := range []string{"pip:", "npm:"} {
-		if len(name) > len(prefix) && name[:len(prefix)] == prefix {
-			name = name[len(prefix):]
-			break
-		}
+	if strings.HasPrefix(name, "system:") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "system packages are disabled"})
+		return ""
 	}
 	if !validPkgName.MatchString(name) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid package name"})
+		return ""
+	}
+
+	if !strings.HasPrefix(body.Package, "github:") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only github: packages are supported"})
 		return ""
 	}
 
@@ -117,9 +127,9 @@ func parseAndValidatePackage(w http.ResponseWriter, r *http.Request) string {
 }
 
 // handleInstall installs a single package.
-// Body: {"package": "github-cli"} or {"package": "pip:pandas"} or {"package": "npm:typescript"}
+// Body: {"package": "github:cli/cli"}
 //
-// Phase 0b hotfix: server-wide package installation (pip/npm/apk) must be
+// Phase 0b hotfix: server-wide package installation (pip/npm/github) must be
 // restricted to master-scope callers. Non-master tenant admins previously
 // reached this handler because the adminAuth middleware only checks role, not
 // tenant scope — a supply-chain vector (CRITICAL-2 in the audit report).
@@ -137,7 +147,7 @@ func (h *PackagesHandler) handleInstall(w http.ResponseWriter, r *http.Request) 
 
 	// Fast path for github: specs — call the installer directly so we can
 	// return the freshly-created manifest entry without a second disk read
-	// via List(). Other prefixes fall through to the generic dispatcher.
+	// via List().
 	// Uses the same InstallTimeout + top-level log line as InstallSingleDep
 	// for operator-observability parity across install paths.
 	if strings.HasPrefix(pkg, "github:") {
@@ -186,7 +196,7 @@ func (h *PackagesHandler) handleInstall(w http.ResponseWriter, r *http.Request) 
 }
 
 // handleUninstall removes a single package.
-// Body: {"package": "github-cli"} or {"package": "pip:pandas"} or {"package": "npm:typescript"}
+// Body: {"package": "github:cli/cli"}
 //
 // Phase 0b hotfix: same master-scope guard as handleInstall — uninstall can
 // break system skills, causing server-wide DoS for every tenant.

@@ -8,9 +8,7 @@ import { ThinkingSection } from './thinking-section'
 import { OrchestrationSection } from './orchestration-section'
 import { ContextPruningSection } from './context-pruning-section'
 import { CompactionSection } from './compaction-section'
-import { SubagentsSection } from './subagents-section'
 import { ToolPolicySection } from './tool-policy-section'
-import { SandboxSection } from './sandbox-section'
 import { PinnedSkillsSection } from './pinned-skills-section'
 import { EvolutionTab } from './evolution-tab'
 import { AgentSkillsSection } from './AgentSkillsSection'
@@ -196,12 +194,7 @@ export function AgentDetailPanel({ agent, onSave, onResummon, onClose }: AgentDe
             />
             <hr className="border-border" />
             <CompactionSection value={s.compactionConfig} onChange={s.setCompactionConfig} />
-            <hr className="border-border" />
-            <SubagentsSection enabled={s.subEnabled} value={s.subConfig} onToggle={s.setSubEnabled} onChange={s.setSubConfig} />
-            <hr className="border-border" />
             <ToolPolicySection enabled={s.toolsEnabled} value={s.toolsConfig} onToggle={s.setToolsEnabled} onChange={s.setToolsConfig} />
-            <hr className="border-border" />
-            <SandboxSection enabled={s.sandboxEnabled} value={s.sandboxConfig} onToggle={s.setSandboxEnabled} onChange={s.setSandboxConfig} />
             <hr className="border-border" />
             <PinnedSkillsSection agentId={agent.id} pinned={s.pinnedSkills} onPinnedChange={s.setPinnedSkills} />
             <hr className="border-border" />

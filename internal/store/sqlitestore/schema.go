@@ -19,7 +19,7 @@ var schemaSQL string
 
 // SchemaVersion is the current SQLite schema version.
 // Bump this when adding new migration steps below.
-const SchemaVersion = 25
+const SchemaVersion = 30
 
 const bootstrapSystemUserID = "system"
 
@@ -506,6 +506,127 @@ CREATE TRIGGER IF NOT EXISTS trg_vault_docs_scope_consistency_upd
 	// SQLite lacks regex by default — skip backfill (desktop is single-user; cross-chat risk minimal).
 	24: `ALTER TABLE vault_documents ADD COLUMN chat_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_vault_docs_team_chat ON vault_documents(team_id, chat_id) WHERE team_id IS NOT NULL;`,
+	// Version 25 → 26: split session transcript from runtime context.
+	25: `ALTER TABLE sessions ADD COLUMN context_messages TEXT NOT NULL DEFAULT '[]';`,
+
+	// Version 26 → 27: add dual FTS5 indexes for memory chunk search.
+	26: `CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_precise USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'trigram'
+);`,
+	// Version 27 → 28: rebuild memory FTS indexes with the dual-tokenizer setup.
+	27: `DROP TABLE IF EXISTS memory_chunks_fts_precise;
+DROP TABLE IF EXISTS memory_chunks_fts_trigram;
+CREATE VIRTUAL TABLE memory_chunks_fts_precise USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE memory_chunks_fts_trigram USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'trigram'
+);`,
+	// Version 28 → 29: make memory documents tenant-global and path unique.
+	28: `DELETE FROM memory_chunks_fts_precise;
+DELETE FROM memory_chunks_fts_trigram;
+DELETE FROM memory_documents
+ WHERE id IN (
+   SELECT id FROM (
+     SELECT id,
+            ROW_NUMBER() OVER (
+              PARTITION BY tenant_id, path
+              ORDER BY updated_at DESC, created_at DESC, id DESC
+            ) AS rn
+       FROM memory_documents
+   )
+  WHERE rn > 1
+ );
+DROP INDEX IF EXISTS idx_memdoc_unique;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memdoc_tenant_path ON memory_documents(tenant_id, path);
+INSERT INTO memory_chunks_fts_precise (
+    tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
+)
+SELECT
+    c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
+  FROM memory_chunks c
+  JOIN memory_documents d ON d.id = c.document_id;`,
+	// Version 29 → 30: replace the legacy single FTS table with dual indexes.
+	29: `DROP TABLE IF EXISTS memory_chunks_fts;
+DROP TABLE IF EXISTS memory_chunks_fts_precise;
+DROP TABLE IF EXISTS memory_chunks_fts_trigram;
+CREATE VIRTUAL TABLE memory_chunks_fts_precise USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE memory_chunks_fts_trigram USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'trigram'
+);
+INSERT INTO memory_chunks_fts_precise (
+    tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
+)
+SELECT
+    c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
+  FROM memory_chunks c
+  JOIN memory_documents d ON d.id = c.document_id;
+INSERT INTO memory_chunks_fts_trigram (
+    tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
+)
+SELECT
+    c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
+  FROM memory_chunks c
+  JOIN memory_documents d ON d.id = c.document_id;`,
 }
 
 // addHooksTables is the SQLite incremental migration for schema v19 → v20.
@@ -683,6 +804,9 @@ func EnsureSchema(db *sql.DB) error {
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit schema tx: %w", err)
 		}
+		if err := repairCriticalSchema(db); err != nil {
+			return err
+		}
 		return seedMasterTenant(db)
 	}
 	if err != nil {
@@ -726,7 +850,186 @@ func EnsureSchema(db *sql.DB) error {
 		}
 	}
 
+	if err := repairCriticalSchema(db); err != nil {
+		return err
+	}
+	if err := rebuildMemoryFTSIndex(context.Background(), db); err != nil {
+		return fmt.Errorf("rebuild memory fts index: %w", err)
+	}
 	return seedMasterTenant(db)
+}
+
+type sqliteColumnRepair struct {
+	table  string
+	column string
+	ddl    string
+}
+
+type sqliteIndexRepair struct {
+	name string
+	ddl  string
+}
+
+type sqliteTableRepair struct {
+	name string
+	ddl  string
+}
+
+func repairCriticalSchema(db *sql.DB) error {
+	columns := []sqliteColumnRepair{
+		{table: "sessions", column: "context_messages", ddl: `ALTER TABLE sessions ADD COLUMN context_messages TEXT NOT NULL DEFAULT '[]'`},
+		{table: "vault_documents", column: "chat_id", ddl: `ALTER TABLE vault_documents ADD COLUMN chat_id TEXT`},
+		{table: "vault_documents", column: "path_basename", ddl: `ALTER TABLE vault_documents ADD COLUMN path_basename TEXT NOT NULL DEFAULT ''`},
+		{table: "vault_links", column: "metadata", ddl: `ALTER TABLE vault_links ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'`},
+		{table: "team_task_attachments", column: "base_name", ddl: `ALTER TABLE team_task_attachments ADD COLUMN base_name TEXT NOT NULL DEFAULT ''`},
+		{table: "memory_documents", column: "custom_scope", ddl: `ALTER TABLE memory_documents ADD COLUMN custom_scope TEXT`},
+		{table: "memory_chunks", column: "custom_scope", ddl: `ALTER TABLE memory_chunks ADD COLUMN custom_scope TEXT`},
+		{table: "episodic_summaries", column: "recall_count", ddl: `ALTER TABLE episodic_summaries ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0`},
+		{table: "episodic_summaries", column: "recall_score", ddl: `ALTER TABLE episodic_summaries ADD COLUMN recall_score REAL NOT NULL DEFAULT 0`},
+		{table: "episodic_summaries", column: "last_recalled_at", ddl: `ALTER TABLE episodic_summaries ADD COLUMN last_recalled_at TEXT`},
+	}
+	for _, repair := range columns {
+		ok, err := sqliteColumnExists(db, repair.table, repair.column)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		if _, err := db.Exec(repair.ddl); err != nil {
+			return fmt.Errorf("repair sqlite column %s.%s: %w", repair.table, repair.column, err)
+		}
+		slog.Info("sqlite schema repaired", "table", repair.table, "column", repair.column)
+	}
+
+	indexes := []sqliteIndexRepair{
+		{name: "idx_memdoc_tenant_path", ddl: `DROP INDEX IF EXISTS idx_memdoc_unique;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memdoc_tenant_path ON memory_documents(tenant_id, path);
+DELETE FROM memory_chunks_fts_precise;
+DELETE FROM memory_chunks_fts_trigram;
+INSERT INTO memory_chunks_fts_precise (
+    tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
+)
+SELECT
+    c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
+  FROM memory_chunks c
+  JOIN memory_documents d ON d.id = c.document_id;
+INSERT INTO memory_chunks_fts_trigram (
+    tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
+)
+SELECT
+    c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
+  FROM memory_chunks c
+  JOIN memory_documents d ON d.id = c.document_id`},
+		{name: "idx_memdoc_team", ddl: `CREATE INDEX IF NOT EXISTS idx_memdoc_team ON memory_documents(team_id) WHERE team_id IS NOT NULL`},
+		{name: "idx_mem_agent_user", ddl: `CREATE INDEX IF NOT EXISTS idx_mem_agent_user ON memory_chunks(agent_id, user_id)`},
+		{name: "idx_mem_global", ddl: `CREATE INDEX IF NOT EXISTS idx_mem_global ON memory_chunks(agent_id) WHERE user_id IS NULL`},
+		{name: "idx_mem_document", ddl: `CREATE INDEX IF NOT EXISTS idx_mem_document ON memory_chunks(document_id)`},
+		{name: "idx_memchunk_team", ddl: `CREATE INDEX IF NOT EXISTS idx_memchunk_team ON memory_chunks(team_id) WHERE team_id IS NOT NULL`},
+		{name: "idx_sessions_tenant_session_key", ddl: `CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_tenant_session_key ON sessions(tenant_id, session_key)`},
+		{name: "idx_vault_docs_team_chat", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_docs_team_chat ON vault_documents(team_id, chat_id) WHERE team_id IS NOT NULL`},
+		{name: "idx_vault_docs_basename", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_docs_basename ON vault_documents(tenant_id, path_basename)`},
+		{name: "idx_vault_links_source", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_links_source ON vault_links(json_extract(metadata, '$.source')) WHERE json_extract(metadata, '$.source') IS NOT NULL`},
+		{name: "idx_vault_docs_delegation", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_docs_delegation ON vault_documents(json_extract(metadata, '$.delegation_id')) WHERE json_extract(metadata, '$.delegation_id') IS NOT NULL`},
+		{name: "idx_tta_tenant_basename", ddl: `CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tenant_id, base_name)`},
+		{name: "idx_episodic_recall_unpromoted", ddl: `CREATE INDEX IF NOT EXISTS idx_episodic_recall_unpromoted ON episodic_summaries(agent_id, user_id, recall_score DESC) WHERE promoted_at IS NULL`},
+		{name: "idx_kg_entities_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_entities_current ON kg_entities(agent_id, user_id) WHERE valid_until IS NULL`},
+		{name: "idx_kg_relations_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_relations_current ON kg_relations(agent_id, user_id) WHERE valid_until IS NULL`},
+	}
+	for _, repair := range indexes {
+		ok, err := sqliteIndexExists(db, repair.name)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		if _, err := db.Exec(repair.ddl); err != nil {
+			return fmt.Errorf("repair sqlite index %s: %w", repair.name, err)
+		}
+		slog.Info("sqlite schema repaired", "index", repair.name)
+	}
+
+	tables := []sqliteTableRepair{
+		{name: "memory_chunks_fts_precise", ddl: `CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_precise USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+)`},
+		{name: "memory_chunks_fts_trigram", ddl: `CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(
+    tenant_id UNINDEXED,
+    agent_id UNINDEXED,
+    user_id UNINDEXED,
+    document_id UNINDEXED,
+    chunk_id UNINDEXED,
+    path,
+    text,
+    start_line UNINDEXED,
+    end_line UNINDEXED,
+    tokenize = 'trigram'
+)`},
+	}
+	for _, repair := range tables {
+		ok, err := sqliteTableExists(db, repair.name)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		if _, err := db.Exec(repair.ddl); err != nil {
+			return fmt.Errorf("repair sqlite table %s: %w", repair.name, err)
+		}
+		slog.Info("sqlite schema repaired", "table", repair.name)
+	}
+
+	return nil
+}
+
+func sqliteColumnExists(db *sql.DB, table, column string) (bool, error) {
+	var name string
+	err := db.QueryRow(
+		fmt.Sprintf(`SELECT name FROM pragma_table_info('%s') WHERE name = ? LIMIT 1`, table),
+		column,
+	).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return name == column, nil
+}
+
+func sqliteIndexExists(db *sql.DB, indexName string) (bool, error) {
+	var name string
+	err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ? LIMIT 1`, indexName).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return name == indexName, nil
+}
+
+func sqliteTableExists(db *sql.DB, tableName string) (bool, error) {
+	var name string
+	err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = ? LIMIT 1`, tableName).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return name == tableName, nil
 }
 
 // seedMasterTenant ensures the master tenant row and the local bootstrap

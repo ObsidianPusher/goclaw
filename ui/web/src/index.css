@@ -5,6 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --goclaw-page-scale: 1;
   --background: oklch(0.97 0.005 80);
   --foreground: oklch(0.17 0.02 55);
   --card: oklch(1 0 0);
@@ -162,6 +163,17 @@
   #root {
     height: 100%;
     min-height: 100%;
+  }
+  body {
+    zoom: var(--goclaw-page-scale);
+  }
+  @supports not (zoom: 1) {
+    body {
+      transform: scale(var(--goclaw-page-scale));
+      transform-origin: 0 0;
+      width: calc(100% / var(--goclaw-page-scale));
+      min-height: calc(100% / var(--goclaw-page-scale));
+    }
   }
   button,
   input,

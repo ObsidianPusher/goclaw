@@ -16,6 +16,28 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
+func cloneMessages(msgs []providers.Message) []providers.Message {
+	if len(msgs) == 0 {
+		return []providers.Message{}
+	}
+	out := make([]providers.Message, len(msgs))
+	copy(out, msgs)
+	return out
+}
+
+func runtimeContextMessages(data *store.SessionData) []providers.Message {
+	if data == nil {
+		return nil
+	}
+	if len(data.ContextMessages) > 0 {
+		return cloneMessages(data.ContextMessages)
+	}
+	if len(data.Messages) > 0 {
+		return cloneMessages(data.Messages)
+	}
+	return []providers.Message{}
+}
+
 // PGSessionStore implements store.SessionStore backed by Postgres.
 type PGSessionStore struct {
 	db *sql.DB
@@ -34,7 +56,15 @@ func NewPGSessionStore(db *sql.DB) *PGSessionStore {
 	}
 	s.migrateLegacyWSKeys()
 	s.migrateUUIDSessionKeys()
+	s.ensureContextMessagesColumn()
 	return s
+}
+
+func (s *PGSessionStore) ensureContextMessagesColumn() {
+	_, _ = s.db.ExecContext(context.Background(), `
+		ALTER TABLE sessions
+		ADD COLUMN IF NOT EXISTS context_messages JSONB NOT NULL DEFAULT '[]'
+	`)
 }
 
 // migrateLegacyWSKeys renames old WS session keys from non-canonical format
@@ -124,10 +154,11 @@ func (s *PGSessionStore) GetOrCreate(ctx context.Context, key string) *store.Ses
 	// Create new
 	now := time.Now()
 	data = &store.SessionData{
-		Key:      key,
-		Messages: []providers.Message{},
-		Created:  now,
-		Updated:  now,
+		Key:             key,
+		Messages:        []providers.Message{},
+		ContextMessages: []providers.Message{},
+		Created:         now,
+		Updated:         now,
 	}
 
 	// Extract team_id from team session keys (agent:{agentId}:team:{teamId}:{chatId}).
@@ -142,9 +173,9 @@ func (s *PGSessionStore) GetOrCreate(ctx context.Context, key string) *store.Ses
 
 	msgsJSON, _ := json.Marshal([]providers.Message{})
 	s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, session_key, messages, created_at, updated_at, team_id, tenant_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
-		uuid.Must(uuid.NewV7()), key, msgsJSON, now, now, teamID, tenantIDForInsert(ctx),
+		`INSERT INTO sessions (id, session_key, messages, context_messages, created_at, updated_at, team_id, tenant_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (tenant_id, session_key) DO NOTHING`,
+		uuid.Must(uuid.NewV7()), key, msgsJSON, msgsJSON, now, now, teamID, tenantIDForInsert(ctx),
 	)
 
 	return data
@@ -186,14 +217,17 @@ func (s *PGSessionStore) AddMessage(ctx context.Context, key string, msg provide
 
 	data := s.getOrInit(ctx, key)
 	data.Messages = append(data.Messages, msg)
+	if len(data.ContextMessages) == 0 && len(data.Messages) > 0 {
+		data.ContextMessages = cloneMessages(data.Messages[:len(data.Messages)-1])
+	}
+	data.ContextMessages = append(data.ContextMessages, msg)
 	data.Updated = time.Now()
 }
 
 func (s *PGSessionStore) GetHistory(ctx context.Context, key string) []providers.Message {
 	s.mu.RLock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		msgs := make([]providers.Message, len(data.Messages))
-		copy(msgs, data.Messages)
+		msgs := runtimeContextMessages(data)
 		s.mu.RUnlock()
 		return msgs
 	}
@@ -205,8 +239,7 @@ func (s *PGSessionStore) GetHistory(ctx context.Context, key string) []providers
 
 	// Double-check after acquiring write lock
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
-		msgs := make([]providers.Message, len(data.Messages))
-		copy(msgs, data.Messages)
+		msgs := runtimeContextMessages(data)
 		return msgs
 	}
 
@@ -215,9 +248,31 @@ func (s *PGSessionStore) GetHistory(ctx context.Context, key string) []providers
 		return nil
 	}
 	s.cache[sessionCacheKey(ctx, key)] = data
-	msgs := make([]providers.Message, len(data.Messages))
-	copy(msgs, data.Messages)
-	return msgs
+	return runtimeContextMessages(data)
+}
+
+func (s *PGSessionStore) GetTranscript(ctx context.Context, key string) []providers.Message {
+	s.mu.RLock()
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		msgs := cloneMessages(data.Messages)
+		s.mu.RUnlock()
+		return msgs
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		return cloneMessages(data.Messages)
+	}
+
+	data := s.loadFromDB(ctx, key)
+	if data == nil {
+		return nil
+	}
+	s.cache[sessionCacheKey(ctx, key)] = data
+	return cloneMessages(data.Messages)
 }
 
 func (s *PGSessionStore) GetSummary(ctx context.Context, key string) string {

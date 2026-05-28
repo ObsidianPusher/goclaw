@@ -97,7 +97,7 @@
       "sessions": "Session",
       "messaging": "Nhắn tin",
       "scheduling": "Lập lịch",
-      "subagents": "Agent",
+
       "skills": "Skill",
       "delegation": "Ủy quyền",
       "teams": "Nhóm"
@@ -202,7 +202,6 @@
       "sessions_send": "Gửi tin nhắn vào phiên chat đang hoạt động thay mặt agent",
       "message": "Gửi tin nhắn chủ động đến người dùng trên kênh đã kết nối (Telegram, Discord, v.v.)",
       "cron": "Lên lịch hoặc quản lý tác vụ định kỳ bằng biểu thức cron, thời gian cụ thể hoặc khoảng thời gian",
-      "spawn": "Tạo subagent cho công việc nền",
       "skill_search": "Tìm kiếm skill khả dụng theo từ khóa hoặc mô tả để tìm khả năng phù hợp",
       "use_skill": "Kích hoạt skill để sử dụng khả năng chuyên biệt (đánh dấu tracing)",
       "team_tasks": "Xem, tạo, cập nhật và hoàn thành tác vụ trên bảng tác vụ nhóm"

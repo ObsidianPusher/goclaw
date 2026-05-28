@@ -43,13 +43,11 @@ func inferMetadata(name string) ToolMetadata {
 	switch {
 	case name == "read_file" || name == "list_files" || name == "read_image" ||
 		name == "read_audio" || name == "read_video" || name == "read_document" ||
-		name == "memory_search" || name == "memory_get" || name == "memory_expand" ||
+		name == "memory_list" || name == "memory_search" || name == "memory_get" || name == "memory_put" || name == "memory_delete" || name == "memory_expand" ||
 		name == "skill_search" || name == "knowledge_graph_search" ||
 		name == "sessions_list" || name == "session_status" || name == "sessions_history" ||
 		name == "datetime" || name == "web_search" || name == "web_fetch":
 		meta.Capabilities = []ToolCapability{CapReadOnly}
-	case name == "spawn":
-		meta.Capabilities = []ToolCapability{CapAsync}
 	default:
 		meta.Capabilities = []ToolCapability{CapMutating}
 	}

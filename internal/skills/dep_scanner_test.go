@@ -52,7 +52,6 @@ name: sample
 deps:
   - pip:psycopg2-binary
   - pip:requests>=2.31
-  - system:ffmpeg
 ---
 `)
 	// Auto-scan would pick up 'numpy' but manifest overrides.
@@ -67,8 +66,8 @@ deps:
 	if !slices.Equal(got.RequiresPython, wantPy) {
 		t.Errorf("RequiresPython = %v, want %v (auto-scanned numpy should be overridden)", got.RequiresPython, wantPy)
 	}
-	if !slices.Contains(got.Requires, "ffmpeg") {
-		t.Errorf("system ffmpeg missing: %v", got.Requires)
+	if len(got.Requires) != 0 {
+		t.Errorf("Requires should be empty for plugin-only manifests, got %v", got.Requires)
 	}
 	// Auto-scan numpy must NOT leak through when explicit is set.
 	if slices.Contains(got.RequiresPython, "numpy") {

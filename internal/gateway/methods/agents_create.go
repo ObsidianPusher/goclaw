@@ -39,7 +39,6 @@ func (m *AgentsMethods) handleCreate(ctx context.Context, client *gateway.Client
 		// Per-agent config overrides
 		ToolsConfig      json.RawMessage `json:"tools_config,omitempty"`
 		SubagentsConfig  json.RawMessage `json:"subagents_config,omitempty"`
-		SandboxConfig    json.RawMessage `json:"sandbox_config,omitempty"`
 		MemoryConfig     json.RawMessage `json:"memory_config,omitempty"`
 		CompactionConfig json.RawMessage `json:"compaction_config,omitempty"`
 		ContextPruning   json.RawMessage `json:"context_pruning,omitempty"`
@@ -140,12 +139,11 @@ func (m *AgentsMethods) handleCreate(ctx context.Context, client *gateway.Client
 			MaxToolIterations: params.MaxToolIterations,
 			BudgetMonthlyCents: params.BudgetCents,
 			Status:           store.AgentStatusActive,
-			ToolsConfig:      params.ToolsConfig,
-			SubagentsConfig:  params.SubagentsConfig,
-			SandboxConfig:    params.SandboxConfig,
-			MemoryConfig:     params.MemoryConfig,
-			CompactionConfig: params.CompactionConfig,
-			ContextPruning:   params.ContextPruning,
+			ToolsConfig:         params.ToolsConfig,
+			SubagentsConfig:     params.SubagentsConfig,
+			MemoryConfig:        config.NormalizeMemoryConfigJSON(params.MemoryConfig),
+			CompactionConfig:    params.CompactionConfig,
+			ContextPruning:      params.ContextPruning,
 			OtherConfig:         params.OtherConfig,
 			Emoji:               params.Emoji,
 			AgentDescription:    params.AgentDescription,

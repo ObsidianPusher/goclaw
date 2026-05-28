@@ -168,7 +168,7 @@ func (r *Registry) Execute(ctx context.Context, name string, args map[string]any
 }
 
 // ExecuteWithContext runs a tool with channel/chat/session context and optional async callback.
-// peerKind is "direct" or "group" (used by spawn/subagent tools for session key building).
+// peerKind is "direct" or "group" (used by chat/session tools for session key building).
 // sessionKey is used to resolve sandbox scope (used by SandboxAware tools).
 //
 // Context values are injected into ctx so tools can read them without mutable fields,
@@ -193,7 +193,6 @@ func (r *Registry) ExecuteWithContext(ctx context.Context, name string, args map
 		ctx = WithToolPeerKind(ctx, peerKind)
 	}
 	if sessionKey != "" {
-		ctx = WithToolSandboxKey(ctx, sessionKey)
 		ctx = WithToolSessionKey(ctx, sessionKey)
 	}
 	if asyncCB != nil {

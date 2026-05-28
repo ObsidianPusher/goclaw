@@ -24,55 +24,38 @@ func TestBuildSystemPrompt_TeamContextInjection(t *testing.T) {
 		wantNotIn []string
 	}{
 		{
-			name: "leader inbound chat — team sections present, no spawn",
+			name: "leader inbound chat — team sections present",
 			cfg: SystemPromptConfig{
 				IsTeamContext: true,
-				HasSpawn:      true,
-				ToolNames:     []string{"team_tasks", "spawn", "read_file"},
+				ToolNames:     []string{"team_tasks", "read_file"},
 				TeamWorkspace: "/app/workspace/teams/test",
 				TeamMembers:   teamMembers,
 				ContextFiles:  []bootstrap.ContextFile{teamMD},
 				AgentType:     store.AgentTypePredefined,
 			},
 			wantIn:    []string{"Team Shared Workspace", "Team Members"},
-			wantNotIn: []string{"Sub-Agent Spawning"},
 		},
 		{
-			name: "member-only inbound chat — spawn present, no team sections",
-			cfg: SystemPromptConfig{
-				IsTeamContext: false,
-				HasSpawn:      true,
-				ToolNames:     []string{"spawn", "read_file"},
-				ContextFiles:  []bootstrap.ContextFile{},
-				AgentType:     store.AgentTypePredefined,
-			},
-			wantIn:    []string{"Sub-Agent Spawning"},
-			wantNotIn: []string{"Team Shared Workspace", "Team Members"},
-		},
-		{
-			name: "team dispatch (member) — team sections present, no spawn",
+			name: "team dispatch (member) — team sections present",
 			cfg: SystemPromptConfig{
 				IsTeamContext: true,
-				HasSpawn:      true,
-				ToolNames:     []string{"team_tasks", "spawn", "read_file"},
+				ToolNames:     []string{"team_tasks", "read_file"},
 				TeamWorkspace: "/app/workspace/teams/test",
 				TeamMembers:   teamMembers,
 				ContextFiles:  []bootstrap.ContextFile{teamMD},
 				AgentType:     store.AgentTypePredefined,
 			},
 			wantIn:    []string{"Team Shared Workspace", "Team Members"},
-			wantNotIn: []string{"Sub-Agent Spawning"},
 		},
 		{
-			name: "solo agent (no team) — spawn present, availability note",
+			name: "solo agent (no team) — availability note",
 			cfg: SystemPromptConfig{
 				IsTeamContext: false,
-				HasSpawn:      true,
-				ToolNames:     []string{"spawn", "read_file"},
+				ToolNames:     []string{"read_file"},
 				ContextFiles:  []bootstrap.ContextFile{availMD},
 				AgentType:     store.AgentTypeOpen,
 			},
-			wantIn:    []string{"Sub-Agent Spawning", "NOT part of any team"},
+			wantIn:    []string{"NOT part of any team"},
 			wantNotIn: []string{"Team Shared Workspace", "Team Members"},
 		},
 		{
@@ -80,7 +63,6 @@ func TestBuildSystemPrompt_TeamContextInjection(t *testing.T) {
 			cfg: SystemPromptConfig{
 				IsTeamContext: true,
 				IsBootstrap:   true,
-				HasSpawn:      true,
 				ToolNames:     []string{"write_file"},
 				TeamWorkspace: "/app/workspace/teams/test",
 				TeamMembers:   teamMembers,
@@ -90,25 +72,23 @@ func TestBuildSystemPrompt_TeamContextInjection(t *testing.T) {
 				},
 				AgentType: store.AgentTypeOpen,
 			},
-			wantNotIn: []string{"Team Shared Workspace", "Sub-Agent Spawning"},
+			wantNotIn: []string{"Team Shared Workspace"},
 		},
 		{
-			name: "member + minimal mode (subagent) — no team, no spawn",
+			name: "member + minimal mode — no team",
 			cfg: SystemPromptConfig{
 				IsTeamContext: false,
-				HasSpawn:      false,
 				Mode:          PromptMinimal,
 				ToolNames:     []string{"read_file"},
 				ContextFiles:  []bootstrap.ContextFile{},
 				AgentType:     store.AgentTypePredefined,
 			},
-			wantNotIn: []string{"Team Shared Workspace", "Sub-Agent Spawning", "Team Members"},
+			wantNotIn: []string{"Team Shared Workspace", "Team Members"},
 		},
 		{
-			name: "leader + no spawn tool — team present, no spawn section",
+			name: "leader + no delegation tool — team present",
 			cfg: SystemPromptConfig{
 				IsTeamContext: true,
-				HasSpawn:      false,
 				ToolNames:     []string{"team_tasks", "read_file"},
 				TeamWorkspace: "/app/workspace/teams/test",
 				TeamMembers:   teamMembers,
@@ -116,19 +96,6 @@ func TestBuildSystemPrompt_TeamContextInjection(t *testing.T) {
 				AgentType:     store.AgentTypePredefined,
 			},
 			wantIn:    []string{"Team Shared Workspace", "Team Members"},
-			wantNotIn: []string{"Sub-Agent Spawning"},
-		},
-		{
-			name: "member-only with spawn — spawn guidance present",
-			cfg: SystemPromptConfig{
-				IsTeamContext: false,
-				HasSpawn:      true,
-				ToolNames:     []string{"spawn", "read_file", "write_file"},
-				ContextFiles:  []bootstrap.ContextFile{},
-				AgentType:     store.AgentTypeOpen,
-			},
-			wantIn:    []string{"Sub-Agent Spawning", "MUST spawn one per item"},
-			wantNotIn: []string{"Team Shared Workspace"},
 		},
 	}
 

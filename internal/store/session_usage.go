@@ -19,6 +19,8 @@ const (
 	SessionMetadataKeyLastPromptTokens = "last_prompt_tokens"
 	// SessionMetadataKeyLastMessageCount stores the message count used for the previous prompt.
 	SessionMetadataKeyLastMessageCount = "last_message_count"
+	// SessionMetadataKeyWorkspacePath stores the resolved workspace path used by the session.
+	SessionMetadataKeyWorkspacePath = "workspace_path"
 )
 
 // SessionUsageStats is the single source of truth for persisted context usage.
@@ -46,8 +48,13 @@ func BuildSessionUsageStats(session *SessionData) SessionUsageStats {
 		return SessionUsageStats{}
 	}
 
+	messages := session.ContextMessages
+	if len(messages) == 0 {
+		messages = session.Messages
+	}
+
 	stats := SessionUsageStats{
-		EstimatedTokens: EstimateSessionUsageTokens(session.Messages, session.Summary),
+		EstimatedTokens: EstimateSessionUsageTokens(messages, session.Summary),
 		ContextWindow:   session.ContextWindow,
 		CompactionCount: session.CompactionCount,
 	}

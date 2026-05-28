@@ -725,17 +725,6 @@
     "advancedDesc": "质量保证和自定义配置"
   },
   "configSections": {
-    "subagents": {
-      "title": "子Agent",
-      "description": "控制子Agent生成限制和行为",
-      "maxConcurrent": "最大并发数",
-      "maxSpawnDepth": "最大生成深度",
-      "maxChildrenPerAgent": "每Agent最大子数",
-      "archiveAfter": "归档时间（分钟）",
-      "maxRetries": "最大重试次数",
-      "modelOverride": "模型覆盖",
-      "inheritFromAgent": "（继承自Agent）"
-    },
     "toolPolicy": {
       "title": "工具策略",
       "description": "控制此Agent可以使用哪些工具",
@@ -759,13 +748,10 @@
       "sharedUsers": "共享用户",
       "sharedUsersTip": "始终共享工作区的特定用户ID。格式：channel:userId（例如 telegram:386246614）",
       "userIdPlaceholder": "输入用户ID（例如 telegram:386246614）",
-      "warning": "启用共享后，所有共享用户可以读写同一工作区目录中的文件。记忆共享单独控制。上下文文件仍按用户隔离。",
-      "memoryGroupLabel": "记忆与知识图谱",
-      "memoryGroupDescription": "控制用户之间的记忆和知识图谱隔离",
+      "warning": "启用共享后，所有共享用户可以读写同一工作区目录中的文件。上下文文件仍按用户隔离。",
+      "sharedDataGroupLabel": "知识图谱与会话",
+      "sharedDataGroupDescription": "控制用户之间的共享数据行为",
       "folderGroupLabel": "工作区文件夹",
-      "shareMemory": "共享记忆",
-      "shareMemoryTip": "所有用户访问相同的记忆存储。关闭时，每个用户拥有独立的记忆空间。知识图谱共享在下方单独控制。",
-      "shareMemoryNote": "切换不会迁移数据——切换到共享模式后，现有的用户独立记忆将无法访问。",
       "shareKG": "共享知识图谱",
       "shareKGTip": "所有用户访问相同的知识图谱。关闭时，每个用户拥有独立的知识图谱，读取操作会回退到全局规范数据。",
       "shareKGNote": "切换不会迁移数据——切换到共享模式后，现有的用户独立知识图谱实体将无法访问。",
@@ -816,9 +802,15 @@
     },
     "memory": {
       "title": "记忆",
-      "description": "语义记忆搜索和嵌入配置",
+      "description": "语义记忆搜索和自动注入配置",
       "enabled": "已启用",
       "enabledTip": "启用或禁用此Agent的记忆系统。",
+      "autoInjectEnabled": "自动注入",
+      "autoInjectEnabledTip": "将相关记忆自动拼接到系统提示词中。",
+      "autoInjectThreshold": "注入阈值",
+      "autoInjectThresholdTip": "相关性分数达到该阈值后才会注入记忆。",
+      "autoInjectMaxTokens": "注入上限 (tokens)",
+      "autoInjectMaxTokensTip": "为自动注入的记忆内容预留的最大 token 数。",
       "maxChunkLen": "最大块长度",
       "maxChunkLenTip": "每个记忆块的最大字符数。留空使用系统默认值。",
       "chunkOverlap": "块重叠",
@@ -826,11 +818,7 @@
       "maxResults": "最大结果数",
       "maxResultsTip": "每次搜索返回的最大记忆条目数。",
       "minScore": "最低分数",
-      "minScoreTip": "搜索结果的最低相关性分数阈值。",
-      "vectorWeight": "向量权重",
-      "vectorWeightTip": "混合搜索中语义相似度的权重。",
-      "textWeight": "文本权重",
-      "textWeightTip": "混合搜索中关键词相似度的权重。"
+      "minScoreTip": "搜索结果的最低相关性分数阈值。"
     },
     "dreaming": {
       "title": "Dreaming（记忆整合）",

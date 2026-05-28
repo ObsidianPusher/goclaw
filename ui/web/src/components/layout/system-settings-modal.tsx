@@ -28,6 +28,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
   const { t } = useTranslation("system-settings");
   const http = useHttp();
   const { providers } = useProviders();
+  const embeddingConfigEnabled = false;
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -102,8 +103,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
 
   useEffect(() => { resetEmb(); }, [embProvider, embModel, resetEmb]);
 
-  const embChanged = embProvider !== init.embProvider || embModel !== init.embModel;
-  const embVerified = embResult?.valid === true;
+  const embChanged = embeddingConfigEnabled && (embProvider !== init.embProvider || embModel !== init.embModel);
+  const embVerified = !embeddingConfigEnabled || embResult?.valid === true;
   const saveDisabled = saving || (embChanged && !embVerified);
   const selectedEmbProviderData = providers.find((p) => p.name === embProvider);
   const embExtraModels = selectedEmbProviderData ? (EMBEDDING_MODELS[selectedEmbProviderData.provider_type] ?? DEFAULT_EMBEDDING_MODELS) : DEFAULT_EMBEDDING_MODELS;
@@ -112,10 +113,12 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
     setSaving(true);
     try {
       const updates: Record<string, string> = {};
-      if (embProvider !== init.embProvider) updates["embedding.provider"] = embProvider;
-      if (embModel !== init.embModel) updates["embedding.model"] = embModel;
-      if (embMaxChunkLen !== init.embMaxChunkLen) updates["embedding.max_chunk_len"] = embMaxChunkLen;
-      if (embChunkOverlap !== init.embChunkOverlap) updates["embedding.chunk_overlap"] = embChunkOverlap;
+      if (embeddingConfigEnabled) {
+        if (embProvider !== init.embProvider) updates["embedding.provider"] = embProvider;
+        if (embModel !== init.embModel) updates["embedding.model"] = embModel;
+        if (embMaxChunkLen !== init.embMaxChunkLen) updates["embedding.max_chunk_len"] = embMaxChunkLen;
+        if (embChunkOverlap !== init.embChunkOverlap) updates["embedding.chunk_overlap"] = embChunkOverlap;
+      }
       if (toolStatus !== init.toolStatus) updates["gateway.tool_status"] = String(toolStatus);
       if (blockReply !== init.blockReply) updates["gateway.block_reply"] = String(blockReply);
       if (intentClassify !== init.intentClassify) updates["gateway.intent_classify"] = String(intentClassify);
@@ -158,6 +161,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
         ) : (
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto -mx-4 px-4 sm:-mx-6 sm:px-6">
             <SystemSettingsEmbeddingCard
+              disabled={!embeddingConfigEnabled}
               embProvider={embProvider} setEmbProvider={setEmbProvider}
               embModel={embModel} setEmbModel={setEmbModel}
               embMaxChunkLen={embMaxChunkLen} setEmbMaxChunkLen={setEmbMaxChunkLen}
@@ -215,7 +219,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
 
         {/* Footer */}
         <div className="flex flex-col gap-3 border-t pt-4 shrink-0">
-          {embChanged && !embVerified && (
+          {embeddingConfigEnabled && embChanged && !embVerified && (
             <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />{t("embedding.verifyRequired")}
             </p>

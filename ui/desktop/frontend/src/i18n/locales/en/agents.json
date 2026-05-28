@@ -112,7 +112,7 @@
       "title": "Orchestration",
       "delegateTargets": "Delegate Targets",
       "team": "Team",
-      "noDelegates": "Standard spawn mode — no delegation configured"
+      "noDelegates": "Standalone mode — no delegation configured"
     },
     "evolutionTab": {
       "notEnabled": "Evolution not enabled",
@@ -336,16 +336,6 @@
     "advancedDesc": "Quality assurance and custom configuration"
   },
   "configSections": {
-    "subagents": {
-      "title": "Subagents",
-      "description": "Controls sub-agent spawning limits and behavior",
-      "maxConcurrent": "Max Concurrent",
-      "maxSpawnDepth": "Max Spawn Depth",
-      "maxChildrenPerAgent": "Max Children Per Agent",
-      "archiveAfter": "Archive After (minutes)",
-      "modelOverride": "Model Override",
-      "inheritFromAgent": "(inherit from agent)"
-    },
     "toolPolicy": {
       "title": "Tool Policy",
       "description": "Control which tools this agent can use",
@@ -370,11 +360,15 @@
       "sharedUsersTip": "Specific user IDs that always share workspace regardless of DM/Group settings. Format: channel:userId (e.g. telegram:386246614)",
       "userIdPlaceholder": "Enter user ID (e.g. telegram:386246614)",
       "warning": "When sharing is enabled, all shared users can read and write files in the same workspace directory. Memory sharing is controlled separately. Context files remain isolated per user.",
-      "memoryGroupLabel": "Memory & Knowledge Graph",
+      "sharedDataGroupLabel": "Memory & Knowledge Graph",
+      "sharedDataGroupDescription": "Control shared memory and knowledge graph behavior between users",
       "folderGroupLabel": "Workspace Folders",
-      "shareMemory": "Shared Memory & KG",
-      "shareMemoryTip": "All users access the same memory and knowledge graph. Independent of workspace folder sharing. When off, each user has their own isolated memory space.",
-      "shareMemoryNote": "Toggling this does not migrate data — existing per-user memories become inaccessible in shared mode."
+      "shareKG": "Shared Knowledge Graph",
+      "shareKGTip": "All users access the same knowledge graph. When off, each user has their own isolated KG space.",
+      "shareKGNote": "Toggling this does not migrate data — existing per-user KG entries become inaccessible in shared mode.",
+      "shareSessions": "Shared Sessions",
+      "shareSessionsTip": "Allow agents to access sessions across users. When off, sessions stay isolated per user.",
+      "shareSessionsNote": "Toggling this does not migrate data — existing per-user sessions become inaccessible in shared mode."
     },
     "compaction": {
       "title": "Compaction",
@@ -416,9 +410,15 @@
     },
     "memory": {
       "title": "Memory",
-      "description": "Semantic memory search and embedding configuration",
+      "description": "Semantic memory search and auto-inject configuration",
       "enabled": "Enabled",
       "enabledTip": "Enable or disable the memory system for this agent.",
+      "autoInjectEnabled": "Auto Inject",
+      "autoInjectEnabledTip": "Automatically append relevant memory to the system prompt.",
+      "autoInjectThreshold": "Inject Threshold",
+      "autoInjectThresholdTip": "Only inject memory when relevance reaches this score.",
+      "autoInjectMaxTokens": "Inject Limit (tokens)",
+      "autoInjectMaxTokensTip": "Maximum token budget reserved for injected memory.",
       "maxChunkLen": "Max Chunk Length",
       "maxChunkLenTip": "Maximum characters per memory chunk. Leave empty for system default.",
       "chunkOverlap": "Chunk Overlap",
@@ -426,11 +426,7 @@
       "maxResults": "Max Results",
       "maxResultsTip": "Maximum memory entries returned per search query.",
       "minScore": "Min Score",
-      "minScoreTip": "Minimum relevance score for search results.",
-      "vectorWeight": "Vector Weight",
-      "vectorWeightTip": "Weight for semantic similarity in hybrid search.",
-      "textWeight": "Text Weight",
-      "textWeightTip": "Weight for keyword similarity in hybrid search."
+      "minScoreTip": "Minimum relevance score for search results."
     },
     "thinking": {
       "title": "Extended Thinking",

@@ -5,14 +5,13 @@ package sqlitestore
 import (
 	"database/sql"
 	"sync"
-	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
 // SQLiteMemoryStore implements store.MemoryStore backed by SQLite.
 // Vector search is not available in the Lite edition (VectorSearch: false).
-// FTS uses simple LIKE queries instead of tsvector.
+// FTS uses SQLite FTS5 trigram plus LIKE fallback for short queries.
 type SQLiteMemoryStore struct {
 	db       *sql.DB
 	provider store.EmbeddingProvider
@@ -34,7 +33,7 @@ func DefaultSQLiteMemoryConfig() SQLiteMemoryConfig {
 	return SQLiteMemoryConfig{
 		MaxChunkLen:  1000,
 		ChunkOverlap: 200,
-		MaxResults:   6,
+		MaxResults:   5,
 		TextWeight:   1.0,
 		VectorWeight: 0.0, // no vector search in SQLite edition
 	}
@@ -73,11 +72,11 @@ func (s *SQLiteMemoryStore) chunkConfig() (maxLen, overlap int) {
 func (s *SQLiteMemoryStore) Close() error { return nil }
 
 // scanDocumentRow scans (path, hash, user_id, updated_at) into DocumentInfo.
-func scanDocumentRow(path, hash string, uid *string, updatedAt time.Time) store.DocumentInfo {
+func scanDocumentRow(path, hash string, uid *string, updatedAt sqliteTime) store.DocumentInfo {
 	info := store.DocumentInfo{
 		Path:      path,
 		Hash:      hash,
-		UpdatedAt: updatedAt.UnixMilli(),
+		UpdatedAt: updatedAt.Time.UnixMilli(),
 	}
 	if uid != nil {
 		info.UserID = *uid

@@ -4,7 +4,6 @@ import type {
   CompactionConfig,
   ContextPruningConfig,
   ReasoningOverrideMode,
-  SandboxConfig,
   WorkspaceSharingConfig,
 } from "@/types/agent";
 import {
@@ -33,8 +32,6 @@ export interface AdvancedDialogState {
   comp: CompactionConfig;
   pruneEnabled: boolean;
   prune: ContextPruningConfig;
-  sbEnabled: boolean;
-  sb: SandboxConfig;
 }
 
 export function deriveState(
@@ -99,8 +96,6 @@ export function deriveState(
     comp: agent.compaction_config ?? {},
     pruneEnabled: agent.context_pruning?.mode === "cache-ttl",
     prune: agent.context_pruning ?? {},
-    sbEnabled: agent.sandbox_config != null,
-    sb: agent.sandbox_config ?? {},
   };
 }
 
@@ -120,8 +115,6 @@ export interface BuildAdvancedUpdatePayloadParams {
   comp: CompactionConfig;
   pruneEnabled: boolean;
   prune: ContextPruningConfig;
-  sbEnabled: boolean;
-  sb: SandboxConfig;
 }
 
 export function buildAdvancedUpdatePayload(
@@ -131,7 +124,7 @@ export function buildAdvancedUpdatePayload(
     agent, currentProvider, providersLoading, providerModelsLoading,
     expertReasoningAvailable, reasoningMode, reasoningEffort, reasoningExpert,
     reasoningFallback, thinkingLevel, chatgptRouting, wsSharing,
-    comp, pruneEnabled, prune, sbEnabled, sb,
+    comp, pruneEnabled, prune,
   } = params;
 
   const routingPayload = buildAgentOtherConfigWithChatGPTOAuthRouting(
@@ -148,7 +141,6 @@ export function buildAdvancedUpdatePayload(
     context_pruning: pruneEnabled
       ? { mode: "cache-ttl", ...prune }
       : { mode: "off" },
-    sandbox_config: sbEnabled ? sb : null,
     ...routingPayload,
   };
 
@@ -175,7 +167,6 @@ export function buildAdvancedUpdatePayload(
     wsSharing.shared_dm ||
     wsSharing.shared_group ||
     (wsSharing.shared_users?.length ?? 0) > 0 ||
-    wsSharing.share_memory ||
     wsSharing.share_knowledge_graph ||
     wsSharing.share_sessions
   ) {

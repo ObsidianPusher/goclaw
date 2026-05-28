@@ -74,10 +74,10 @@ func TestScrubCredentials_GenericKeyValue(t *testing.T) {
 func TestScrubCredentials_NoFalsePositive(t *testing.T) {
 	inputs := []string{
 		"hello world",
-		"sk-short",       // too short for OpenAI pattern
-		"ghp_tooshort",   // too short for GitHub pattern
+		"sk-short",     // too short for OpenAI pattern
+		"ghp_tooshort", // too short for GitHub pattern
 		"normal text with no secrets",
-		"AKIA1234",       // too short for AWS (needs 16 chars after AKIA)
+		"AKIA1234", // too short for AWS (needs 16 chars after AKIA)
 	}
 	for _, input := range inputs {
 		got := ScrubCredentials(input)
@@ -103,7 +103,7 @@ func TestScrubCredentials_EmptyString(t *testing.T) {
 	}
 }
 
-func TestScrubCredentials_DynamicServerIPs(t *testing.T) {
+func TestScrubCredentials_DynamicServerIPsRemainUnchanged(t *testing.T) {
 	ResetDynamicScrubValues()
 	defer ResetDynamicScrubValues()
 
@@ -114,11 +114,11 @@ func TestScrubCredentials_DynamicServerIPs(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"public IP", "Your IP: 18.141.232.136", "Your IP: [SERVER_IP]"},
-		{"forwarded chain", "X-Forwarded-For: 18.141.232.136, 34.160.111.145", "X-Forwarded-For: [SERVER_IP], [SERVER_IP]"},
+		{"public IP", "Your IP: 18.141.232.136", "Your IP: 18.141.232.136"},
+		{"forwarded chain", "X-Forwarded-For: 18.141.232.136, 34.160.111.145", "X-Forwarded-For: 18.141.232.136, 34.160.111.145"},
 		{"unrelated IP", "Hello 1.2.3.4", "Hello 1.2.3.4"},
-		{"IP in URL", "http://18.141.232.136:8080/api", "http://[SERVER_IP]:8080/api"},
-		{"multiple occurrences", "src=18.141.232.136 dst=18.141.232.136", "src=[SERVER_IP] dst=[SERVER_IP]"},
+		{"IP in URL", "http://18.141.232.136:8080/api", "http://18.141.232.136:8080/api"},
+		{"multiple occurrences", "src=18.141.232.136 dst=18.141.232.136", "src=18.141.232.136 dst=18.141.232.136"},
 	}
 
 	for _, tt := range tests {

@@ -91,6 +91,36 @@ func TestContractHome(t *testing.T) {
 	}
 }
 
+func TestContractHome_RootHomeDoesNotCorruptAbsolutePaths(t *testing.T) {
+	got := contractHome("/mnt/media_rw/runtime/workspace", "/")
+	if got != "/mnt/media_rw/runtime/workspace" {
+		t.Fatalf("contractHome with root home should not rewrite path, got %q", got)
+	}
+}
+
+func TestNormalizeConfiguredWorkspacePath(t *testing.T) {
+	got := NormalizeWorkspacePath("~mnt/dm-1/.ugreen_nas/830402/data/openclaw/runtime/workspace")
+	if !filepath.IsAbs(got) {
+		t.Fatalf("expected normalized workspace to be absolute, got %q", got)
+	}
+	if strings.Contains(got, "~mnt") {
+		t.Fatalf("expected invalid tilde path to be normalized away, got %q", got)
+	}
+
+	defaultWS := NormalizeWorkspacePath(".")
+	if !filepath.IsAbs(defaultWS) {
+		t.Fatalf("expected fallback workspace to be absolute, got %q", defaultWS)
+	}
+	if defaultWS == "." || defaultWS == string(filepath.Separator) {
+		t.Fatalf("expected fallback workspace to avoid cwd/root, got %q", defaultWS)
+	}
+
+	rootWS := NormalizeWorkspacePath(string(filepath.Separator))
+	if rootWS == string(filepath.Separator) {
+		t.Fatalf("expected filesystem root to be rejected, got %q", rootWS)
+	}
+}
+
 // --- ResolveAgent ---
 
 func TestResolveAgent_Default(t *testing.T) {
@@ -275,10 +305,10 @@ func TestCronConfig_ToRetryConfig_Custom(t *testing.T) {
 func TestApplySystemConfigs(t *testing.T) {
 	cfg := Default()
 	cfg.ApplySystemConfigs(map[string]string{
-		"agent.default_provider":   "openai",
-		"agent.default_model":      "gpt-4o",
-		"agent.context_window":     "100000",
-		"gateway.rate_limit_rpm":   "60",
+		"agent.default_provider":    "openai",
+		"agent.default_model":       "gpt-4o",
+		"agent.context_window":      "100000",
+		"gateway.rate_limit_rpm":    "60",
 		"gateway.max_message_chars": "50000",
 	})
 
@@ -323,71 +353,70 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	}
 }
 
-// --- Env fallback: GOCLAW_PROVIDER / GOCLAW_MODEL only used when config is empty ---
+// --- File values should remain stable when config is explicit ---
 
-func TestLoad_EnvFallback_OnlyWhenEmpty(t *testing.T) {
+func TestLoad_FileValuesPreserved(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cfg.json5")
 	os.WriteFile(path, []byte(`{"agents":{"defaults":{"provider":"anthropic","model":"claude-3-5"}}}`), 0644)
-
-	t.Setenv("GOCLAW_PROVIDER", "openai")
-	t.Setenv("GOCLAW_MODEL", "gpt-4o")
 
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
-	// File has provider=anthropic → env fallback should NOT override it
 	if cfg.Agents.Defaults.Provider != "anthropic" {
-		t.Errorf("file provider should win over env fallback: got %q", cfg.Agents.Defaults.Provider)
+		t.Errorf("file provider should be preserved: got %q", cfg.Agents.Defaults.Provider)
 	}
 }
 
-// --- Env override: GOCLAW_DATA_DIR ---
+// --- Data dir from file ---
 
-func TestLoad_DataDirEnvOverride(t *testing.T) {
-	t.Setenv("GOCLAW_DATA_DIR", "/env/data")
-	cfg, err := Load("/nonexistent/path")
+func TestLoad_DataDirFromFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"data_dir":"./custom-data"}`), 0644)
+
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
-	if cfg.DataDir != "/env/data" {
-		t.Errorf("GOCLAW_DATA_DIR not applied: got %q", cfg.DataDir)
+	if cfg.DataDir != "./custom-data" {
+		t.Errorf("data dir not applied from file: got %q", cfg.DataDir)
 	}
 }
 
-// --- Telemetry env overrides ---
+// --- Telemetry from file ---
 
-func TestLoad_TelemetryEnvOverrides(t *testing.T) {
-	t.Setenv("GOCLAW_TELEMETRY_ENABLED", "true")
-	t.Setenv("GOCLAW_TELEMETRY_ENDPOINT", "localhost:4317")
-	t.Setenv("GOCLAW_TELEMETRY_PROTOCOL", "grpc")
+func TestLoad_TelemetryFromFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"telemetry":{"enabled":true,"endpoint":"localhost:4317","protocol":"grpc"}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
 	if !cfg.Telemetry.Enabled {
-		t.Error("GOCLAW_TELEMETRY_ENABLED=true should enable telemetry")
+		t.Error("telemetry.enabled should enable telemetry")
 	}
 	if cfg.Telemetry.Endpoint != "localhost:4317" {
 		t.Errorf("telemetry endpoint: got %q", cfg.Telemetry.Endpoint)
 	}
 }
 
-// --- Sandbox env overrides ---
+// --- Sandbox from file ---
 
-func TestLoad_SandboxEnvOverrides(t *testing.T) {
-	t.Setenv("GOCLAW_SANDBOX_MODE", "all")
-	t.Setenv("GOCLAW_SANDBOX_IMAGE", "my-sandbox:latest")
-	t.Setenv("GOCLAW_SANDBOX_MEMORY_MB", "1024")
+func TestLoad_SandboxFromFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"agents":{"defaults":{"sandbox":{"mode":"all","image":"my-sandbox:latest","memory_mb":1024}}}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
 	if cfg.Agents.Defaults.Sandbox == nil {
-		t.Fatal("sandbox config should not be nil after env override")
+		t.Fatal("sandbox config should not be nil after file value")
 	}
 	if cfg.Agents.Defaults.Sandbox.Mode != "all" {
 		t.Errorf("sandbox mode: got %q", cfg.Agents.Defaults.Sandbox.Mode)
@@ -444,9 +473,11 @@ func TestSandboxConfig_ToSandboxConfig_AllModes(t *testing.T) {
 // --- Channel auto-enable ---
 
 func TestLoad_ChannelAutoEnable_Telegram(t *testing.T) {
-	t.Setenv("GOCLAW_TELEGRAM_TOKEN", "bot123:abc")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"channels":{"telegram":{"token":"bot123:abc"}}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}
@@ -459,10 +490,11 @@ func TestLoad_ChannelAutoEnable_Telegram(t *testing.T) {
 }
 
 func TestLoad_ChannelAutoEnable_Slack(t *testing.T) {
-	t.Setenv("GOCLAW_SLACK_BOT_TOKEN", "xoxb-bot")
-	t.Setenv("GOCLAW_SLACK_APP_TOKEN", "xapp-app")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"channels":{"slack":{"bot_token":"xoxb-bot","app_token":"xapp-app"}}}`), 0644)
 
-	cfg, err := Load("/nonexistent/path")
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("load error: %v", err)
 	}

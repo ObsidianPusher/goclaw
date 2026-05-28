@@ -4,23 +4,23 @@ import "strings"
 
 // --- Hint messages for LLM consumption ---
 
-const hintBinaryNotFound = "\n\n[SANDBOX] This command ran inside a Docker sandbox container. " +
-	"The required tool/binary is not installed in the sandbox image. " +
+const hintBinaryNotFound = "\n\n[SANDBOX] This command ran inside the native sandbox. " +
+	"The required tool/binary is not installed in the sandbox image/runtime. " +
 	"Tell the user this failed due to sandbox environment limitations — " +
-	"they can install the binary in the sandbox image or disable sandbox mode for this agent."
+	"they can install the binary in the sandbox image/runtime or adjust the sandbox image/runtime."
 
-const hintPermissionDenied = "\n\n[SANDBOX] Permission denied inside sandbox container. " +
+const hintPermissionDenied = "\n\n[SANDBOX] Permission denied inside the native sandbox. " +
 	"The workspace may be mounted as read-only (workspace_access: ro). " +
 	"Check the agent's sandbox configuration or tell the user to change workspace_access to rw."
 
-const hintNetworkDisabled = "\n\n[SANDBOX] Network operation failed — sandbox networking is disabled (--network none). " +
+const hintNetworkDisabled = "\n\n[SANDBOX] Network operation failed — sandbox networking is disabled. " +
 	"If this agent needs internet access, tell the user to enable network_enabled in the agent's sandbox configuration."
 
 const hintReadOnlyFS = "\n\n[SANDBOX] Write failed — target path is outside the mounted workspace volume. " +
 	"The sandbox filesystem is read-only except for the workspace mount. " +
 	"Ensure all file operations use paths within the workspace directory."
 
-const hintNoSuchFile = "\n\n[SANDBOX] File or directory not found inside sandbox container. " +
+const hintNoSuchFile = "\n\n[SANDBOX] File or directory not found inside sandbox. " +
 	"The sandbox has a minimal filesystem — only the workspace mount and installed packages are available. " +
 	"Verify the path exists within the workspace, or install required files in the sandbox image."
 

@@ -5,7 +5,6 @@ package cmd
 import (
 	"database/sql"
 	"fmt"
-	"os"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
@@ -23,5 +22,5 @@ func openConfigSecretsStore(cfg *config.Config) (store.ConfigSecretsStore, func(
 		return nil, nil, fmt.Errorf("open db: %w", err)
 	}
 	cleanup := func() { _ = db.Close() }
-	return pg.NewPGConfigSecretsStore(db, os.Getenv("GOCLAW_ENCRYPTION_KEY")), cleanup, nil
+	return pg.NewPGConfigSecretsStore(db, cfg.Database.EncryptionKey), cleanup, nil
 }

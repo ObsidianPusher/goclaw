@@ -38,60 +38,72 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 
 	if cfg.Providers.OpenAI.APIKey != "" {
 		registry.Register(providers.NewOpenAIProvider("openai", cfg.Providers.OpenAI.APIKey, cfg.Providers.OpenAI.APIBase, "gpt-4o").
+			WithProviderType(store.ProviderOpenAICompat).
 			WithRegistry(modelReg))
 		slog.Info("registered provider", "name", "openai")
 	}
 
 	if cfg.Providers.OpenRouter.APIKey != "" {
-		orProv := providers.NewOpenAIProvider("openrouter", cfg.Providers.OpenRouter.APIKey, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4-5-20250929")
+		orProv := providers.NewOpenAIProvider("openrouter", cfg.Providers.OpenRouter.APIKey, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4-5-20250929").
+			WithProviderType(store.ProviderOpenRouter)
 		orProv.WithSiteInfo("https://goclaw.sh", "GoClaw")
 		registry.Register(orProv)
 		slog.Info("registered provider", "name", "openrouter")
 	}
 
 	if cfg.Providers.Groq.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("groq", cfg.Providers.Groq.APIKey, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"))
+		registry.Register(providers.NewOpenAIProvider("groq", cfg.Providers.Groq.APIKey, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile").
+			WithProviderType(store.ProviderGroq))
 		slog.Info("registered provider", "name", "groq")
 	}
 
 	if cfg.Providers.DeepSeek.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("deepseek", cfg.Providers.DeepSeek.APIKey, "https://api.deepseek.com/v1", "deepseek-chat"))
+		registry.Register(providers.NewOpenAIProvider("deepseek", cfg.Providers.DeepSeek.APIKey, "https://api.deepseek.com/v1", "deepseek-chat").
+			WithProviderType(store.ProviderDeepSeek))
 		slog.Info("registered provider", "name", "deepseek")
 	}
 
 	if cfg.Providers.Gemini.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("gemini", cfg.Providers.Gemini.APIKey, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"))
+		registry.Register(providers.NewOpenAIProvider("gemini", cfg.Providers.Gemini.APIKey, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash").
+			WithProviderType(store.ProviderGeminiNative))
 		slog.Info("registered provider", "name", "gemini")
 	}
 
 	if cfg.Providers.Mistral.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("mistral", cfg.Providers.Mistral.APIKey, "https://api.mistral.ai/v1", "mistral-large-latest"))
+		registry.Register(providers.NewOpenAIProvider("mistral", cfg.Providers.Mistral.APIKey, "https://api.mistral.ai/v1", "mistral-large-latest").
+			WithProviderType(store.ProviderMistral))
 		slog.Info("registered provider", "name", "mistral")
 	}
 
 	if cfg.Providers.XAI.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("xai", cfg.Providers.XAI.APIKey, "https://api.x.ai/v1", "grok-3-mini"))
+		registry.Register(providers.NewOpenAIProvider("xai", cfg.Providers.XAI.APIKey, "https://api.x.ai/v1", "grok-3-mini").
+			WithProviderType(store.ProviderXAI))
 		slog.Info("registered provider", "name", "xai")
 	}
 
 	if cfg.Providers.MiniMax.APIKey != "" {
 		registry.Register(providers.NewOpenAIProvider("minimax", cfg.Providers.MiniMax.APIKey, "https://api.minimax.io/v1", "MiniMax-M2.5").
+			WithProviderType(store.ProviderMiniMax).
 			WithChatPath("/text/chatcompletion_v2"))
 		slog.Info("registered provider", "name", "minimax")
 	}
 
 	if cfg.Providers.Cohere.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("cohere", cfg.Providers.Cohere.APIKey, "https://api.cohere.ai/compatibility/v1", "command-a"))
+		registry.Register(providers.NewOpenAIProvider("cohere", cfg.Providers.Cohere.APIKey, "https://api.cohere.ai/compatibility/v1", "command-a").
+			WithProviderType(store.ProviderCohere))
 		slog.Info("registered provider", "name", "cohere")
 	}
 
 	if cfg.Providers.Perplexity.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("perplexity", cfg.Providers.Perplexity.APIKey, "https://api.perplexity.ai", "sonar-pro"))
+		registry.Register(providers.NewOpenAIProvider("perplexity", cfg.Providers.Perplexity.APIKey, "https://api.perplexity.ai", "sonar-pro").
+			WithProviderType(store.ProviderPerplexity))
 		slog.Info("registered provider", "name", "perplexity")
 	}
 
 	if cfg.Providers.DashScope.APIKey != "" {
-		registry.Register(providers.NewDashScopeProvider("dashscope", cfg.Providers.DashScope.APIKey, cfg.Providers.DashScope.APIBase, "qwen3-max"))
+		prov := providers.NewDashScopeProvider("dashscope", cfg.Providers.DashScope.APIKey, cfg.Providers.DashScope.APIBase, "qwen3-max")
+		prov.WithProviderType(store.ProviderDashScope)
+		registry.Register(prov)
 		slog.Info("registered provider", "name", "dashscope")
 	}
 
@@ -100,7 +112,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		if base == "" {
 			base = "https://coding-intl.dashscope.aliyuncs.com/v1"
 		}
-		registry.Register(providers.NewOpenAIProvider("bailian", cfg.Providers.Bailian.APIKey, base, "qwen3.5-plus"))
+		registry.Register(providers.NewOpenAIProvider("bailian", cfg.Providers.Bailian.APIKey, base, "qwen3.5-plus").
+			WithProviderType(store.ProviderBailian))
 		slog.Info("registered provider", "name", "bailian")
 	}
 
@@ -109,7 +122,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		if base == "" {
 			base = "https://api.z.ai/api/paas/v4"
 		}
-		registry.Register(providers.NewOpenAIProvider("zai", cfg.Providers.Zai.APIKey, base, "glm-5"))
+		registry.Register(providers.NewOpenAIProvider("zai", cfg.Providers.Zai.APIKey, base, "glm-5").
+			WithProviderType(store.ProviderZai))
 		slog.Info("registered provider", "name", "zai")
 	}
 
@@ -118,7 +132,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		if base == "" {
 			base = "https://api.z.ai/api/coding/paas/v4"
 		}
-		registry.Register(providers.NewOpenAIProvider("zai-coding", cfg.Providers.ZaiCoding.APIKey, base, "glm-5"))
+		registry.Register(providers.NewOpenAIProvider("zai-coding", cfg.Providers.ZaiCoding.APIKey, base, "glm-5").
+			WithProviderType(store.ProviderZaiCoding))
 		slog.Info("registered provider", "name", "zai-coding")
 	}
 
@@ -126,7 +141,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 	// Ollama's OpenAI-compat endpoint accepts any non-empty Bearer value.
 	if cfg.Providers.Ollama.Host != "" {
 		host := cfg.Providers.Ollama.Host
-		registry.Register(providers.NewOpenAIProvider("ollama", "ollama", host+"/v1", "llama3.3"))
+		registry.Register(providers.NewOpenAIProvider("ollama", "ollama", host+"/v1", "llama3.3").
+			WithProviderType(store.ProviderOllama))
 		slog.Info("registered provider", "name", "ollama")
 	}
 
@@ -136,7 +152,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		if base == "" {
 			base = "https://ollama.com/v1"
 		}
-		registry.Register(providers.NewOpenAIProvider("ollama-cloud", cfg.Providers.OllamaCloud.APIKey, base, "llama3.3"))
+		registry.Register(providers.NewOpenAIProvider("ollama-cloud", cfg.Providers.OllamaCloud.APIKey, base, "llama3.3").
+			WithProviderType(store.ProviderOllamaCloud))
 		slog.Info("registered provider", "name", "ollama-cloud")
 	}
 
@@ -146,7 +163,8 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		if base == "" {
 			base = store.NovitaDefaultAPIBase
 		}
-		registry.Register(providers.NewOpenAIProvider("novita", cfg.Providers.Novita.APIKey, base, store.NovitaDefaultModel))
+		registry.Register(providers.NewOpenAIProvider("novita", cfg.Providers.Novita.APIKey, base, store.NovitaDefaultModel).
+			WithProviderType(store.ProviderNovita))
 		slog.Info("registered provider", "name", "novita")
 	}
 
@@ -186,6 +204,9 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		}
 		if cfg.Providers.ClaudeCLI.PermMode != "" {
 			opts = append(opts, providers.WithClaudeCLIPermMode(cfg.Providers.ClaudeCLI.PermMode))
+		}
+		if cfg.Runtime.Debug {
+			opts = append(opts, providers.WithClaudeCLIDebug(true))
 		}
 		// Build per-session MCP config: external MCP servers + GoClaw bridge
 		gatewayAddr := loopbackAddr(cfg.Gateway.Host, cfg.Gateway.Port)
@@ -298,6 +319,9 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 			var cliOpts []providers.ClaudeCLIOption
 			cliOpts = append(cliOpts, providers.WithClaudeCLIName(p.Name))
 			cliOpts = append(cliOpts, providers.WithClaudeCLISecurityHooks("", true))
+			if cfg.Runtime.Debug {
+				cliOpts = append(cliOpts, providers.WithClaudeCLIDebug(true))
+			}
 			if gatewayAddr != "" {
 				mcpData := providers.BuildCLIMCPConfigData(nil, gatewayAddr, gatewayToken)
 				mcpData.AgentMCPLookup = buildMCPServerLookup(mcpStore)
@@ -319,7 +343,8 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 			if host == "" {
 				host = "http://localhost:11434/v1"
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, "ollama", config.DockerLocalhost(host), "llama3.3"))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, "ollama", config.DockerLocalhost(host), "llama3.3").
+				WithProviderType(store.ProviderOllama))
 			slog.Info("registered provider from DB", "name", p.Name)
 			continue
 		}
@@ -348,37 +373,44 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 				providers.WithAnthropicBaseURL(p.APIBase),
 				providers.WithAnthropicRegistry(modelReg)))
 		case store.ProviderDashScope:
-			registry.RegisterForTenant(p.TenantID, providers.NewDashScopeProvider(p.Name, p.APIKey, p.APIBase, ""))
+			prov := providers.NewDashScopeProvider(p.Name, p.APIKey, p.APIBase, "")
+			prov.WithProviderType(store.ProviderDashScope)
+			registry.RegisterForTenant(p.TenantID, prov)
 		case store.ProviderBailian:
 			base := p.APIBase
 			if base == "" {
 				base = "https://coding-intl.dashscope.aliyuncs.com/v1"
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "qwen3.5-plus"))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "qwen3.5-plus").
+				WithProviderType(store.ProviderBailian))
 		case store.ProviderZai:
 			base := p.APIBase
 			if base == "" {
 				base = "https://api.z.ai/api/paas/v4"
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "glm-5"))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "glm-5").
+				WithProviderType(store.ProviderZai))
 		case store.ProviderZaiCoding:
 			base := p.APIBase
 			if base == "" {
 				base = "https://api.z.ai/api/coding/paas/v4"
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "glm-5"))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "glm-5").
+				WithProviderType(store.ProviderZaiCoding))
 		case store.ProviderOllamaCloud:
 			base := p.APIBase
 			if base == "" {
 				base = "https://ollama.com/v1"
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "llama3.3"))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, "llama3.3").
+				WithProviderType(store.ProviderOllamaCloud))
 		case store.ProviderNovita:
 			base := p.APIBase
 			if base == "" {
 				base = store.NovitaDefaultAPIBase
 			}
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel))
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel).
+				WithProviderType(store.ProviderNovita))
 		case store.ProviderBytePlus:
 			base := p.APIBase
 			if base == "" {
@@ -486,5 +518,5 @@ func registerACPFromDB(registry *providers.Registry, p store.LLMProviderData) {
 
 // defaultACPWorkDir returns the default workspace directory for ACP agents.
 func defaultACPWorkDir() string {
-	return filepath.Join(config.ResolvedDataDirFromEnv(), "acp-workspaces")
+	return filepath.Join(config.Default().ResolvedDataDir(), "acp-workspaces")
 }

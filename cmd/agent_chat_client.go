@@ -26,7 +26,7 @@ func runClientMode(cfg *config.Config, addr, agentName, message, sessionKey stri
 	defer conn.Close()
 
 	// Authenticate
-	if err := wsConnect(conn, cfg.Gateway.Token); err != nil {
+	if err := wsConnect(conn, cfg.Gateway.Token, cfg.Runtime.UserID); err != nil {
 		fmt.Fprintf(os.Stderr, "Gateway auth failed: %v\n", err)
 		os.Exit(1)
 	}
@@ -79,11 +79,12 @@ func runClientMode(cfg *config.Config, addr, agentName, message, sessionKey stri
 }
 
 // wsConnect sends the connect RPC and waits for auth response.
-func wsConnect(conn *websocket.Conn, token string) error {
+func wsConnect(conn *websocket.Conn, token, userID string) error {
 	params := map[string]string{}
-	userId := os.Getenv("GOCLAW_USER_ID")
-	if userId == "" { userId = "system" }
-	params["user_id"] = userId
+	if strings.TrimSpace(userID) == "" {
+		userID = "system"
+	}
+	params["user_id"] = userID
 	if token != "" {
 		params["token"] = token
 	}

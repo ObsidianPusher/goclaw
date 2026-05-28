@@ -15,13 +15,14 @@ import (
 
 // SessionsMethods handles sessions.list, sessions.preview, sessions.patch, sessions.delete, sessions.reset.
 type SessionsMethods struct {
-	sessions store.SessionStore
-	eventBus bus.EventPublisher
-	cfg      *config.Config
+	sessions   store.SessionStore
+	agentStore store.AgentStore
+	eventBus   bus.EventPublisher
+	cfg        *config.Config
 }
 
-func NewSessionsMethods(sess store.SessionStore, eventBus bus.EventPublisher, cfg *config.Config) *SessionsMethods {
-	return &SessionsMethods{sessions: sess, eventBus: eventBus, cfg: cfg}
+func NewSessionsMethods(sess store.SessionStore, agentStore store.AgentStore, eventBus bus.EventPublisher, cfg *config.Config) *SessionsMethods {
+	return &SessionsMethods{sessions: sess, agentStore: agentStore, eventBus: eventBus, cfg: cfg}
 }
 
 func (m *SessionsMethods) Register(router *gateway.MethodRouter) {
@@ -96,18 +97,19 @@ func (m *SessionsMethods) handlePreview(ctx context.Context, client *gateway.Cli
 		}
 	}
 
-	history := m.sessions.GetHistory(ctx, params.Key)
+	history := store.TranscriptMessages(ctx, m.sessions, params.Key)
 	summary := m.sessions.GetSummary(ctx, params.Key)
+	workspace := resolveSessionWorkspace(ctx, m.sessions, m.agentStore, m.cfg, params.Key, "", client.UserID())
 
 	// Sign file URLs before delivery — sessions store clean paths.
 	secret := httpapi.FileSigningKey()
 	for i := range history {
-		history[i].Content = httpapi.SignFileURLs(history[i].Content, secret)
+		history[i].Content = httpapi.SignFileURLsWithWorkspace(history[i].Content, workspace, secret)
 		for j := range history[i].MediaRefs {
-			history[i].MediaRefs[j].Path = httpapi.SignMediaPath(history[i].MediaRefs[j].Path, secret)
+			history[i].MediaRefs[j].Path = httpapi.SignMediaPathWithWorkspace(history[i].MediaRefs[j].Path, workspace, secret)
 		}
 	}
-	summary = httpapi.SignFileURLs(summary, secret)
+	summary = httpapi.SignFileURLsWithWorkspace(summary, workspace, secret)
 
 	var usage any
 	if sess := m.sessions.Get(ctx, params.Key); sess != nil {

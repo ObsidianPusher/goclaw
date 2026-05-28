@@ -17,7 +17,7 @@ import { CategoryGroup } from "./builtin-tool-category-group";
 
 const CATEGORY_ORDER = [
   "filesystem", "runtime", "web", "memory", "media", "browser",
-  "sessions", "messaging", "scheduling", "subagents", "skills", "delegation", "teams",
+  "sessions", "messaging", "scheduling", "skills", "delegation", "teams",
 ];
 
 // Tools that have dedicated configuration pages elsewhere and should not appear

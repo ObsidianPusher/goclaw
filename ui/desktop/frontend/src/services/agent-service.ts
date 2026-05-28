@@ -10,6 +10,7 @@ export interface AgentListItem {
   model?: string
   provider?: string
   emoji?: string | null
+  is_default?: boolean
   other_config?: Record<string, unknown> | null
 }
 

@@ -40,6 +40,7 @@ type AgentsHandler struct {
 	skillAccessStore store.SkillAccessStore    // for system prompt preview skill filtering (nil = skip)
 	teamStore        store.TeamStore           // for system prompt preview team context (nil = skip)
 	agentLinkStore   store.AgentLinkStore      // for system prompt preview delegation targets (nil = skip)
+	mcpStore         store.MCPServerStore      // for system prompt preview WebDAV mounts (nil = skip)
 	defaultWorkspace string                    // default workspace path template (e.g. "~/.goclaw/workspace")
 	dataDir          string                    // resolved data directory (e.g. "~/.goclaw/data") — for team workspace export
 	msgBus           *bus.MessageBus           // for cache invalidation events (nil = no events)
@@ -110,6 +111,11 @@ func (h *AgentsHandler) SetPreviewStores(ts store.TeamStore, als store.AgentLink
 	h.teamStore = ts
 	h.agentLinkStore = als
 	h.skillAccessStore = sas
+}
+
+// SetPreviewMCPStore attaches the MCP store for system prompt preview WebDAV mounts.
+func (h *AgentsHandler) SetPreviewMCPStore(ms store.MCPServerStore) {
+	h.mcpStore = ms
 }
 
 // isOwnerUser checks if the given user ID is a system owner.

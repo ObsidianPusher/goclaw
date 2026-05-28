@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '../../stores/toast-store'
 import { fetchTraceDetail } from '../../hooks/use-traces'
 import { getApiClient, isApiClientReady } from '../../lib/api'
-import { DownloadURL } from '../../../wailsjs/go/main/App'
+import { wails } from '../../lib/wails'
 import type { TraceData, SpanData } from '../../types/trace'
 import { formatDuration, formatTokens, statusClass } from './trace-detail-formatters'
 import { buildSpanTree, SpanRow } from './trace-span-tree'
@@ -35,7 +35,7 @@ export function TraceDetailDialog({ traceId, onClose }: Props) {
     try {
       const exportUrl = `${getApiClient().getBaseUrl()}/v1/traces/${trace.id}/export`
       const filename = `trace-${(trace.name || trace.id.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_')}.json.gz`
-      await DownloadURL(exportUrl, filename)
+      await wails.downloadURL(exportUrl, filename)
       toast.success(t('detail.exported'))
     } catch (err) {
       toast.error('Export failed', (err as Error).message)

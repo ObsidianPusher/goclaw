@@ -27,6 +27,7 @@ import (
 type ChatMethods struct {
 	agents      *agent.Router
 	sessions    store.SessionStore
+	agentStore  store.AgentStore
 	cfg         *config.Config
 	rateLimiter *gateway.RateLimiter
 	eventBus    bus.EventPublisher
@@ -34,8 +35,8 @@ type ChatMethods struct {
 	audioMgr    *audio.Manager // for TTS auto-apply on WS responses (nil = disabled)
 }
 
-func NewChatMethods(agents *agent.Router, sess store.SessionStore, cfg *config.Config, rl *gateway.RateLimiter, eventBus bus.EventPublisher) *ChatMethods {
-	return &ChatMethods{agents: agents, sessions: sess, cfg: cfg, rateLimiter: rl, eventBus: eventBus}
+func NewChatMethods(agents *agent.Router, sess store.SessionStore, agentStore store.AgentStore, cfg *config.Config, rl *gateway.RateLimiter, eventBus bus.EventPublisher) *ChatMethods {
+	return &ChatMethods{agents: agents, sessions: sess, agentStore: agentStore, cfg: cfg, rateLimiter: rl, eventBus: eventBus}
 }
 
 // SetAudioManager sets the audio manager for TTS auto-apply on WS responses.
@@ -348,7 +349,7 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 			if ttsResult != nil && ttsResult.AudioPath != "" {
 				// Include audio in media results
 				ttsAudio = &agent.MediaResult{
-					Path:        httpapi.SignMediaPath(ttsResult.AudioPath, httpapi.FileSigningKey()),
+					Path:        ttsResult.AudioPath,
 					ContentType: ttsResult.AudioMime,
 					AsVoice:     true,
 				}
@@ -358,9 +359,16 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 			}
 		}
 
+		secret := httpapi.FileSigningKey()
+		workspace := result.Workspace
+		if workspace == "" {
+			workspace = resolveSessionWorkspace(runCtx, m.sessions, m.agentStore, m.cfg, sessionKey, params.AgentID, userID)
+		}
+		signedContent := httpapi.SignFileURLsWithWorkspace(content, workspace, secret)
+
 		resp := map[string]any{
 			"runId":   result.RunID,
-			"content": content,
+			"content": signedContent,
 			"usage":   result.Usage,
 		}
 		if result.Thinking != "" {
@@ -372,6 +380,9 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 			mediaResults = append([]agent.MediaResult{*ttsAudio}, mediaResults...)
 		}
 		if len(mediaResults) > 0 {
+			for i := range mediaResults {
+				mediaResults[i].Path = httpapi.SignMediaPathWithWorkspace(mediaResults[i].Path, workspace, secret)
+			}
 			resp["media"] = mediaResults
 		}
 		client.SendResponse(protocol.NewOKResponse(req.ID, resp))
@@ -405,14 +416,15 @@ func (m *ChatMethods) handleHistory(ctx context.Context, client *gateway.Client,
 		return
 	}
 
-	history := m.sessions.GetHistory(ctx, sessionKey)
+	workspace := resolveSessionWorkspace(ctx, m.sessions, m.agentStore, m.cfg, sessionKey, params.AgentID, client.UserID())
+	history := store.TranscriptMessages(ctx, m.sessions, sessionKey)
 
 	// Sign file URLs before delivery — sessions store clean paths.
 	secret := httpapi.FileSigningKey()
 	for i := range history {
-		history[i].Content = httpapi.SignFileURLs(history[i].Content, secret)
+		history[i].Content = httpapi.SignFileURLsWithWorkspace(history[i].Content, workspace, secret)
 		for j := range history[i].MediaRefs {
-			history[i].MediaRefs[j].Path = httpapi.SignMediaPath(history[i].MediaRefs[j].Path, secret)
+			history[i].MediaRefs[j].Path = httpapi.SignMediaPathWithWorkspace(history[i].MediaRefs[j].Path, workspace, secret)
 		}
 	}
 

@@ -12,13 +12,13 @@ import (
 type OrchestrationMode string
 
 const (
-	// ModeSpawn: self-clone only. spawn tool available.
+	// ModeSpawn: self-clone only.
 	ModeSpawn OrchestrationMode = "spawn"
 
-	// ModeDelegate: agent links + spawn. delegate tool available.
+	// ModeDelegate: agent links + delegation.
 	ModeDelegate OrchestrationMode = "delegate"
 
-	// ModeTeam: full team tasks + delegate + spawn.
+	// ModeTeam: full team tasks + delegation.
 	ModeTeam OrchestrationMode = "team"
 )
 

@@ -149,8 +149,10 @@ func TestToolGroups_BuiltinGroups_Seeded(t *testing.T) {
 	if !ok {
 		t.Fatal("expected 'memory' builtin group to exist")
 	}
-	if !containsTool(memory, "memory_search") {
-		t.Errorf("memory group should contain memory_search, got: %v", memory)
+	for _, name := range []string{"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete"} {
+		if !containsTool(memory, name) {
+			t.Errorf("memory group should contain %s, got: %v", name, memory)
+		}
 	}
 
 	web, ok := reg.GetToolGroup("web")

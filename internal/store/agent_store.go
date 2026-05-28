@@ -338,7 +338,6 @@ type WorkspaceSharingConfig struct {
 	SharedDM            bool     `json:"shared_dm" db:"-"`
 	SharedGroup         bool     `json:"shared_group" db:"-"`
 	SharedUsers         []string `json:"shared_users,omitempty" db:"-"`
-	ShareMemory         bool     `json:"share_memory" db:"-"`
 	ShareKnowledgeGraph bool     `json:"share_knowledge_graph" db:"-"`
 	ShareSessions       bool     `json:"share_sessions" db:"-"`
 }
@@ -430,7 +429,7 @@ func (a *AgentData) ParseWorkspaceSharing() *WorkspaceSharingConfig {
 	if json.Unmarshal(a.WorkspaceSharing, &ws) != nil {
 		return nil
 	}
-	if !ws.SharedDM && !ws.SharedGroup && len(ws.SharedUsers) == 0 && !ws.ShareMemory && !ws.ShareKnowledgeGraph && !ws.ShareSessions {
+	if !ws.SharedDM && !ws.SharedGroup && len(ws.SharedUsers) == 0 && !ws.ShareKnowledgeGraph && !ws.ShareSessions {
 		return nil
 	}
 	return &ws

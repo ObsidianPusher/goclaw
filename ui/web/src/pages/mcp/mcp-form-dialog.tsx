@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import type { MCPServerData, MCPServerInput } from "./hooks/use-mcp";
+import type { MCPServerData, MCPServerInput, MCPConnectionInput } from "./hooks/use-mcp";
 import { isValidSlug } from "@/lib/slug";
 import { mcpFormSchema, type MCPFormData } from "@/schemas/mcp.schema";
 import { McpConnectionFields } from "./mcp-connection-fields";
@@ -33,14 +33,7 @@ interface MCPFormDialogProps {
   onOpenChange: (open: boolean) => void;
   server?: MCPServerData | null;
   onSubmit: (data: MCPServerInput) => Promise<unknown>;
-  onTest: (data: {
-    transport: string;
-    command?: string;
-    args?: string[];
-    url?: string;
-    headers?: Record<string, string>;
-    env?: Record<string, string>;
-  }) => Promise<{ success: boolean; tool_count?: number; error?: string }>;
+  onTest: (data: MCPConnectionInput) => Promise<{ success: boolean; tool_count?: number; error?: string }>;
 }
 
 export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: MCPFormDialogProps) {
@@ -51,7 +44,7 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
   const [error, setError] = useState("");
 
   const form = useForm<MCPFormData>({
-    resolver: zodResolver(mcpFormSchema),
+    resolver: zodResolver(mcpFormSchema) as any,
     mode: "onChange",
     defaultValues: {
       name: "",
@@ -62,6 +55,11 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
       url: "",
       headers: {},
       env: {},
+      webdavIp: "",
+      webdavPort: 80,
+      webdavDavSuffix: "/dav",
+      webdavUsername: "",
+      webdavPassword: "",
       toolPrefix: "",
       timeout: 60,
       enabled: true,
@@ -76,6 +74,12 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
   const url = watch("url");
   const headers = watch("headers") as Record<string, string>;
   const env = watch("env") as Record<string, string>;
+  const webdavIp = watch("webdavIp");
+  const webdavPort = watch("webdavPort");
+  const webdavDavSuffix = watch("webdavDavSuffix");
+  const webdavUsername = watch("webdavUsername");
+  const webdavPassword = watch("webdavPassword");
+  const requireUserCreds = watch("requireUserCreds");
   const isStdio = transport === "stdio";
 
   useEffect(() => {
@@ -89,6 +93,11 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
         url: server?.url ?? "",
         headers: server?.headers ?? {},
         env: server?.env ?? {},
+        webdavIp: server?.settings?.webdav?.ip ?? "",
+        webdavPort: server?.settings?.webdav?.port ?? 80,
+        webdavDavSuffix: server?.settings?.webdav?.dav_suffix ?? "/dav",
+        webdavUsername: server?.settings?.webdav?.username ?? "",
+        webdavPassword: server?.settings?.webdav?.password ?? "",
         toolPrefix: server?.tool_prefix ?? "",
         timeout: server?.timeout_sec ?? 60,
         enabled: server?.enabled ?? true,
@@ -122,12 +131,28 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
       url: !isStdio ? url.trim() : undefined,
       headers: !isStdio && Object.keys(headers).length > 0 ? headers : undefined,
       env: Object.keys(env).length > 0 ? env : undefined,
+      settings: transport === "webdav"
+        ? {
+            require_user_credentials: requireUserCreds,
+            webdav: {
+              ip: webdavIp.trim(),
+              port: Number(webdavPort) || 0,
+              dav_suffix: webdavDavSuffix.trim(),
+              username: webdavUsername.trim(),
+              password: webdavPassword,
+            },
+          }
+        : { require_user_credentials: requireUserCreds },
     };
   };
 
   const handleTest = async () => {
     if (isStdio && !command.trim()) { setError(t("form.errors.commandRequired")); return; }
-    if (!isStdio && !url.trim()) { setError(t("form.errors.urlRequired")); return; }
+    if (transport !== "stdio" && transport !== "webdav" && !url.trim()) { setError(t("form.errors.urlRequired")); return; }
+    if (transport === "webdav" && (!webdavIp.trim() || !webdavPort || !webdavDavSuffix.trim() || !webdavUsername.trim() || !webdavPassword)) {
+      setError(t("form.errors.webdavRequired"));
+      return;
+    }
     setTesting(true);
     setError("");
     setTestResult(null);
@@ -144,7 +169,11 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
   const handleSubmit = rhfHandleSubmit(async (data) => {
     if (!isValidSlug(data.name.trim())) { setError(t("form.errors.nameSlug")); return; }
     if (isStdio && !data.command.trim()) { setError(t("form.errors.commandRequired")); return; }
-    if (!isStdio && !data.url.trim()) { setError(t("form.errors.urlRequired")); return; }
+    if (data.transport !== "stdio" && data.transport !== "webdav" && !data.url.trim()) { setError(t("form.errors.urlRequired")); return; }
+    if (data.transport === "webdav" && (!data.webdavIp.trim() || !data.webdavPort || !data.webdavDavSuffix.trim() || !data.webdavUsername.trim() || !data.webdavPassword)) {
+      setError(t("form.errors.webdavRequired"));
+      return;
+    }
 
     setLoading(true);
     setError("");
@@ -155,7 +184,6 @@ export function MCPFormDialog({ open, onOpenChange, server, onSubmit, onTest }: 
         ...buildConnectionData(),
         tool_prefix: data.toolPrefix.trim() || undefined,
         timeout_sec: data.timeout,
-        settings: { require_user_credentials: data.requireUserCreds },
         enabled: data.enabled,
       });
       onOpenChange(false);

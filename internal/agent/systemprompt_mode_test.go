@@ -13,9 +13,8 @@ func fullTestConfig() SystemPromptConfig {
 	return SystemPromptConfig{
 		Mode:           PromptFull,
 		AgentID:        "test-agent",
-		ToolNames:      []string{"exec", "read_file", "memory_search", "memory_get", "spawn"},
+		ToolNames:      []string{"exec", "read_file", "memory_search", "memory_get"},
 		HasMemory:      true,
-		HasSpawn:       true,
 		HasSkillSearch: true,
 		OwnerIDs:       []string{"user1"},
 		ContextFiles: []bootstrap.ContextFile{
@@ -54,6 +53,10 @@ func TestFullModeAllSections(t *testing.T) {
 func TestMinimalModeExclusions(t *testing.T) {
 	cfg := fullTestConfig()
 	cfg.Mode = PromptMinimal
+	cfg.ToolNames = append(cfg.ToolNames, "mcp_a__list_files")
+	cfg.MCPToolDescs = map[string]string{
+		"mcp_a__list_files": "List files and directories in the configured WebDAV root",
+	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Tooling") {
 		t.Error("minimal should have Tooling")
@@ -65,6 +68,9 @@ func TestMinimalModeExclusions(t *testing.T) {
 		if strings.Contains(prompt, dropped) {
 			t.Errorf("minimal should not have: %s", dropped)
 		}
+	}
+	if !strings.Contains(prompt, "## MCP Tools") || !strings.Contains(prompt, "Server `a`") || !strings.Contains(prompt, "mcp_a__list_files") {
+		t.Error("minimal should include explicit MCP tools with server context when they are already active")
 	}
 }
 
@@ -87,7 +93,7 @@ func TestTaskModeDropsSections(t *testing.T) {
 	cfg.SelfEvolve = true
 	cfg.AgentType = "predefined"
 	prompt := BuildSystemPrompt(cfg)
-	for _, dropped := range []string{"## Self-Evolution", "## Tool Call Style", "## Sub-Agent Spawning",
+	for _, dropped := range []string{"## Self-Evolution", "## Tool Call Style",
 		"Reminder: Follow AGENTS.md"} {
 		if strings.Contains(prompt, dropped) {
 			t.Errorf("task mode should not have: %s", dropped)
@@ -157,7 +163,7 @@ func TestNoneModeSections(t *testing.T) {
 		}
 	}
 	// Should NOT have: Persona, Memory Recall, Self-Evolution, Tool Call Style, Execution Bias, Sub-Agent, Recency
-	for _, dropped := range []string{"# Persona", "## Memory Recall", "## Self-Evolution", "## Tool Call Style", "## Execution Bias", "## Sub-Agent Spawning", "Reminder: Follow AGENTS.md"} {
+	for _, dropped := range []string{"# Persona", "## Memory Recall", "## Self-Evolution", "## Tool Call Style", "## Execution Bias", "Reminder: Follow AGENTS.md"} {
 		if strings.Contains(prompt, dropped) {
 			t.Errorf("none mode should not have: %s", dropped)
 		}

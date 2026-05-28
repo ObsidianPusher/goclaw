@@ -62,9 +62,7 @@ RUN set -eux; \
     if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi; \
     CGO_ENABLED=0 GOOS=linux \
     go build -ldflags="-s -w -X github.com/nextlevelbuilder/goclaw/cmd.Version=${VERSION}" \
-    ${TAGS} -o /out/goclaw . && \
-    CGO_ENABLED=0 GOOS=linux \
-    go build -ldflags="-s -w" -o /out/pkg-helper ./cmd/pkg-helper
+    ${TAGS} -o /out/goclaw .
 
 # ── Stage 2: Runtime ──
 FROM alpine:3.23
@@ -116,7 +114,6 @@ WORKDIR /app
 
 # Copy binary, migrations, and bundled skills
 COPY --from=builder /out/goclaw /app/goclaw
-COPY --from=builder /out/pkg-helper /app/pkg-helper
 COPY --from=builder /src/migrations/ /app/migrations/
 COPY --from=builder /src/skills/ /app/bundled-skills/
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
@@ -136,23 +133,20 @@ RUN set -eux; \
         fi; \
     done
 
-RUN chmod +x /app/docker-entrypoint.sh && \
-    chmod 755 /app/pkg-helper && chown root:root /app/pkg-helper
+RUN chmod +x /app/docker-entrypoint.sh
 
 # Create data directories.
-# .runtime has split ownership: root owns the dir (so pkg-helper can write apk-packages),
-# while pip/npm subdirs are goclaw-owned (runtime installs by the app process).
+# .runtime stores only plugin package state. Subdirs are goclaw-owned so the
+# app process can install pip/npm/GitHub packages at runtime.
 # Symlink .claude → data volume so Claude CLI credentials persist across container recreates.
 RUN mkdir -p /app/workspace /app/data/.runtime/pip /app/data/.runtime/npm-global/lib \
         /app/data/.runtime/pip-cache /app/data/.runtime/bin /app/data/.claude /app/skills \
         /app/tsnet-state /app/.goclaw \
     && ln -s /app/data/.claude /app/.claude \
-    && touch /app/data/.runtime/apk-packages \
     && chown -R goclaw:goclaw /app/workspace /app/skills /app/tsnet-state /app/.goclaw \
     && chown goclaw:goclaw /app/bundled-skills /app/data \
-    && chown root:goclaw /app/data/.runtime /app/data/.runtime/apk-packages \
+    && chown goclaw:goclaw /app/data/.runtime \
     && chmod 0750 /app/data/.runtime \
-    && chmod 0640 /app/data/.runtime/apk-packages \
     && chown -R goclaw:goclaw /app/data/.runtime/pip /app/data/.runtime/npm-global /app/data/.runtime/pip-cache /app/data/.runtime/bin /app/data/.claude \
     && chmod 0755 /app/data/.runtime/bin
 
@@ -160,13 +154,14 @@ RUN mkdir -p /app/workspace /app/data/.runtime/pip /app/data/.runtime/npm-global
 ENV GOCLAW_CONFIG=/app/config.json \
     GOCLAW_WORKSPACE=/app/workspace \
     GOCLAW_DATA_DIR=/app/data \
+    GOCLAW_RUNTIME_DIR=/app/data/.runtime \
     GOCLAW_SKILLS_DIR=/app/skills \
     GOCLAW_MIGRATIONS_DIR=/app/migrations \
     GOCLAW_HOST=0.0.0.0 \
     GOCLAW_PORT=18790
 
-# Entrypoint runs as root to install persisted packages and start pkg-helper,
-# then drops to goclaw user via su-exec before starting the app.
+# Entrypoint starts the app with plugin package directories prepared, then drops
+# to goclaw user via su-exec before starting the app.
 
 EXPOSE 18790
 

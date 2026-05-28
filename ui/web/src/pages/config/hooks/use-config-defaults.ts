@@ -6,7 +6,7 @@ import { queryKeys } from "@/lib/query-keys";
 
 /**
  * ConfigDefaults mirrors the backend response of `config.defaults` RPC.
- * Shape is the SSoT nested form matching TS ContextPruningConfig / SubagentsConfig.
+ * Shape is the SSoT nested form matching TS ContextPruningConfig.
  */
 export interface ConfigDefaults {
   agents: {
@@ -26,13 +26,6 @@ export interface ConfigDefaults {
         placeholder: string;
       };
     };
-    subagents: {
-      maxConcurrent: number;
-      maxSpawnDepth: number;
-      maxChildrenPerAgent: number;
-      archiveAfterMinutes: number;
-      maxRetries: number;
-    };
   };
 }
 
@@ -49,13 +42,6 @@ export const CONFIG_DEFAULTS_FALLBACK: ConfigDefaults = {
       ttl: "5m",
       softTrim: { maxChars: 6000, headChars: 3000, tailChars: 3000 },
       hardClear: { enabled: true, placeholder: "[Old tool result content cleared]" },
-    },
-    subagents: {
-      maxConcurrent: 8,
-      maxSpawnDepth: 1,
-      maxChildrenPerAgent: 5,
-      archiveAfterMinutes: 60,
-      maxRetries: 2,
     },
   },
 };

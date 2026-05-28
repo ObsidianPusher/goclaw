@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -319,9 +318,9 @@ func tokenAuthMiddleware(token string, next http.Handler) http.Handler {
 func (s *Server) Start(ctx context.Context) error {
 	mux := s.BuildMux()
 
-	// Wrap with CORS for desktop dev mode (Wails serves frontend on different port).
+	// Wrap with CORS for desktop mode configured in config.json.
 	var handler http.Handler = mux
-	if os.Getenv("GOCLAW_DESKTOP") == "1" {
+	if s.cfg.Runtime.Desktop != nil && *s.cfg.Runtime.Desktop {
 		handler = desktopCORS(mux)
 	}
 

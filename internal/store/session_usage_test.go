@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,8 @@ func TestEstimateSessionUsageTokens_UsesCurrentPersistedState(t *testing.T) {
 func TestBuildSessionUsageStats_UsesSessionMetadata(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	session := &SessionData{
-		Messages:        []providers.Message{{Role: "user", Content: "hello"}},
+		Messages:        []providers.Message{{Role: "user", Content: strings.Repeat("full transcript ", 80)}},
+		ContextMessages: []providers.Message{{Role: "user", Content: "hello"}},
 		Summary:         "summary",
 		ContextWindow:   20000,
 		CompactionCount: 3,
@@ -41,7 +43,8 @@ func TestBuildSessionUsageStats_UsesSessionMetadata(t *testing.T) {
 	if stats.LastCompactionAt != now {
 		t.Fatalf("LastCompactionAt = %q, want %q", stats.LastCompactionAt, now)
 	}
-	if stats.EstimatedTokens <= SessionUsageFixedOverheadTokens {
-		t.Fatalf("EstimatedTokens = %d, want value above fixed overhead", stats.EstimatedTokens)
+	want := EstimateSessionUsageTokens(session.ContextMessages, session.Summary)
+	if stats.EstimatedTokens != want {
+		t.Fatalf("EstimatedTokens = %d, want %d", stats.EstimatedTokens, want)
 	}
 }

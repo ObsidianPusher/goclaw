@@ -109,7 +109,7 @@
   "edge": {
     "voice": "语音",
     "speechRate": "语速",
-    "hint": "Edge TTS 免费且无需 API Key。安装方式：pip install edge-tts",
+    "hint": "Edge TTS 免费且无需 API Key。请在运行时提供 edge-tts CLI。",
     "rate": {
       "label": "语速",
       "help": "语速百分比调整。-50% = 慢很多，+100% = 快很多。"

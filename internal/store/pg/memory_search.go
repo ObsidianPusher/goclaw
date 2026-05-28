@@ -2,76 +2,75 @@ package pg
 
 import (
 	"context"
-	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// Search performs hybrid search (FTS + vector) over memory_chunks.
-// Merges global (user_id IS NULL) + per-user chunks, with user boost.
+// Search performs fuzzy text search over the latest memory document for each
+// path in the current tenant. The ranking is computed in Go so SQLite and PG
+// return the same top matches.
 func (s *PGMemoryStore) Search(ctx context.Context, query string, agentID, userID string, opts store.MemorySearchOptions) ([]store.MemorySearchResult, error) {
 	maxResults := opts.MaxResults
 	if maxResults <= 0 {
 		maxResults = s.cfg.MaxResults
 	}
-
-	aid, err := parseUUID(agentID)
-	if err != nil {
-		return nil, fmt.Errorf("memory search: %w", err)
+	if maxResults <= 0 {
+		maxResults = 5
 	}
 
-	// FTS search using tsvector
-	ftsResults, err := s.ftsSearch(ctx, query, aid, userID, maxResults*2)
+	rows, err := s.fuzzySearchRows(ctx, opts.PathPrefix)
 	if err != nil {
 		return nil, err
 	}
 
-	// Vector search if provider available
-	var vecResults []scoredChunk
-	if s.provider != nil {
-		embeddings, err := s.provider.Embed(ctx, []string{query})
-		if err == nil && len(embeddings) > 0 {
-			vecResults, err = s.vectorSearch(ctx, embeddings[0], aid, userID, maxResults*2)
-			if err != nil {
-				vecResults = nil
+	results := make([]store.MemorySearchResult, 0, len(rows))
+	for _, row := range rows {
+		score := store.MemoryFuzzyScore(query, row.Path, row.Text)
+		if score <= 0 {
+			continue
+		}
+		result := store.MemorySearchResult{
+			Path:      row.Path,
+			StartLine: row.StartLine,
+			EndLine:   row.EndLine,
+			Score:     score,
+			Snippet:   row.Text,
+			Source:    "memory",
+			Scope:     "shared",
+		}
+		if opts.MinScore > 0 && result.Score < opts.MinScore {
+			continue
+		}
+		results = append(results, result)
+	}
+
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].Score == results[j].Score {
+			if results[i].Path == results[j].Path {
+				return results[i].StartLine < results[j].StartLine
 			}
+			return results[i].Path < results[j].Path
 		}
-	}
+		return results[i].Score > results[j].Score
+	})
 
-	// Merge results — use per-query overrides if set, else store defaults
-	textW, vecW := s.cfg.TextWeight, s.cfg.VectorWeight
-	if opts.TextWeight > 0 {
-		textW = opts.TextWeight
+	if len(results) > maxResults {
+		results = results[:maxResults]
 	}
-	if opts.VectorWeight > 0 {
-		vecW = opts.VectorWeight
-	}
-	if len(ftsResults) == 0 && len(vecResults) > 0 {
-		textW, vecW = 0, 1.0
-	} else if len(vecResults) == 0 && len(ftsResults) > 0 {
-		textW, vecW = 1.0, 0
-	}
-	merged := hybridMerge(ftsResults, vecResults, textW, vecW, userID)
-
-	// Apply min score filter
-	var filtered []store.MemorySearchResult
-	for _, m := range merged {
-		if opts.MinScore > 0 && m.Score < opts.MinScore {
-			continue
-		}
-		if opts.PathPrefix != "" && !strings.HasPrefix(m.Path, opts.PathPrefix) {
-			continue
-		}
-		filtered = append(filtered, m)
-		if len(filtered) >= maxResults {
-			break
-		}
-	}
-
-	return filtered, nil
+	return results, nil
 }
 
+type fuzzySearchRow struct {
+	Path      string
+	StartLine int
+	EndLine   int
+	Text      string
+}
+
+// scoredChunk keeps compatibility with the historical PG scan-row tests while
+// the live memory_search implementation now uses fuzzySearchRow directly.
 type scoredChunk struct {
 	Path      string
 	StartLine int
@@ -81,196 +80,122 @@ type scoredChunk struct {
 	UserID    *string
 }
 
-func (s *PGMemoryStore) ftsSearch(ctx context.Context, query string, agentID any, userID string, limit int) ([]scoredChunk, error) {
-	var q string
-	var args []any
-
-	if store.IsSharedMemory(ctx) {
-		// Shared: no user_id filter — search ALL chunks for agent
-		tc, tcArgs, _, err := scopeClause(ctx, 4)
-		if err != nil {
-			return nil, err
-		}
-		limitN := 4 + len(tcArgs)
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				ts_rank(tsv, plainto_tsquery('simple', $1)) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND tsv @@ plainto_tsquery('simple', $3)%s
-			ORDER BY score DESC LIMIT $%d`, tc, limitN)
-		args = append([]any{query, agentID, query}, tcArgs...)
-		args = append(args, limit)
-	} else if userID != "" {
-		// fixed params: $1=query, $2=agentID, $3=query, $4=userID
-		tc, tcArgs, _, err := scopeClause(ctx, 5)
-		if err != nil {
-			return nil, err
-		}
-		limitN := 5 + len(tcArgs)
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				ts_rank(tsv, plainto_tsquery('simple', $1)) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND tsv @@ plainto_tsquery('simple', $3)
-			AND (user_id IS NULL OR user_id = $4)%s
-			ORDER BY score DESC LIMIT $%d`, tc, limitN)
-		args = append([]any{query, agentID, query, userID}, tcArgs...)
-		args = append(args, limit)
-	} else {
-		// fixed params: $1=query, $2=agentID, $3=query
-		tc, tcArgs, _, err := scopeClause(ctx, 4)
-		if err != nil {
-			return nil, err
-		}
-		limitN := 4 + len(tcArgs)
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				ts_rank(tsv, plainto_tsquery('simple', $1)) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND tsv @@ plainto_tsquery('simple', $3)
-			AND user_id IS NULL%s
-			ORDER BY score DESC LIMIT $%d`, tc, limitN)
-		args = append([]any{query, agentID, query}, tcArgs...)
-		args = append(args, limit)
-	}
-
-	var rows []scoredChunkRow
-	if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
-		return nil, err
-	}
-	results := make([]scoredChunk, len(rows))
-	for i := range rows {
-		results[i] = rows[i].toScoredChunk()
-	}
-	return results, nil
-}
-
-func (s *PGMemoryStore) vectorSearch(ctx context.Context, embedding []float32, agentID any, userID string, limit int) ([]scoredChunk, error) {
-	vecStr := vectorToString(embedding)
-
-	var q string
-	var args []any
-
-	if store.IsSharedMemory(ctx) {
-		// Shared: no user_id filter — search ALL chunks for agent
-		tc, tcArgs, _, err := scopeClause(ctx, 3)
-		if err != nil {
-			return nil, err
-		}
-		orderN := 3 + len(tcArgs)
-		limitN := orderN + 1
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				1 - (embedding <=> $1::vector) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND embedding IS NOT NULL%s
-			ORDER BY embedding <=> $%d::vector LIMIT $%d`, tc, orderN, limitN)
-		args = append([]any{vecStr, agentID}, tcArgs...)
-		args = append(args, vecStr, limit)
-	} else if userID != "" {
-		// fixed params: $1=vec, $2=agentID, $3=userID
-		tc, tcArgs, _, err := scopeClause(ctx, 4)
-		if err != nil {
-			return nil, err
-		}
-		orderN := 4 + len(tcArgs)
-		limitN := orderN + 1
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				1 - (embedding <=> $1::vector) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND embedding IS NOT NULL
-			AND (user_id IS NULL OR user_id = $3)%s
-			ORDER BY embedding <=> $%d::vector LIMIT $%d`, tc, orderN, limitN)
-		args = append([]any{vecStr, agentID, userID}, tcArgs...)
-		args = append(args, vecStr, limit)
-	} else {
-		// fixed params: $1=vec, $2=agentID
-		tc, tcArgs, _, err := scopeClause(ctx, 3)
-		if err != nil {
-			return nil, err
-		}
-		orderN := 3 + len(tcArgs)
-		limitN := orderN + 1
-		q = fmt.Sprintf(`SELECT path, start_line, end_line, text, user_id,
-				1 - (embedding <=> $1::vector) AS score
-			FROM memory_chunks
-			WHERE agent_id = $2 AND embedding IS NOT NULL
-			AND user_id IS NULL%s
-			ORDER BY embedding <=> $%d::vector LIMIT $%d`, tc, orderN, limitN)
-		args = append([]any{vecStr, agentID}, tcArgs...)
-		args = append(args, vecStr, limit)
-	}
-
-	var rows []scoredChunkRow
-	if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
-		return nil, err
-	}
-	results := make([]scoredChunk, len(rows))
-	for i := range rows {
-		results[i] = rows[i].toScoredChunk()
-	}
-	return results, nil
-}
-
-// hybridMerge combines FTS and vector results with weighted scoring.
-// Per-user results get a 1.2x boost. Deduplication: user copy wins over global.
-// NOTE: when shared memory is active, the 1.2x personal boost still applies —
-// consider removing it in shared mode if all docs should be treated equally.
 func hybridMerge(fts, vec []scoredChunk, textWeight, vectorWeight float64, currentUserID string) []store.MemorySearchResult {
 	type key struct {
 		Path      string
 		StartLine int
 	}
-	seen := make(map[key]*store.MemorySearchResult)
 
-	addResult := func(r scoredChunk, weight float64) {
-		k := key{r.Path, r.StartLine}
-		scope := "global"
-		boost := 1.0
-		if r.UserID != nil && *r.UserID != "" {
-			scope = "personal"
-			boost = 1.2
-		}
-		score := r.Score * weight * boost
+	merged := make(map[key]*store.MemorySearchResult)
 
-		if existing, ok := seen[k]; ok {
+	add := func(src scoredChunk, weight float64, scope string, boost float64) {
+		k := key{Path: src.Path, StartLine: src.StartLine}
+		score := src.Score * weight * boost
+		if existing, ok := merged[k]; ok {
 			existing.Score += score
-			// User copy wins
 			if scope == "personal" {
 				existing.Scope = "personal"
-				existing.Snippet = r.Text
+				existing.Snippet = src.Text
 			}
-		} else {
-			seen[k] = &store.MemorySearchResult{
-				Path:      r.Path,
-				StartLine: r.StartLine,
-				EndLine:   r.EndLine,
-				Score:     score,
-				Snippet:   r.Text,
-				Source:    "memory",
-				Scope:     scope,
-			}
+			return
+		}
+		merged[k] = &store.MemorySearchResult{
+			Path:      src.Path,
+			StartLine: src.StartLine,
+			EndLine:   src.EndLine,
+			Score:     score,
+			Snippet:   src.Text,
+			Source:    "memory",
+			Scope:     scope,
 		}
 	}
 
 	for _, r := range fts {
-		addResult(r, textWeight)
+		scope := "global"
+		boost := 1.0
+		if r.UserID != nil && *r.UserID != "" {
+			scope = "personal"
+			if currentUserID == "" || *r.UserID == currentUserID {
+				boost = 1.2
+			}
+		}
+		add(r, textWeight, scope, boost)
 	}
 	for _, r := range vec {
-		addResult(r, vectorWeight)
+		scope := "global"
+		boost := 1.0
+		if r.UserID != nil && *r.UserID != "" {
+			scope = "personal"
+			if currentUserID == "" || *r.UserID == currentUserID {
+				boost = 1.2
+			}
+		}
+		add(r, vectorWeight, scope, boost)
 	}
 
-	// Collect and sort by score
-	results := make([]store.MemorySearchResult, 0, len(seen))
-	for _, r := range seen {
+	results := make([]store.MemorySearchResult, 0, len(merged))
+	for _, r := range merged {
 		results = append(results, *r)
 	}
 
-	// Simple sort (descending score)
-	for i := 0; i < len(results); i++ {
-		for j := i + 1; j < len(results); j++ {
-			if results[j].Score > results[i].Score {
-				results[i], results[j] = results[j], results[i]
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].Score == results[j].Score {
+			if results[i].Path == results[j].Path {
+				return results[i].StartLine < results[j].StartLine
 			}
+			return results[i].Path < results[j].Path
 		}
-	}
+		return results[i].Score > results[j].Score
+	})
 
 	return results
 }
 
+func (s *PGMemoryStore) fuzzySearchRows(ctx context.Context, pathPrefix string) ([]fuzzySearchRow, error) {
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var where strings.Builder
+	var args []any
+	where.WriteString(" WHERE d.tenant_id = $1")
+	args = append(args, tid)
+	if pathPrefix != "" {
+		where.WriteString(" AND d.path LIKE $2 || '%%'")
+		args = append(args, pathPrefix)
+	}
+
+	q := `
+		WITH ranked_docs AS (
+			SELECT d.id, d.path, d.updated_at, d.created_at,
+			       ROW_NUMBER() OVER (PARTITION BY d.path ORDER BY d.updated_at DESC, d.created_at DESC, d.id DESC) AS rn
+			  FROM memory_documents d
+		` + where.String() + `
+		)
+		SELECT d.path, c.start_line, c.end_line, c.text
+		  FROM ranked_docs d
+		  JOIN memory_chunks c ON c.document_id = d.id
+		 WHERE d.rn = 1
+		 ORDER BY d.updated_at DESC, c.start_line ASC`
+
+	var rows []struct {
+		Path      string `db:"path"`
+		StartLine int    `db:"start_line"`
+		EndLine   int    `db:"end_line"`
+		Text      string `db:"text"`
+	}
+	if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
+		return nil, err
+	}
+	out := make([]fuzzySearchRow, len(rows))
+	for i := range rows {
+		out[i] = fuzzySearchRow{
+			Path:      rows[i].Path,
+			StartLine: rows[i].StartLine,
+			EndLine:   rows[i].EndLine,
+			Text:      rows[i].Text,
+		}
+	}
+	return out, nil
+}

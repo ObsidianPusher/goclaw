@@ -15,12 +15,11 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/hooks"
-	"github.com/nextlevelbuilder/goclaw/internal/memory"
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/media"
+	"github.com/nextlevelbuilder/goclaw/internal/memory"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
@@ -55,11 +54,9 @@ type ResolverDeps struct {
 	MaxMessageChars int
 
 	// Global defaults (from config.json) — per-agent DB overrides take priority
-	CompactionCfg          *config.CompactionConfig
-	ContextPruningCfg      *config.ContextPruningConfig
-	SandboxEnabled         bool
-	SandboxContainerDir    string
-	SandboxWorkspaceAccess string
+	CompactionCfg     *config.CompactionConfig
+	ContextPruningCfg *config.ContextPruningConfig
+	RuntimeDir        string
 
 	// Inter-agent delegation
 	AgentLinkStore store.AgentLinkStore
@@ -249,17 +246,6 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 		if c := ag.ParseContextPruning(); c != nil {
 			contextPruningCfg = c
 		}
-		sandboxEnabled := deps.SandboxEnabled
-		sandboxContainerDir := deps.SandboxContainerDir
-		sandboxWorkspaceAccess := deps.SandboxWorkspaceAccess
-		var sandboxCfgOverride *sandbox.Config
-		if c := ag.ParseSandboxConfig(); c != nil {
-			resolved := c.ToSandboxConfig()
-			sandboxContainerDir = resolved.ContainerWorkdir()
-			sandboxWorkspaceAccess = string(resolved.WorkspaceAccess)
-			sandboxCfgOverride = &resolved
-		}
-
 		// Resolve tenant slug once for workspace + dataDir scoping.
 		var tenantSlug string
 		if ag.TenantID != store.MasterTenantID && ag.TenantID != uuid.Nil {
@@ -309,9 +295,6 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 			mcpOpts = append(mcpOpts, mcpbridge.WithStore(deps.MCPStore))
 			if deps.MCPPool != nil {
 				mcpOpts = append(mcpOpts, mcpbridge.WithPool(deps.MCPPool))
-			}
-			if deps.MCPGrantChecker != nil {
-				mcpOpts = append(mcpOpts, mcpbridge.WithGrantChecker(deps.MCPGrantChecker))
 			}
 			mcpMgr := mcpbridge.NewManager(toolsReg, mcpOpts...)
 			if err := mcpMgr.LoadForAgent(ctx, ag.ID, ""); err != nil {
@@ -460,83 +443,79 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 
 		restrictVal := true // always restrict agents to their workspace
 		loop := NewLoop(LoopConfig{
-			ID:                     ag.AgentKey,
-			DisplayName:            ag.DisplayName,
-			AgentUUID:              ag.ID,
-			TenantID:               ag.TenantID,
-			AgentOtherConfig:       ag.OtherConfig,
-			AgentType:              ag.AgentType,
-			IsTeamLead:             isTeamLead,
+			ID:                    ag.AgentKey,
+			DisplayName:           ag.DisplayName,
+			AgentUUID:             ag.ID,
+			TenantID:              ag.TenantID,
+			AgentOtherConfig:      ag.OtherConfig,
+			AgentType:             ag.AgentType,
+			IsTeamLead:            isTeamLead,
 			AutoInjector:          deps.AutoInjector,
-			Provider:               provider,
-			Model:                  ag.Model,
-			ModelRegistry:          deps.ModelRegistry,
-			ContextWindow:          contextWindow,
-			MaxTokens:              ag.ParseMaxTokens(),
-			MaxIterations:          maxIter,
-			Workspace:              workspace,
-			DataDir:                dataDir,
-			RestrictToWs:           &restrictVal,
-			SubagentsCfg:           ag.ParseSubagentsConfig(),
-			MemoryCfg:              ag.ParseMemoryConfig(),
-			SandboxCfg:             sandboxCfgOverride,
-			Bus:                    deps.Bus,
-			DomainBus:              deps.DomainBus,
-			HookDispatcher:         deps.HookDispatcher,
-			Sessions:               deps.Sessions,
-			Tools:                  toolsReg,
-			ToolPolicy:             deps.ToolPolicy,
-			AgentToolPolicy:        agentToolPolicyForTeam(agentToolPolicyWithWorkspace(agentToolPolicyWithMCP(ag.ParseToolsConfig(), hasMCPTools), hasTeam), isTeamLead),
-			SkillsLoader:           deps.Skills,
-			SkillAllowList:         skillAllowList,
-			HasMemory:              hasMemory,
-			ContextFiles:           contextFiles,
-			EnsureUserProfile:      deps.EnsureUserProfile,
-			SeedUserFiles:          deps.SeedUserFiles,
-			ContextFileLoader:      deps.ContextFileLoader,
-			BootstrapCleanup:       deps.BootstrapCleanup,
-			CacheInvalidate:        deps.CacheInvalidate,
-			DefaultTimezone:        deps.DefaultTimezone,
-			OnEvent:                deps.OnEvent,
-			TraceCollector:         deps.TraceCollector,
-			InjectionAction:        deps.InjectionAction,
-			MaxMessageChars:        deps.MaxMessageChars,
-			CompactionCfg:          compactionCfg,
-			ContextPruningCfg:      contextPruningCfg,
-			SandboxEnabled:         sandboxEnabled,
-			SandboxContainerDir:    sandboxContainerDir,
-			SandboxWorkspaceAccess: sandboxWorkspaceAccess,
-			BuiltinToolSettings:    builtinSettings,
-			TenantToolSettings:     tenantToolSettings,
-			TenantAllowedPaths:     tenantAllowedPaths,
-			DisabledTools:          disabledTools,
-			ReasoningConfig:        store.ResolveEffectiveReasoningConfig(providerReasoningDefaults, ag.ParseReasoningConfig()),
-			PromptMode:             PromptMode(ag.ParsePromptMode()),
-			PinnedSkills:           ag.ParsePinnedSkills(),
-			SelfEvolve:             ag.ParseSelfEvolve(),
-			AllowImageGeneration:   ag.ParseAllowImageGeneration(),
-			TTSAutoMode:            deps.TTSAutoMode,
-			SkillEvolve:            ag.AgentType == store.AgentTypePredefined && ag.ParseSkillEvolve(),
-			SkillNudgeInterval:     ag.ParseSkillNudgeInterval(),
-			WorkspaceSharing:       ag.ParseWorkspaceSharing(),
-			ShellDenyGroups:        ag.ParseShellDenyGroups(),
-			ConfigPermStore:        deps.ConfigPermStore,
-			TeamStore:              deps.TeamStore,
-			SecureCLIStore:         deps.SecureCLIStore,
-			OnTextUploaded:         deps.OnTextUploaded,
-			MediaStore:             deps.MediaStore,
-			ModelPricing:           deps.ModelPricing,
-			BudgetMonthlyCents:     derefInt(ag.BudgetMonthlyCents),
-			TracingStore:           deps.TracingStore,
-			MemoryStore:            deps.MemoryStore,
-			MCPStore:               deps.MCPStore,
-			MCPPool:                deps.MCPPool,
-			MCPUserCredSrvs:        mcpUserCredSrvs,
-			MCPGrantChecker:        deps.MCPGrantChecker,
-			OrchMode:               orchMode,
-			DelegateTargets:        delegateTargets,
-			EvolutionMetricsStore:  evoMetricsStore,
-			UserResolver:           newContactResolver(deps.ContactStore),
+			Provider:              provider,
+			Model:                 ag.Model,
+			ModelRegistry:         deps.ModelRegistry,
+			ContextWindow:         contextWindow,
+			MaxTokens:             ag.ParseMaxTokens(),
+			MaxIterations:         maxIter,
+			Workspace:             workspace,
+			DataDir:               dataDir,
+			RestrictToWs:          &restrictVal,
+			SubagentsCfg:          ag.ParseSubagentsConfig(),
+			MemoryCfg:             ag.ParseMemoryConfig(),
+			Bus:                   deps.Bus,
+			DomainBus:             deps.DomainBus,
+			HookDispatcher:        deps.HookDispatcher,
+			Sessions:              deps.Sessions,
+			Tools:                 toolsReg,
+			ToolPolicy:            deps.ToolPolicy,
+			AgentToolPolicy:       agentToolPolicyForTeam(agentToolPolicyWithWorkspace(agentToolPolicyWithMCP(ag.ParseToolsConfig(), hasMCPTools), hasTeam), isTeamLead),
+			SkillsLoader:          deps.Skills,
+			SkillAllowList:        skillAllowList,
+			HasMemory:             hasMemory,
+			ContextFiles:          contextFiles,
+			EnsureUserProfile:     deps.EnsureUserProfile,
+			SeedUserFiles:         deps.SeedUserFiles,
+			ContextFileLoader:     deps.ContextFileLoader,
+			BootstrapCleanup:      deps.BootstrapCleanup,
+			CacheInvalidate:       deps.CacheInvalidate,
+			DefaultTimezone:       deps.DefaultTimezone,
+			OnEvent:               deps.OnEvent,
+			TraceCollector:        deps.TraceCollector,
+			InjectionAction:       deps.InjectionAction,
+			MaxMessageChars:       deps.MaxMessageChars,
+			CompactionCfg:         compactionCfg,
+			ContextPruningCfg:     contextPruningCfg,
+			BuiltinToolSettings:   builtinSettings,
+			TenantToolSettings:    tenantToolSettings,
+			TenantAllowedPaths:    tenantAllowedPaths,
+			DisabledTools:         disabledTools,
+			ReasoningConfig:       store.ResolveEffectiveReasoningConfig(providerReasoningDefaults, ag.ParseReasoningConfig()),
+			PromptMode:            PromptMode(ag.ParsePromptMode()),
+			PinnedSkills:          ag.ParsePinnedSkills(),
+			SelfEvolve:            ag.ParseSelfEvolve(),
+			AllowImageGeneration:  ag.ParseAllowImageGeneration(),
+			TTSAutoMode:           deps.TTSAutoMode,
+			SkillEvolve:           ag.AgentType == store.AgentTypePredefined && ag.ParseSkillEvolve(),
+			SkillNudgeInterval:    ag.ParseSkillNudgeInterval(),
+			WorkspaceSharing:      ag.ParseWorkspaceSharing(),
+			ShellDenyGroups:       ag.ParseShellDenyGroups(),
+			ConfigPermStore:       deps.ConfigPermStore,
+			TeamStore:             deps.TeamStore,
+			SecureCLIStore:        deps.SecureCLIStore,
+			OnTextUploaded:        deps.OnTextUploaded,
+			MediaStore:            deps.MediaStore,
+			ModelPricing:          deps.ModelPricing,
+			BudgetMonthlyCents:    derefInt(ag.BudgetMonthlyCents),
+			TracingStore:          deps.TracingStore,
+			MemoryStore:           deps.MemoryStore,
+			MCPStore:              deps.MCPStore,
+			MCPPool:               deps.MCPPool,
+			MCPUserCredSrvs:       mcpUserCredSrvs,
+			MCPGrantChecker:       deps.MCPGrantChecker,
+			OrchMode:              orchMode,
+			DelegateTargets:       delegateTargets,
+			EvolutionMetricsStore: evoMetricsStore,
+			UserResolver:          newContactResolver(deps.ContactStore),
 		})
 
 		slog.Info("resolved agent from DB", "agent", agentKey, "model", ag.Model, "provider", ag.Provider)

@@ -8,7 +8,7 @@ import type { BuiltinToolData } from '../../types/builtin-tool'
 
 const CATEGORY_ORDER = [
   'filesystem', 'runtime', 'web', 'memory', 'media', 'browser',
-  'sessions', 'messaging', 'scheduling', 'subagents', 'skills', 'delegation', 'teams',
+  'sessions', 'messaging', 'scheduling', 'skills', 'delegation', 'teams',
 ]
 
 const MEDIA_TOOLS = new Set([

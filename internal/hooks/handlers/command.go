@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 
 	"github.com/nextlevelbuilder/goclaw/internal/edition"
@@ -45,6 +44,9 @@ func (h *CommandHandler) Execute(ctx context.Context, cfg hooks.HookConfig, ev h
 			}
 		}
 	}
+	if len(allowedVars) > 0 {
+		return hooks.DecisionError, fmt.Errorf("hook: command handler does not support env interpolation; use literal config values")
+	}
 
 	// Serialize event to JSON for stdin.
 	eventJSON, err := json.Marshal(ev)
@@ -60,7 +62,7 @@ func (h *CommandHandler) Execute(ctx context.Context, cfg hooks.HookConfig, ev h
 	//nolint:gosec // Command comes from admin-configured hooks stored in DB, not user input.
 	c := exec.CommandContext(ctx, sh, "-c", cmd)
 	c.Stdin = bytes.NewReader(eventJSON)
-	c.Env = buildAllowedEnv(allowedVars)
+	c.Env = nil
 
 	var stderr bytes.Buffer
 	c.Stderr = &stderr
@@ -101,20 +103,4 @@ func findShell() (string, error) {
 		return p, nil
 	}
 	return "/bin/sh", nil
-}
-
-// buildAllowedEnv constructs an env slice containing only the listed keys from
-// the current process environment. If allowedVars is empty, env is isolated
-// (security-safe default: hooks cannot exfiltrate process secrets).
-func buildAllowedEnv(allowedVars []string) []string {
-	if len(allowedVars) == 0 {
-		return nil
-	}
-	env := make([]string, 0, len(allowedVars))
-	for _, key := range allowedVars {
-		if val, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+val)
-		}
-	}
-	return env
 }

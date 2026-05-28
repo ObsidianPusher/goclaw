@@ -53,7 +53,7 @@ func (c *capturingTracingStore) snapshot() []store.SpanData {
 func newRunningCollector(t *testing.T) (*tracing.Collector, *capturingTracingStore) {
 	t.Helper()
 	cs := &capturingTracingStore{}
-	c := tracing.NewCollector(cs)
+	c := tracing.NewCollector(cs, false)
 	c.Start()
 	return c, cs
 }

@@ -24,7 +24,7 @@ func TestCollector_UpdateRetry_SucceedsAfterTwoFailures(t *testing.T) {
 
 	// Create a real store and collector
 	tracingStore := pg.NewPGTracingStore(db)
-	collector := tracing.NewCollector(tracingStore)
+	collector := tracing.NewCollector(tracingStore, false)
 	defer collector.Stop()
 
 	// Create a trace in the DB (with tenant_id)
@@ -42,7 +42,7 @@ func TestCollector_UpdateRetry_SucceedsAfterTwoFailures(t *testing.T) {
 
 	// Wrap the store with a flaky version that fails 2 times
 	flaky := newFlakyTracingStore(tracingStore, 2)
-	collector2 := tracing.NewCollector(flaky)
+	collector2 := tracing.NewCollector(flaky, false)
 	collector2.Start()
 	t.Cleanup(collector2.Stop)
 
@@ -92,7 +92,7 @@ func TestCollector_UpdateRetry_EnqueuesOnAllFailures(t *testing.T) {
 	flaky := newFlakyTracingStore(realStore, 1000)
 
 	// Do NOT call collector.Start() — we want the retry worker idle so items stay in queue.
-	collector := tracing.NewCollector(flaky)
+	collector := tracing.NewCollector(flaky, false)
 
 	setCtx := store.WithTenantID(context.Background(), tenantID)
 	collector.SetTraceStatus(setCtx, traceID, "completed")
@@ -114,7 +114,7 @@ func TestCollector_BroadcastsStatusEvent(t *testing.T) {
 
 	// Create stores and collector
 	tracingStore := pg.NewPGTracingStore(db)
-	collector := tracing.NewCollector(tracingStore)
+	collector := tracing.NewCollector(tracingStore, false)
 
 	// Set up a message bus and broadcaster
 	msgBus := bus.New()
@@ -189,7 +189,7 @@ func TestCollector_StaleRecovery_MarksOldRunningAsError(t *testing.T) {
 	seedTenantAgent(t, db)
 
 	tracingStore := pg.NewPGTracingStore(db)
-	collector := tracing.NewCollector(tracingStore)
+	collector := tracing.NewCollector(tracingStore, false)
 	collector.Start()
 	t.Cleanup(collector.Stop)
 

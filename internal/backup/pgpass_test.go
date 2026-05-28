@@ -152,16 +152,16 @@ func TestCleanEnv_NoSecretLeak(t *testing.T) {
 		}
 	}
 
-	// Must only have 4 entries
-	if len(env) != 4 {
-		t.Errorf("expected exactly 4 env vars, got %d: %v", len(env), env)
+	// Must only have the minimal entries needed by libpq.
+	if len(env) != 2 {
+		t.Errorf("expected exactly 2 env vars, got %d: %v", len(env), env)
 	}
 }
 
 func TestCleanEnv_HasRequiredVars(t *testing.T) {
 	env := CleanEnv("/tmp/.pgpass")
 
-	required := map[string]bool{"PGPASSFILE": false, "PATH": false, "HOME": false, "LC_ALL": false}
+	required := map[string]bool{"PGPASSFILE": false, "LC_ALL": false}
 	for _, e := range env {
 		key := strings.SplitN(e, "=", 2)[0]
 		if _, ok := required[key]; ok {

@@ -78,7 +78,7 @@ export function SkillTableRow({
             {isArchived ? t("deps.statusArchived") : t("deps.statusActive")}
           </Badge>
           {hasMissing && (() => {
-            const deps = skill.missing_deps!.map((d) => d.replace(/^(pip|npm):/, ""));
+            const deps = skill.missing_deps!.map((d) => d.replace(/^(npm):/, ""));
             const shown = deps.slice(0, 3);
             const rest = deps.length - shown.length;
             return (

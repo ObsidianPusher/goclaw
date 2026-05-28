@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { VerifyResult } from "../hooks/use-provider-verify";
 
 interface ProviderEmbeddingSectionProps {
+  disabled?: boolean;
   embEnabled: boolean;
   setEmbEnabled: (v: boolean) => void;
   embModel: string;
@@ -20,6 +21,7 @@ interface ProviderEmbeddingSectionProps {
 }
 
 export function ProviderEmbeddingSection({
+  disabled = false,
   embEnabled,
   setEmbEnabled,
   embModel,
@@ -31,6 +33,17 @@ export function ProviderEmbeddingSection({
   verifyResult,
 }: ProviderEmbeddingSectionProps) {
   const { t } = useTranslation("providers");
+
+  if (disabled) {
+    return (
+      <section className="space-y-3 rounded-lg border border-dashed p-3 sm:p-4 overflow-hidden">
+        <h3 className="text-sm font-medium">{t("detail.embeddingSection")}</h3>
+        <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          {t("embedding.disabled", "Embedding configuration is disabled. FTS5 full-text search is used instead.")}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="space-y-3 rounded-lg border p-3 sm:p-4 overflow-hidden">

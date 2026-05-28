@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
-	"github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 )
@@ -113,7 +112,7 @@ func (h *MCPHandler) doMCPImport(ctx context.Context, r io.Reader, userID string
 		if len(srv.Args) > 0 {
 			_ = json.Unmarshal(srv.Args, &args)
 		}
-		if err := mcp.ValidateServerConfig(srv.Transport, srv.Command, args, srv.URL); err != nil {
+		if err := validateMCPServerTransport(srv.Transport, srv.Settings, srv.Command, args, srv.URL); err != nil {
 			slog.Warn("security.mcp.import_rejected",
 				"name", srv.Name,
 				"reason", err.Error(),

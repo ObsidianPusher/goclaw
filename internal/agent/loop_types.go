@@ -17,7 +17,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/media"
 	"github.com/nextlevelbuilder/goclaw/internal/memory"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/sandbox"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
@@ -102,7 +101,6 @@ type Loop struct {
 	restrictToWs *bool
 	subagentsCfg *config.SubagentsConfig
 	memoryCfg    *config.MemoryConfig
-	sandboxCfg   *sandbox.Config
 
 	// v3 memory/retrieval flags removed — always true at runtime.
 	// Memory flush runs if callback != nil; auto-inject runs if AutoInjector != nil.
@@ -312,7 +310,6 @@ type LoopConfig struct {
 	RestrictToWs *bool
 	SubagentsCfg *config.SubagentsConfig
 	MemoryCfg    *config.MemoryConfig
-	SandboxCfg   *sandbox.Config
 
 	// ModelRegistry resolves provider/model → ModelSpec for per-run context
 	// window lookup. Nil = fall back to static LoopConfig.ContextWindow.
@@ -339,11 +336,6 @@ type LoopConfig struct {
 
 	// Context pruning (trim old tool results to save context window)
 	ContextPruningCfg *config.ContextPruningConfig
-
-	// Sandbox info (injected into system prompt)
-	SandboxEnabled         bool
-	SandboxContainerDir    string // e.g. "/workspace"
-	SandboxWorkspaceAccess string // "none", "ro", "rw"
 
 	// Shell deny group overrides (nil = all defaults)
 	ShellDenyGroups map[string]bool
@@ -514,7 +506,6 @@ func NewLoop(cfg LoopConfig) *Loop {
 		restrictToWs:           cfg.RestrictToWs,
 		subagentsCfg:           cfg.SubagentsCfg,
 		memoryCfg:              cfg.MemoryCfg,
-		sandboxCfg:             cfg.SandboxCfg,
 		eventPub:               cfg.Bus,
 		domainBus:              cfg.DomainBus,
 		hookDispatcher:         cfg.HookDispatcher,
@@ -539,9 +530,6 @@ func NewLoop(cfg LoopConfig) *Loop {
 		compactionCfg:          cfg.CompactionCfg,
 		contextPruningCfg:      cfg.ContextPruningCfg,
 		tokenCounter:           tokencount.NewTiktokenCounter(),
-		sandboxEnabled:         cfg.SandboxEnabled,
-		sandboxContainerDir:    cfg.SandboxContainerDir,
-		sandboxWorkspaceAccess: cfg.SandboxWorkspaceAccess,
 		shellDenyGroups:        cfg.ShellDenyGroups,
 		traceCollector:         cfg.TraceCollector,
 		inputGuard:             guard,
@@ -649,6 +637,7 @@ type RunResult struct {
 	RunID          string           `json:"runId"`
 	Iterations     int              `json:"iterations"`
 	Usage          *providers.Usage `json:"usage,omitempty"`
+	Workspace      string           `json:"workspace,omitempty"`      // resolved workspace used for this run
 	Media          []MediaResult    `json:"media,omitempty"`          // media files from tool results (MEDIA: prefix)
 	Deliverables   []string         `json:"deliverables,omitempty"`   // actual content from tool outputs (for team task results)
 	BlockReplies   int              `json:"blockReplies,omitempty"`   // number of block.reply events emitted
@@ -680,7 +669,7 @@ type runState struct {
 	// Output accumulators
 	finalContent   string
 	finalThinking  string
-	asyncToolCalls []string // async spawn tool names for fallback
+		asyncToolCalls []string // async tool names for fallback
 	mediaResults   []MediaResult
 	deliverables   []string // tool output content for team task results
 	pendingMsgs    []providers.Message

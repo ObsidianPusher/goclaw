@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"io"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -50,7 +51,7 @@ var sensitiveEnvExact = map[string]bool{
 	"DB_DSN": true, "PGPASSWORD": true, "PGUSER": true, "PGHOST": true,
 	"NPM_TOKEN": true, "NPM_CONFIG_TOKEN": true,
 	"HOMEBREW_GITHUB_API_TOKEN": true,
-	"CODECOV_TOKEN": true, "COVERALLS_REPO_TOKEN": true,
+	"CODECOV_TOKEN":             true, "COVERALLS_REPO_TOKEN": true,
 	"SENTRY_DSN": true, "SENTRY_AUTH_TOKEN": true,
 	"SECRET_KEY": true, "JWT_SECRET": true,
 }
@@ -82,6 +83,28 @@ func filterACPEnv(environ []string) []string {
 		filtered = append(filtered, e)
 	}
 	return filtered
+}
+
+// baseACPEnv returns a fixed, minimal environment for ACP subprocesses.
+func baseACPEnv() []string {
+	if runtime.GOOS == "windows" {
+		return []string{
+			"PATH=C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem",
+			"HOME=C:\\Users\\Default",
+			"LANG=en_US.UTF-8",
+			"USER=goclaw",
+			"USERNAME=goclaw",
+			"SYSTEMROOT=C:\\Windows",
+			"TEMP=C:\\Windows\\Temp",
+			"TMP=C:\\Windows\\Temp",
+		}
+	}
+	return []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"HOME=/tmp",
+		"LANG=C.UTF-8",
+		"USER=goclaw",
+	}
 }
 
 // limitedWriter captures up to max bytes of output for diagnostics.

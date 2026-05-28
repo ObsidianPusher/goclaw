@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHttp } from "@/hooks/use-ws";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
-import { useTeams } from "@/pages/teams/hooks/use-teams";
 import { useIsMobile } from "@/hooks/use-media-query";
 import { useRescanWorkspace, useStopEnrichment } from "./hooks/use-vault";
 import { useVaultTree } from "./hooks/use-vault-tree";
@@ -28,10 +27,7 @@ export function VaultPage() {
   const { t } = useTranslation("vault");
   const http = useHttp();
   const { agents } = useAgents();
-  const { teams, load: loadTeams } = useTeams();
   const isMobile = useIsMobile();
-
-  useEffect(() => { loadTeams(); }, [loadTeams]);
 
   const [selectedAgent, setSelectedAgent] = useState("");
   const [selectedTeam, setSelectedTeam] = useState("");
@@ -153,7 +149,7 @@ export function VaultPage() {
           <select value={selectedTeam} onChange={(e) => handleTeamChange(e.target.value)}
             className="text-base md:text-sm border rounded px-2 py-1 bg-background h-7">
             <option value="">{t("allTeams", "All teams")}</option>
-            {(teams ?? []).map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+            <option value="" disabled>{t("allTeamsDisabled", "Team filter unavailable")}</option>
           </select>
           <Button size="sm" variant="outline" onClick={() => setSearchOpen(true)} disabled={!selectedAgent}>
             <Search className="h-3.5 w-3.5" />

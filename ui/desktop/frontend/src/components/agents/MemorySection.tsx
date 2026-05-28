@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { MemoryConfig } from '../../types/agent'
 
 interface MemorySectionProps {
@@ -5,19 +6,21 @@ interface MemorySectionProps {
   onChange: (config: MemoryConfig | null) => void
 }
 
-const defaults: Required<MemoryConfig> = {
-  enabled: false,
-  embedding_provider: '',
-  embedding_model: '',
-  max_results: 5,
-  max_chunk_len: 512,
-  chunk_overlap: 50,
-  vector_weight: 0.7,
-  text_weight: 0.3,
+  const defaults: Required<MemoryConfig> = {
+    enabled: false,
+    auto_inject_enabled: true,
+    auto_inject_threshold: 0.3,
+    auto_inject_max_tokens: 200,
+    embedding_provider: '',
+    embedding_model: '',
+    max_results: 5,
+    max_chunk_len: 512,
+    chunk_overlap: 50,
   min_score: 0.3,
 }
 
 export function MemorySection({ config, onChange }: MemorySectionProps) {
+  const { t } = useTranslation('agents')
   const enabled = config?.enabled ?? false
 
   const update = (field: keyof MemoryConfig, value: unknown) => {
@@ -29,7 +32,7 @@ export function MemorySection({ config, onChange }: MemorySectionProps) {
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-text-primary">Memory</h3>
-          <p className="text-[11px] text-text-muted">Vector-based long-term memory for this agent</p>
+          <p className="text-[11px] text-text-muted">FTS5-based long-term memory for this agent</p>
         </div>
         <label className="relative inline-flex items-center cursor-pointer">
           <input
@@ -50,6 +53,21 @@ export function MemorySection({ config, onChange }: MemorySectionProps) {
 
       {enabled && (
         <div className="rounded-lg border border-border p-3 space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <NumberField
+              label="Auto Inject Threshold"
+              hint="Minimum relevance score before memory is injected"
+              value={config?.auto_inject_threshold ?? defaults.auto_inject_threshold}
+              onChange={(v) => update('auto_inject_threshold', v)}
+              step={0.01}
+            />
+            <NumberField
+              label="Auto Inject Max Tokens"
+              hint="Maximum tokens reserved for injected memory context"
+              value={config?.auto_inject_max_tokens ?? defaults.auto_inject_max_tokens}
+              onChange={(v) => update('auto_inject_max_tokens', v)}
+            />
+          </div>
           {/* Search results */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <NumberField
@@ -83,22 +101,11 @@ export function MemorySection({ config, onChange }: MemorySectionProps) {
             />
           </div>
 
-          {/* Weights */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <NumberField
-              label="Vector Weight"
-              hint="Semantic similarity weight (0-1)"
-              value={config?.vector_weight ?? defaults.vector_weight}
-              onChange={(v) => update('vector_weight', v)}
-              step={0.1}
-            />
-            <NumberField
-              label="Text Weight"
-              hint="Keyword match weight (0-1)"
-              value={config?.text_weight ?? defaults.text_weight}
-              onChange={(v) => update('text_weight', v)}
-              step={0.1}
-            />
+          <div className="rounded-md border border-dashed border-border/70 bg-surface-tertiary/40 px-3 py-2 text-xs text-text-muted">
+            <span className="mr-2 inline-flex items-center rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-medium text-text-secondary">
+              FTS5
+            </span>
+            {t('configSections.memory.ftsOnly', 'FTS5 full-text search is used. Vector weights and embedding configuration are disabled.')}
           </div>
         </div>
       )}

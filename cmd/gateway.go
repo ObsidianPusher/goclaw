@@ -32,7 +32,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/gateway"
 	"github.com/nextlevelbuilder/goclaw/internal/gateway/methods"
-	"github.com/nextlevelbuilder/goclaw/internal/hooks"
 	httpapi "github.com/nextlevelbuilder/goclaw/internal/http"
 	kg "github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
@@ -46,34 +45,33 @@ import (
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
+func toSchedulerLaneConfigs(src []config.SchedulerLaneConfig) []scheduler.LaneConfig {
+	if len(src) == 0 {
+		return scheduler.DefaultLanes()
+	}
+	out := make([]scheduler.LaneConfig, 0, len(src))
+	for _, lane := range src {
+		if lane.Name == "" {
+			continue
+		}
+		concurrency := lane.Concurrency
+		if concurrency <= 0 {
+			concurrency = 2
+		}
+		out = append(out, scheduler.LaneConfig{Name: lane.Name, Concurrency: concurrency})
+	}
+	if len(out) == 0 {
+		return scheduler.DefaultLanes()
+	}
+	return out
+}
+
 func runGateway() {
 	// Setup structured logging
 	logLevel := slog.LevelInfo
 	if verbose {
 		logLevel = slog.LevelDebug
 	}
-	// Env override (docker/K8s friendly, default: info): GOCLAW_LOG_LEVEL=debug|info|warn|error
-	if lvl := os.Getenv("GOCLAW_LOG_LEVEL"); lvl != "" {
-		switch strings.ToLower(lvl) {
-		case "debug":
-			logLevel = slog.LevelDebug
-		case "info":
-			logLevel = slog.LevelInfo
-		case "warn":
-			logLevel = slog.LevelWarn
-		case "error":
-			logLevel = slog.LevelError
-		default:
-			fmt.Fprintf(os.Stderr, "warning: unknown GOCLAW_LOG_LEVEL=%q, using info\n", lvl)
-		}
-	}
-	textHandler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
-		Level: logLevel,
-	})
-	logTee := gateway.NewLogTee(textHandler)
-	slog.SetDefault(slog.New(logTee))
-
-	// Load config
 	cfgPath := resolveConfigPath()
 
 	cfg, err := config.Load(cfgPath)
@@ -82,19 +80,35 @@ func runGateway() {
 		os.Exit(1)
 	}
 
-	// Edition override: explicit GOCLAW_EDITION takes precedence over auto-detection.
-	// Auto-detection happens later in setupStoresAndTracing (sqlite → lite).
-	if edName := os.Getenv("GOCLAW_EDITION"); edName != "" {
-		switch edName {
-		case "lite":
-			edition.SetCurrent(edition.Lite)
-			slog.Info("edition: lite (explicit)")
-		case "standard":
-			edition.SetCurrent(edition.Standard)
-			slog.Info("edition: standard (explicit)")
-		default:
-			slog.Warn("unknown GOCLAW_EDITION, using standard", "value", edName)
+	switch strings.ToLower(cfg.Runtime.LogLevel) {
+	case "debug":
+		logLevel = slog.LevelDebug
+	case "info":
+		logLevel = slog.LevelInfo
+	case "warn":
+		logLevel = slog.LevelWarn
+	case "error":
+		logLevel = slog.LevelError
+	default:
+		if cfg.Runtime.LogLevel != "" {
+			fmt.Fprintf(os.Stderr, "warning: unknown log_level=%q, using info\n", cfg.Runtime.LogLevel)
 		}
+	}
+	textHandler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})
+	logTee := gateway.NewLogTee(textHandler)
+	slog.SetDefault(slog.New(logTee))
+
+	switch strings.ToLower(cfg.Runtime.Edition) {
+	case "lite":
+		edition.SetCurrent(edition.Lite)
+		slog.Info("edition: lite (config)")
+	case "standard":
+		edition.SetCurrent(edition.Standard)
+		slog.Info("edition: standard (config)")
+	case "":
+		// backend-specific default applied later
+	default:
+		slog.Warn("unknown runtime.edition, using default", "value", cfg.Runtime.Edition)
 	}
 
 	// Create core components
@@ -134,14 +148,10 @@ func runGateway() {
 		tools.DetectServerIPs(context.Background())
 	}
 
-	toolsReg, execApprovalMgr, mcpMgr, sandboxMgr, browserMgr, webFetchTool, ttsTool, audioMgr, permPE, toolPE, dataDir, agentCfg := setupToolRegistry(cfg, workspace, providerRegistry)
-	if browserMgr != nil {
-		defer browserMgr.Close()
+	dataDir := cfg.ResolvedDataDir()
+	if dataDir == "" {
+		dataDir = filepath.Join(os.TempDir(), "goclaw")
 	}
-	if mcpMgr != nil {
-		defer mcpMgr.Stop()
-	}
-
 	pgStores, traceCollector, snapshotWorker := setupStoresAndTracing(cfg, dataDir, msgBus)
 
 	// Recover from crashes: flip ghost 'summoning' rows to 'summon_failed'.
@@ -161,6 +171,14 @@ func runGateway() {
 	}
 	if snapshotWorker != nil {
 		defer snapshotWorker.Stop()
+	}
+
+	toolsReg, execApprovalMgr, mcpMgr, browserMgr, webFetchTool, ttsTool, audioMgr, permPE, toolPE, dataDir, agentCfg := setupToolRegistry(cfg, pgStores, workspace, providerRegistry)
+	if browserMgr != nil {
+		defer browserMgr.Close()
+	}
+	if mcpMgr != nil {
+		defer mcpMgr.Stop()
 	}
 
 	// Redis cache: compiled via build tags. Build with 'go build -tags redis' to enable.
@@ -206,16 +224,17 @@ func runGateway() {
 				kgExtractor = kg.NewExtractor(bgProvider, bgModel, 0)
 			}
 			cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
-				EpisodicStore: pgStores.Episodic,
-				MemoryStore:   pgStores.Memory,
-				KGStore:       pgStores.KnowledgeGraph,
-				SessionStore:  pgStores.Sessions,
-				EventBus:      domainBus,
-				SystemConfigs: pgStores.SystemConfigs,
-				Registry:      providerRegistry,
-				Extractor:     kgExtractor,
-				AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
-				AgentStore:    pgStores.Agents,
+				EpisodicStore:   pgStores.Episodic,
+				MemoryStore:     pgStores.Memory,
+				KGStore:         pgStores.KnowledgeGraph,
+				SessionStore:    pgStores.Sessions,
+				EventBus:        domainBus,
+				SystemConfigs:   pgStores.SystemConfigs,
+				Registry:        providerRegistry,
+				Extractor:       kgExtractor,
+				AlertDeps:       bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
+				AgentStore:      pgStores.Agents,
+				DreamingEnabled: false,
 			})
 			defer cleanupConsolidation()
 			slog.Info("consolidation pipeline registered", "provider", bgProvider.Name(), "model", bgModel)
@@ -254,24 +273,11 @@ func runGateway() {
 	}
 
 	// Subagent system (secureCLI store wired so subagent ExecTools enforce the gate)
-	subagentMgr := setupSubagents(providerRegistry, cfg, msgBus, toolsReg, workspace, sandboxMgr, pgStores.SecureCLI)
-	if subagentMgr != nil {
-		// Wire announce queue for batched subagent result delivery (matching TS debounce pattern).
-		announceQueue := tools.NewAnnounceQueue(1000, 20, makeDelegateAnnounceCallback(subagentMgr, msgBus))
-		subagentMgr.SetAnnounceQueue(announceQueue)
-		if pgStores.SubagentTasks != nil {
-			subagentMgr.SetTaskStore(pgStores.SubagentTasks)
-		}
-
-		toolsReg.Register(tools.NewSpawnTool(subagentMgr, "default", 0))
-		slog.Info("subagent system enabled", "tools", []string{"spawn"})
-	}
-
-	skillsLoader, skillSearchTool, globalSkillsDir, bundledSkillsDir, builtinSkillsDir := setupSkillsSystem(cfg, workspace, dataDir, pgStores, toolsReg, providerRegistry, msgBus)
+	skillsLoader, skillSearchTool := setupSkillsSystem(cfg, workspace, dataDir, pgStores, toolsReg, providerRegistry, msgBus)
 	_ = skillSearchTool // used via wireExtras → skillsLoader; kept for type clarity
 
-	// Register cron/heartbeat/session/message tools, aliases, allow-paths, store wiring.
-	heartbeatTool, hasMemory := wireExtraTools(pgStores, toolsReg, msgBus, workspace, dataDir, agentCfg, globalSkillsDir, builtinSkillsDir)
+	// Register session/message tools, aliases, allow-paths, store wiring.
+	hasMemory := wireExtraTools(pgStores, toolsReg, msgBus, workspace, dataDir, cfg, agentCfg)
 
 	// Create all agents — resolved lazily from database by the managed resolver.
 	agentRouter := agent.NewRouter()
@@ -301,8 +307,7 @@ func runGateway() {
 
 	var mcpPool *mcpbridge.Pool
 	var mediaStore *media.Store
-	var postTurn tools.PostTurnProcessor
-	contextFileInterceptor, mcpPool, mediaStore, postTurn = wireExtras(pgStores, agentRouter, providerRegistry, modelReg, msgBus, pgStores.Sessions, toolsReg, toolPE, skillsLoader, hasMemory, traceCollector, workspace, cfg.Gateway.InjectionAction, cfg, sandboxMgr, redisClient, domainBus)
+	contextFileInterceptor, mcpPool, mediaStore = wireExtras(pgStores, agentRouter, providerRegistry, modelReg, msgBus, pgStores.Sessions, toolsReg, toolPE, skillsLoader, hasMemory, traceCollector, workspace, cfg.Gateway.InjectionAction, cfg, redisClient, domainBus)
 	if mcpPool != nil {
 		defer mcpPool.Stop()
 	}
@@ -333,7 +338,7 @@ func runGateway() {
 	httpapi.InitGatewayToken(cfg.Gateway.Token)
 	exportTokenStore := httpapi.InitExportTokenStore()
 	defer exportTokenStore.Stop()
-	agentsH, skillsH, tracesH, mcpH, channelInstancesH, providersH, builtinToolsH, pendingMessagesH, teamEventsH, secureCLIH, secureCLIGrantH, mcpUserCredsH := wireHTTP(pgStores, cfg.Agents.Defaults.Workspace, dataDir, bundledSkillsDir, msgBus, toolsReg, providerRegistry, modelReg, permPE.IsOwner, gatewayAddr, mcpToolLister)
+	agentsH, skillsH, tracesH, mcpH, channelInstancesH, providersH, builtinToolsH, pendingMessagesH, teamEventsH, secureCLIH, secureCLIGrantH, mcpUserCredsH := wireHTTP(pgStores, cfg.Agents.Defaults.Workspace, dataDir, cfg.ResolvedBundledSkillsDir(), msgBus, toolsReg, providerRegistry, modelReg, permPE.IsOwner, gatewayAddr, mcpToolLister, cfg.Runtime.Debug)
 
 	// Wire dependencies for system prompt preview parity.
 	if agentsH != nil {
@@ -347,9 +352,6 @@ func runGateway() {
 
 	// External wake/trigger API
 	wakeH := httpapi.NewWakeHandler(agentRouter)
-	if postTurn != nil {
-		wakeH.SetPostTurnProcessor(postTurn)
-	}
 
 	// Wire all server.Set*Handler() calls via extracted helper.
 	deps.wireHTTPHandlersOnServer(
@@ -369,7 +371,6 @@ func runGateway() {
 		},
 		wakeH,
 		mcpPool,
-		postTurn,
 		mediaStore,
 	)
 
@@ -389,26 +390,7 @@ func runGateway() {
 
 	// Register all RPC methods
 	server.SetLogTee(logTee)
-	pairingMethods, heartbeatMethods, chatMethods, cfgPermsMethods := registerAllMethods(server, agentRouter, pgStores.Sessions, pgStores.Cron, pgStores.Pairing, cfg, cfgPath, workspace, dataDir, msgBus, execApprovalMgr, pgStores.Agents, pgStores.Skills, pgStores.ConfigSecrets, pgStores.Teams, contextFileInterceptor, logTee, pgStores.Heartbeats, pgStores.ConfigPermissions, pgStores.SystemConfigs, pgStores.Tenants, pgStores.SkillTenantCfgs, audioMgr)
-
-	// Phase 3: Agent hooks RPC methods (hooks.list/create/update/delete/toggle/test/history).
-	if hs, ok := pgStores.Hooks.(hooks.HookStore); ok && hs != nil {
-		hm := methods.NewHookMethods(hs, edition.Current())
-		// Reuse dispatcher handlers for dry-run test runner so UI test panel
-		// exercises the exact code that will run in production.
-		if sharedHookHandlers != nil {
-			hm.SetTestRunner(methods.NewDispatcherTestRunner(sharedHookHandlers))
-		}
-		hm.Register(server.Router())
-		slog.Info("registered hooks RPC methods")
-	}
-
-	// Wire post-turn processor for team task dispatch (WS chat.send + HTTP API paths).
-	if postTurn != nil {
-		chatMethods.SetPostTurnProcessor(postTurn)
-		server.SetPostTurnProcessor(postTurn) // HTTP: /v1/chat/completions, /v1/responses
-		wakeH.SetPostTurnProcessor(postTurn)  // HTTP: /v1/agents/{id}/wake
-	}
+	pairingMethods, cfgPermsMethods := registerAllMethods(server, agentRouter, pgStores.Sessions, pgStores.Pairing, cfg, cfgPath, workspace, dataDir, msgBus, execApprovalMgr, pgStores.Agents, pgStores.Skills, pgStores.ConfigSecrets, pgStores.Teams, contextFileInterceptor, logTee, pgStores.ConfigPermissions, pgStores.SystemConfigs, pgStores.Tenants, pgStores.SkillTenantCfgs, audioMgr)
 
 	// Wire pairing event broadcasts to all WS clients.
 	pairingMethods.SetBroadcaster(server.BroadcastEvent)
@@ -510,16 +492,12 @@ func runGateway() {
 	}
 
 	// Create lane-based scheduler (matching TS CommandLane pattern).
-	// Must be created before cron setup so cron jobs route through the scheduler.
 	sched := scheduler.NewScheduler(
-		scheduler.DefaultLanes(),
+		toSchedulerLaneConfigs(cfg.ResolvedSchedulerLaneConfigs()),
 		scheduler.DefaultQueueConfig(),
 		makeSchedulerRunFunc(agentRouter, cfg),
 	)
 	defer sched.Stop()
-
-	// Start cron + heartbeat ticker, wire wake functions and adaptive throttle.
-	heartbeatTicker := startCronAndHeartbeat(pgStores, server, sched, msgBus, providerRegistry, channelMgr, cfg, heartbeatTool, heartbeatMethods)
 
 	// Subscribe to agent events for channel streaming/reaction forwarding.
 	deps.wireChannelStreamingSubscriber()
@@ -573,13 +551,9 @@ func runGateway() {
 	// Wire lifecycle: config-reload subscribers, consumer, task recovery, shutdown, server start.
 	deps.runLifecycle(ctx, cancel, lifecycleDeps{
 		sched:             sched,
-		heartbeatTicker:   heartbeatTicker,
 		quotaChecker:      quotaChecker,
 		webFetchTool:      webFetchTool,
 		ttsTool:           ttsTool,
-		sandboxMgr:        sandboxMgr,
-		postTurn:          postTurn,
-		subagentMgr:       subagentMgr,
 		consumerTeamStore: consumerTeamStore,
 		auditCh:           auditCh,
 		sigCh:             sigCh,

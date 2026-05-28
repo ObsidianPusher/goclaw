@@ -47,6 +47,9 @@ func (h *EvolutionHandler) applySkillDraft(ctx context.Context, sg store.Evoluti
 	if slug == "" {
 		slug = skills.Slugify(name)
 	}
+	if !skills.SlugRegexp.MatchString(slug) {
+		return fmt.Errorf("skill draft produced invalid slug %q", slug)
+	}
 
 	// Resolve tenant-scoped destination directory.
 	tenantID := store.TenantIDFromContext(ctx)
@@ -63,6 +66,9 @@ func (h *EvolutionHandler) applySkillDraft(ctx context.Context, sg store.Evoluti
 	contentBytes := []byte(draft)
 	if err := os.WriteFile(filepath.Join(destDir, "SKILL.md"), contentBytes, 0644); err != nil {
 		return fmt.Errorf("write SKILL.md: %w", err)
+	}
+	if loaded, ok := h.skillLoader.LoadSkill(ctx, slug); !ok || loaded == "" {
+		return fmt.Errorf("skill draft could not be loaded by skill loader after write")
 	}
 
 	// DB insert.

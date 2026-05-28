@@ -18,6 +18,7 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
   const { t } = useTranslation('common')
   const [text, setText] = useState('')
   const [dragging, setDragging] = useState(false)
+  const isComposingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragCounter = useRef(0)
@@ -36,6 +37,7 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
   }, [text, files, disabled, onSend, clearFiles])
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || isComposingRef.current) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
@@ -138,6 +140,8 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
             value={text}
             onChange={(e) => { setText(e.target.value); handleInput() }}
             onKeyDown={handleKeyDown}
+            onCompositionStart={() => { isComposingRef.current = true }}
+            onCompositionEnd={() => { isComposingRef.current = false }}
             onPaste={handlePaste}
             placeholder={placeholder ?? t('sendMessage')}
             disabled={disabled}

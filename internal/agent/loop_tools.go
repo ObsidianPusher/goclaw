@@ -53,12 +53,6 @@ func (l *Loop) processToolResult(
 		slog.Warn("tool error", "agent", l.id, "tool", tc.Name, "error", errMsg)
 	}
 
-	// Count successful spawn calls for orphan detection (post-execution).
-	if registryName == "spawn" && !result.IsError {
-		if tid, _ := tc.Arguments["team_task_id"].(string); tid != "" {
-			rs.teamTaskSpawns++
-		}
-	}
 	if hadBootstrap && bootstrapToolAllowlist[registryName] {
 		rs.bootstrapWriteDetected = true
 	}

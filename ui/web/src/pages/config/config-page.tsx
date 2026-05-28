@@ -22,6 +22,7 @@ import { TtsSection } from "./sections/tts-section";
 import { CronSection } from "./sections/cron-section";
 import { TelemetrySection } from "./sections/telemetry-section";
 import { BindingsSection } from "./sections/bindings-section";
+import { AppearanceSection } from "./sections/appearance-section";
 
 export function ConfigPage() {
   const { t } = useTranslation("config");
@@ -95,6 +96,7 @@ export function ConfigPage() {
         >
           <TabsTrigger value="server">{t("tabs.server")}</TabsTrigger>
           <TabsTrigger value="behavior">{t("tabs.behavior")}</TabsTrigger>
+          <TabsTrigger value="appearance">{t("tabs.appearance")}</TabsTrigger>
           <TabsTrigger value="aiDefaults">{t("tabs.aiDefaults")}</TabsTrigger>
           <TabsTrigger value="quota">{t("tabs.quota")}</TabsTrigger>
           <TabsTrigger value="tools">{t("tabs.tools")}</TabsTrigger>
@@ -115,6 +117,10 @@ export function ConfigPage() {
             onPatch={patch}
             saving={saving}
           />
+        </TabsContent>
+
+        <TabsContent value="appearance" className="space-y-4">
+          <AppearanceSection />
         </TabsContent>
 
         <TabsContent value="aiDefaults" className="space-y-4">

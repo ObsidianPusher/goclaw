@@ -1,5 +1,5 @@
 import { useMediaUrl } from '../../hooks/use-media-url'
-import { SaveFile } from '../../../wailsjs/go/main/App'
+import { wails } from '../../lib/wails'
 
 interface AuthImageProps {
   src: string
@@ -25,6 +25,6 @@ export function downloadFile(url: string, _filename: string) {
   const match = url.match(/\/v1\/files\/(.+?)(?:\?|$)/)
   if (match) {
     const absPath = '/' + decodeURIComponent(match[1])
-    SaveFile(absPath)
+    wails.saveFile(absPath)
   }
 }

@@ -63,6 +63,7 @@ type Config struct {
 	NetworkEnabled    bool              `json:"network_enabled"`
 	RestrictedDomains []string          `json:"restricted_domains,omitempty"`
 	Env               map[string]string `json:"env,omitempty"`
+	RuntimeDir        string            `json:"runtime_dir,omitempty"` // host runtime dir mounted into container at /app/data/.runtime
 
 	// Security hardening (matching TS buildSandboxCreateArgs)
 	ReadOnlyRoot    bool     `json:"read_only_root"`
@@ -92,7 +93,7 @@ func DefaultConfig() Config {
 		MemoryMB:         512,
 		CPUs:             1.0,
 		TimeoutSec:       300,
-		NetworkEnabled:   false,
+		NetworkEnabled:   true,
 		ReadOnlyRoot:     true,
 		CapDrop:          []string{"ALL"},
 		Tmpfs:            []string{"/tmp", "/var/tmp", "/run"},
@@ -163,13 +164,19 @@ type ExecOption func(*ExecOpts)
 
 // ExecOpts holds optional settings applied via ExecOption.
 type ExecOpts struct {
-	Env map[string]string // extra env vars injected into the container exec
+	Env   map[string]string // extra env vars injected into the sandbox exec
+	Stdin []byte            // optional stdin payload for the command
 }
 
 // WithEnv injects additional environment variables into the sandbox exec call.
 // Used by credentialed exec to pass credentials without shell interpretation.
 func WithEnv(env map[string]string) ExecOption {
 	return func(o *ExecOpts) { o.Env = env }
+}
+
+// WithStdin injects stdin bytes into the sandbox exec call.
+func WithStdin(stdin []byte) ExecOption {
+	return func(o *ExecOpts) { o.Stdin = stdin }
 }
 
 // ApplyExecOpts resolves variadic ExecOption into ExecOpts.

@@ -5,6 +5,7 @@ package sqlitestore
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -51,6 +52,29 @@ func TestEnsureSchema_FreshDB(t *testing.T) {
 		}
 	}
 
+	for _, table := range []struct {
+		name string
+		want string
+	}{
+		{name: "memory_chunks_fts_precise", want: "unicode61"},
+		{name: "memory_chunks_fts_trigram", want: "trigram"},
+	} {
+		var ftsName string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1`, table.name).Scan(&ftsName); err != nil {
+			t.Fatalf("read %s: %v", table.name, err)
+		}
+		if ftsName != table.name {
+			t.Fatalf("%s missing from fresh schema", table.name)
+		}
+		var ftsSQL string
+		if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=? LIMIT 1`, table.name).Scan(&ftsSQL); err != nil {
+			t.Fatalf("read %s sql: %v", table.name, err)
+		}
+		if !strings.Contains(strings.ToLower(ftsSQL), table.want) {
+			t.Fatalf("%s tokenizer = %q, want %s", table.name, ftsSQL, table.want)
+		}
+	}
+
 	// Verify the bootstrap system membership exists so the UI can resolve the
 	// default tenant list on fresh SQLite databases.
 	var membershipCount int
@@ -90,6 +114,45 @@ func TestEnsureSchema_IdempotentRerun(t *testing.T) {
 	}
 	if err := EnsureSchema(db); err != nil {
 		t.Fatalf("second EnsureSchema (idempotent) failed: %v", err)
+	}
+}
+
+func TestEnsureSchema_RepairsMissingCriticalSessionSchema(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema (setup): %v", err)
+	}
+
+	if _, err := db.Exec(`DROP INDEX IF EXISTS idx_sessions_tenant_session_key`); err != nil {
+		t.Fatalf("drop session unique index: %v", err)
+	}
+	if _, err := db.Exec(`DROP INDEX IF EXISTS idx_vault_docs_team_chat`); err != nil {
+		t.Fatalf("drop vault team-chat index: %v", err)
+	}
+	if _, err := db.Exec(`ALTER TABLE sessions DROP COLUMN context_messages`); err != nil {
+		t.Fatalf("drop sessions.context_messages: %v", err)
+	}
+
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema (repair): %v", err)
+	}
+
+	var hasContext string
+	if err := db.QueryRow(`SELECT name FROM pragma_table_info('sessions') WHERE name = 'context_messages' LIMIT 1`).Scan(&hasContext); err != nil {
+		t.Fatalf("read sessions.context_messages: %v", err)
+	}
+	if hasContext != "context_messages" {
+		t.Fatalf("sessions.context_messages missing after repair")
+	}
+
+	for _, idx := range []string{"idx_sessions_tenant_session_key", "idx_vault_docs_team_chat"} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ? LIMIT 1`, idx).Scan(&name); err != nil {
+			t.Fatalf("read index %s: %v", idx, err)
+		}
+		if name != idx {
+			t.Fatalf("index %s missing after repair", idx)
+		}
 	}
 }
 
@@ -166,6 +229,38 @@ func TestSQLiteSchemaUpgrade_23_to_24(t *testing.T) {
 		).Scan(&count)
 		if count != 1 {
 			t.Errorf("trigger %q not found after migration", trigName)
+		}
+	}
+}
+
+// TestSQLiteSchemaUpgrade_27_to_28_RebuildsMemoryFTS verifies the trigram
+// tokenizer migration recreates the FTS table and preserves schema versioning.
+func TestSQLiteSchemaUpgrade_27_to_28_RebuildsMemoryFTS(t *testing.T) {
+	db := openTestDBAtVersion(t, 27)
+
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema (v27→current) failed: %v", err)
+	}
+
+	var version int
+	db.QueryRow("SELECT version FROM schema_version LIMIT 1").Scan(&version)
+	if version != SchemaVersion {
+		t.Errorf("schema version = %d, want %d", version, SchemaVersion)
+	}
+
+	for _, table := range []struct {
+		name string
+		want string
+	}{
+		{name: "memory_chunks_fts_precise", want: "unicode61"},
+		{name: "memory_chunks_fts_trigram", want: "trigram"},
+	} {
+		var ftsSQL string
+		if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=? LIMIT 1`, table.name).Scan(&ftsSQL); err != nil {
+			t.Fatalf("read %s sql: %v", table.name, err)
+		}
+		if !strings.Contains(strings.ToLower(ftsSQL), table.want) {
+			t.Fatalf("%s tokenizer = %q, want %s", table.name, ftsSQL, table.want)
 		}
 	}
 }
@@ -350,6 +445,58 @@ func openTestDBAtVersion(t *testing.T, targetVersion int) *sql.DB {
 		// Drop both so the migration's ALTER TABLE / CREATE INDEX succeed.
 		db.Exec(`DROP INDEX IF EXISTS idx_vault_docs_team_chat`)
 		db.Exec(`ALTER TABLE vault_documents DROP COLUMN chat_id`)
+	}
+
+	if targetVersion < 26 {
+		// Migration 25→26 adds sessions.context_messages.
+		// Recreate the sessions table without that column so the migration can
+		// exercise the real ALTER TABLE path.
+		db.Exec(`CREATE TABLE sessions_v25 AS SELECT
+			id, session_key, agent_id, user_id, messages, summary, model, provider,
+			channel, input_tokens, output_tokens, compaction_count,
+			memory_flush_compaction_count, memory_flush_at, label, spawned_by,
+			spawn_depth, metadata, tenant_id, team_id, created_at, updated_at
+			FROM sessions`)
+		db.Exec(`DROP TABLE sessions`)
+		db.Exec(`CREATE TABLE sessions (
+			id TEXT NOT NULL PRIMARY KEY,
+			session_key VARCHAR(500) NOT NULL,
+			agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE,
+			user_id VARCHAR(255),
+			messages TEXT NOT NULL DEFAULT '[]',
+			summary TEXT,
+			model VARCHAR(200),
+			provider VARCHAR(50),
+			channel VARCHAR(50),
+			input_tokens BIGINT NOT NULL DEFAULT 0,
+			output_tokens BIGINT NOT NULL DEFAULT 0,
+			compaction_count INT NOT NULL DEFAULT 0,
+			memory_flush_compaction_count INT NOT NULL DEFAULT 0,
+			memory_flush_at BIGINT DEFAULT 0,
+			label VARCHAR(500),
+			spawned_by VARCHAR(200),
+			spawn_depth INT NOT NULL DEFAULT 0,
+			metadata TEXT DEFAULT '{}',
+			tenant_id TEXT NOT NULL REFERENCES tenants(id),
+			team_id TEXT REFERENCES agent_teams(id) ON DELETE SET NULL,
+			created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+			updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+		)`)
+		db.Exec(`INSERT INTO sessions SELECT * FROM sessions_v25`)
+		db.Exec(`DROP TABLE sessions_v25`)
+		db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_tenant_session_key ON sessions(tenant_id, session_key)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions(agent_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_tenant ON sessions(tenant_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_tenant_user ON sessions(tenant_id, user_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_team ON sessions(team_id) WHERE team_id IS NOT NULL`)
+	}
+
+	if targetVersion < 28 {
+		// Migration 27→28 rebuilds the dual FTS indexes.
+		db.Exec(`DROP TABLE IF EXISTS memory_chunks_fts_precise`)
+		db.Exec(`DROP TABLE IF EXISTS memory_chunks_fts_trigram`)
 	}
 
 	// Set version back to target.

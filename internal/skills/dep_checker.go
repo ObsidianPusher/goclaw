@@ -3,7 +3,6 @@ package skills
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -67,22 +66,8 @@ func checkPythonPackages(importNames []string, scriptsDir string) []string {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "python3", "-c", sb.String())
-	// PYTHONPATH lets Python find local modules in scriptsDir — stdlib and local dirs
-	// resolve natively, so only truly missing pip packages produce ImportError.
-	// We filter the existing PYTHONPATH from os.Environ() to avoid duplicate-key issues
-	// (on Linux, getenv() returns the first match, so appending would be silently ignored).
 	if scriptsDir != "" {
-		pythonpath := scriptsDir
-		if existing := os.Getenv("PYTHONPATH"); existing != "" {
-			pythonpath = existing + ":" + scriptsDir
-		}
-		baseEnv := make([]string, 0, len(os.Environ()))
-		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "PYTHONPATH=") {
-				baseEnv = append(baseEnv, e)
-			}
-		}
-		cmd.Env = append(baseEnv, "PYTHONPATH="+pythonpath)
+		cmd.Env = []string{"PYTHONPATH=" + scriptsDir}
 	}
 
 	out, err := cmd.Output()

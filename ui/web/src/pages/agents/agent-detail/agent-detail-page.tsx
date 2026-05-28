@@ -4,14 +4,12 @@ import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAgentDetail } from "../hooks/use-agent-detail";
 import { useAgents } from "../hooks/use-agents";
-import { useAgentHeartbeat } from "../hooks/use-agent-heartbeat";
 import { AgentHeader } from "./agent-header";
 import { AgentOverviewTab } from "./agent-overview-tab";
 import { AgentFilesTab } from "./agent-files-tab";
 import { AgentInstancesTab } from "./agent-instances-tab";
 import { AgentPermissionsTab } from "./agent-permissions-tab";
 import { AgentEvolutionTab } from "./evolution-tab/agent-evolution-tab";
-import { AgentHooksTab } from "./agent-hooks-tab";
 import { SummoningModal } from "../summoning-modal";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { DetailPageSkeleton } from "@/components/shared/loading-skeleton";
@@ -20,9 +18,6 @@ import { SystemPromptDialog } from "./system-prompt-dialog";
 
 const AgentAdvancedDialog = lazy(() =>
   import("./agent-advanced-dialog").then((m) => ({ default: m.AgentAdvancedDialog }))
-);
-const HeartbeatConfigDialog = lazy(() =>
-  import("./heartbeat-config-dialog").then((m) => ({ default: m.HeartbeatConfigDialog }))
 );
 
 interface AgentDetailPageProps {
@@ -36,14 +31,11 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
   const { agent, files, loading, updateAgent, getFile, setFile, regenerateAgent, resummonAgent, refresh } =
     useAgentDetail(agentId);
   const { deleteAgent: deleteAgentById, cancelSummonAgent } = useAgents();
-  const hb = useAgentHeartbeat(agentId);
   const [summoningOpen, setSummoningOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("agent");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [heartbeatOpen, setHeartbeatOpen] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
-  const [hooksCreateOpen, setHooksCreateOpen] = useState(false);
 
   const handleResummon = async () => {
     await resummonAgent();
@@ -65,11 +57,9 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
     <div>
       <AgentHeader
         agent={agent}
-        heartbeat={hb.config}
         onBack={onBack}
         onDelete={() => setDeleteOpen(true)}
         onAdvanced={() => setAdvancedOpen(true)}
-        onHeartbeat={() => setHeartbeatOpen(true)}
         onSystemPrompt={() => setPromptOpen(true)}
       />
 
@@ -81,7 +71,6 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
               <TabsTrigger value="files">{t("detail.tabs.files")}</TabsTrigger>
               <TabsTrigger value="permissions">{t("detail.tabs.permissions")}</TabsTrigger>
               <TabsTrigger value="evolution">{t("detail.tabs.evolution")}</TabsTrigger>
-              <TabsTrigger value="hooks">{t("detail.tabs.hooks")}</TabsTrigger>
               {agent.agent_type === "predefined" && (
                 <TabsTrigger value="instances">{t("detail.tabs.instances")}</TabsTrigger>
               )}
@@ -92,13 +81,7 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
                 key={agent.id + "-" + agent.updated_at}
                 agent={agent}
                 onUpdate={updateAgent}
-                heartbeat={hb}
                 onManageCodexPool={() => navigate(`/agents/${agent.id}/codex-pool`)}
-                onViewHooks={() => setActiveTab("hooks")}
-                onAddHook={() => {
-                  setActiveTab("hooks");
-                  setHooksCreateOpen(true);
-                }}
               />
             </TabsContent>
 
@@ -122,14 +105,6 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
               <AgentEvolutionTab
                 agentId={agentId}
                 agentOtherConfig={agent.other_config as Record<string, unknown> | undefined}
-              />
-            </TabsContent>
-
-            <TabsContent value="hooks" className="mt-4">
-              <AgentHooksTab
-                agentId={agentId}
-                initialCreateOpen={hooksCreateOpen}
-                onCreateOpenChange={setHooksCreateOpen}
               />
             </TabsContent>
 
@@ -163,25 +138,6 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
         onResummon={async () => { await resummonAgent(); }}
         onCancel={cancelSummonAgent}
       />
-
-      {heartbeatOpen && (
-        <Suspense fallback={null}>
-          <HeartbeatConfigDialog
-            open={heartbeatOpen}
-            onOpenChange={setHeartbeatOpen}
-            config={hb.config}
-            saving={hb.saving}
-            update={hb.update}
-            test={hb.test}
-            getChecklist={hb.getChecklist}
-            setChecklist={hb.setChecklist}
-            fetchTargets={hb.fetchTargets}
-            refresh={hb.refresh}
-            agentProvider={agent?.provider}
-            agentModel={agent?.model}
-          />
-        </Suspense>
-      )}
 
       {promptOpen && (
         <SystemPromptDialog

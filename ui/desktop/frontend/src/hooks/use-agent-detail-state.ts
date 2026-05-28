@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import type {
-  AgentData, ContextPruningConfig, SubagentsConfig, ToolPolicyConfig,
-  SandboxConfig, AgentReasoningConfig, ReasoningOverrideMode,
+  AgentData, ContextPruningConfig, ToolPolicyConfig,
+  AgentReasoningConfig, ReasoningOverrideMode,
 } from '../types/agent'
 
 export function useAgentDetailState(
@@ -46,17 +46,9 @@ export function useAgentDetailState(
   // --- Compaction ---
   const [compactionConfig, setCompactionConfig] = useState(agent.compaction_config ?? {})
 
-  // --- Subagents ---
-  const [subEnabled, setSubEnabled] = useState(agent.subagents_config != null)
-  const [subConfig, setSubConfig] = useState<SubagentsConfig>(agent.subagents_config ?? {})
-
   // --- Tool policy ---
   const [toolsEnabled, setToolsEnabled] = useState(agent.tools_config != null)
   const [toolsConfig, setToolsConfig] = useState<ToolPolicyConfig>(agent.tools_config ?? {})
-
-  // --- Sandbox ---
-  const [sandboxEnabled, setSandboxEnabled] = useState(agent.sandbox_config != null)
-  const [sandboxConfig, setSandboxConfig] = useState<SandboxConfig>(agent.sandbox_config ?? {})
 
   // --- Pinned skills ---
   const [pinnedSkills, setPinnedSkills] = useState<string[]>(
@@ -117,9 +109,7 @@ export function useAgentDetailState(
         other_config: Object.keys(otherConfig).length > 0 ? otherConfig : {},
         context_pruning: pruningEnabled ? pruningConfig : null,
         compaction_config: compactionConfig,
-        subagents_config: subEnabled ? subConfig : null,
         tools_config: toolsEnabled ? toolsConfig : {},
-        sandbox_config: sandboxEnabled ? sandboxConfig : null,
       })
       onClose()
     } catch (err) {
@@ -132,7 +122,7 @@ export function useAgentDetailState(
     promptMode, reasoningMode, thinkingLevel, pinnedSkills,
     provider, model, contextWindow, maxToolIterations, isDefault, status,
     pruningEnabled, pruningConfig, compactionConfig,
-    subEnabled, subConfig, toolsEnabled, toolsConfig, sandboxEnabled, sandboxConfig,
+    toolsEnabled, toolsConfig,
     onSave, onClose,
   ])
 
@@ -154,12 +144,8 @@ export function useAgentDetailState(
     pruningEnabled, setPruningEnabled, pruningConfig, setPruningConfig,
     // Compaction
     compactionConfig, setCompactionConfig,
-    // Subagents
-    subEnabled, setSubEnabled, subConfig, setSubConfig,
     // Tool policy
     toolsEnabled, setToolsEnabled, toolsConfig, setToolsConfig,
-    // Sandbox
-    sandboxEnabled, setSandboxEnabled, sandboxConfig, setSandboxConfig,
     // Pinned skills
     pinnedSkills, setPinnedSkills,
     // Save

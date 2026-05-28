@@ -11,7 +11,6 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
-import { useTeams } from "@/pages/teams/hooks/use-teams";
 import { useVaultUpload } from "./hooks/use-vault-upload";
 
 const ACCEPTED_EXTS = new Set([
@@ -46,7 +45,6 @@ interface Props {
 export function VaultCreateDialog({ open, onOpenChange, onUploaded, defaultAgentId, defaultTeamId }: Props) {
   const { t } = useTranslation("vault");
   const { agents } = useAgents();
-  const { teams, load: loadTeams } = useTeams();
   const { upload, isPending } = useVaultUpload();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -55,8 +53,6 @@ export function VaultCreateDialog({ open, onOpenChange, onUploaded, defaultAgent
   const [teamId, setTeamId] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => { if (open) loadTeams(); }, [open, loadTeams]);
 
   useEffect(() => {
     if (!open) return;
@@ -165,16 +161,12 @@ export function VaultCreateDialog({ open, onOpenChange, onUploaded, defaultAgent
                 </label>
                 {destination === "team" && (
                   <div className="pl-6">
-                    <Select value={teamId} onValueChange={setTeamId}>
+                    <Select value={teamId} onValueChange={setTeamId} disabled>
                       <SelectTrigger className="w-full">
-                        <SelectValue placeholder={t("upload.selectTeam", "Select team...")} />
+                        <SelectValue placeholder={t("upload.selectTeamDisabled", "Team upload disabled")} />
                       </SelectTrigger>
                       <SelectContent className="pointer-events-auto">
-                        {(teams ?? []).map((team) => (
-                          <SelectItem key={team.id} value={team.id}>
-                            {team.name}
-                          </SelectItem>
-                        ))}
+                        <SelectItem value="">{t("upload.selectTeamDisabled", "Team upload disabled")}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

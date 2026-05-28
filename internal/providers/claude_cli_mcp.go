@@ -79,7 +79,7 @@ func BuildCLIMCPConfigData(servers map[string]*config.MCPServerConfig, gatewayAd
 // mcpConfigBaseDir returns dataDir/mcp-configs, separate from workDir
 // so agent cannot read tokens from the MCP config files.
 func mcpConfigBaseDir() string {
-	return filepath.Join(config.ResolvedDataDirFromEnv(), "mcp-configs")
+	return filepath.Join(config.ExecutableDir(), "data", "mcp-configs")
 }
 
 // BridgeContext holds per-call context for MCP bridge headers.

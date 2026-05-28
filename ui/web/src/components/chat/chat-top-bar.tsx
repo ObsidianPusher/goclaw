@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Bot, Users, PanelRightOpen, PanelRightClose } from "lucide-react";
+import { Loader2, Bot } from "lucide-react";
 import { useHttp } from "@/hooks/use-ws";
 import { useAuthStore } from "@/stores/use-auth-store";
-import type { RunActivity, ActiveTeamTask } from "@/types/chat";
+import type { RunActivity } from "@/types/chat";
 import type { AgentData } from "@/types/agent";
 import type { SessionUsage } from "@/types/session";
 
@@ -12,9 +12,6 @@ interface ChatTopBarProps {
   isRunning: boolean;
   isBusy: boolean;
   activity: RunActivity | null;
-  teamTasks: ActiveTeamTask[];
-  onToggleTaskPanel?: () => void;
-  taskPanelOpen?: boolean;
   /** Current session persisted usage — when provided, the bar renders a context-usage badge. */
   usage?: SessionUsage | null;
 }
@@ -33,9 +30,6 @@ export function ChatTopBar({
   isRunning,
   isBusy,
   activity,
-  teamTasks,
-  onToggleTaskPanel,
-  taskPanelOpen,
   usage: sessionUsage,
 }: ChatTopBarProps) {
   const http = useHttp();
@@ -63,8 +57,6 @@ export function ChatTopBar({
 
   const displayName = agent?.name ?? agentId;
   const emoji = agent?.emoji;
-  const PanelIcon = taskPanelOpen ? PanelRightClose : PanelRightOpen;
-
   // Context-usage badge: only renders when the caller passes a session with
   // both estimatedTokens (Phase 4 ContextStage output) and contextWindow.
   // `percent` drives the color ramp so operators spot near-limit sessions.
@@ -132,29 +124,8 @@ export function ChatTopBar({
             <span>{activity ? phaseLabels[activity.phase] : "Running…"}</span>
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           </div>
-        ) : isBusy ? (
-          <button
-            type="button"
-            onClick={onToggleTaskPanel}
-            className="flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>Team: {teamTasks.length} task{teamTasks.length > 1 ? "s" : ""} active</span>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          </button>
         ) : (
           <span className="rounded-full border border-border/50 bg-card/80 px-2.5 py-1 text-xs text-muted-foreground/80">Ready</span>
-        )}
-
-        {teamTasks.length > 0 && (
-          <button
-            type="button"
-            onClick={onToggleTaskPanel}
-            className="relative rounded-2xl border border-border/70 bg-card p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-            title={taskPanelOpen ? "Close task panel" : "Open task panel"}
-          >
-            <PanelIcon className="h-4 w-4" />
-          </button>
         )}
       </div>
       </div>

@@ -1,0 +1,3 @@
+ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS context_messages JSONB NOT NULL DEFAULT '[]';
+

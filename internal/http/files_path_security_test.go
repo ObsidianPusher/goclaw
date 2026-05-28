@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -114,6 +115,101 @@ func TestFilesHandleServe_FileInsideWorkspace_WithToken_Serves(t *testing.T) {
 	// The key check: must NOT be 400/403 (security rejection).
 	if w.Code == http.StatusBadRequest || w.Code == http.StatusForbidden {
 		t.Errorf("workspace file with valid token should not be security-rejected, got %d", w.Code)
+	}
+}
+
+func TestFilesHandleServe_WorkspaceSymlinkAndRealPath_AllowsDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink behavior differs on Windows test environment")
+	}
+
+	base := t.TempDir()
+	realWorkspace := filepath.Join(base, "workspace-real")
+	if err := os.MkdirAll(realWorkspace, 0755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkWorkspace := filepath.Join(base, "workspace-link")
+	if err := os.Symlink(realWorkspace, symlinkWorkspace); err != nil {
+		t.Skipf("symlink not available: %v", err)
+	}
+
+	h := NewFilesHandler(symlinkWorkspace, t.TempDir())
+	filePath := filepath.Join(realWorkspace, "hello.txt")
+	if err := os.WriteFile(filePath, []byte("hello via real path"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	urlPath := "/v1/files/" + strings.TrimPrefix(filepath.Clean(filePath), "/")
+	ft := SignFileToken(urlPath, FileSigningKey(), FileTokenTTL)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/files/{path...}", h.handleServe)
+
+	req := httptest.NewRequest(http.MethodGet, urlPath+"?ft="+ft+"&download=true", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected symlinked workspace download to succeed, got %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "hello via real path") {
+		t.Fatalf("expected file content in response, got %q", w.Body.String())
+	}
+}
+
+func TestFilesHandleServe_SignedWorkspaceRelativePath_FallsBackToFilenameMatch(t *testing.T) {
+	h, workspace := makeTestFilesHandler(t)
+
+	nestedDir := filepath.Join(workspace, "docs", "notes")
+	if err := os.MkdirAll(nestedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(nestedDir, "reading_cognition_upgrade.md")
+	content := []byte("fallback matched file")
+	if err := os.WriteFile(filePath, content, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	requestedPath := "/v1/files/system/reading_cognition_upgrade.md"
+	ft := SignFileToken(requestedPath, FileSigningKey(), FileTokenTTL)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/files/{path...}", h.handleServe)
+
+	req := httptest.NewRequest(http.MethodGet, requestedPath+"?ft="+ft+"&download=true", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected fallback download to succeed, got %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "fallback matched file") {
+		t.Fatalf("expected file content in response, got %q", w.Body.String())
+	}
+}
+
+func TestFilesHandleServe_FileMissing_ReturnsStructuredError(t *testing.T) {
+	h, workspace := makeTestFilesHandler(t)
+	_ = os.WriteFile(filepath.Join(workspace, "existing.txt"), []byte("x"), 0644)
+
+	requestedPath := "/v1/files/system/does_not_exist.md"
+	ft := SignFileToken(requestedPath, FileSigningKey(), FileTokenTTL)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/files/{path...}", h.handleServe)
+
+	req := httptest.NewRequest(http.MethodGet, requestedPath+"?ft="+ft, nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code == http.StatusNotFound {
+		t.Fatalf("missing file should not return 404, got %d body=%s", w.Code, w.Body.String())
+	}
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("missing file should return 422, got %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "file not found") {
+		t.Fatalf("expected structured file not found error, got %q", w.Body.String())
 	}
 }
 

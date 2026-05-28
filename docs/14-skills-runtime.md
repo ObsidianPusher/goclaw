@@ -229,7 +229,6 @@ deps:            # authoritative: when present, supersedes auto-scan for install
   - pip:requests>=2.31
   - pip:psycopg[binary]
   - npm:typescript
-  - system:ffmpeg
   - github:cli/cli@v2.40.0
 exclude_deps:    # filter false positives from auto-scan; ignored when deps: is set
   - pip:my_local_helper
@@ -243,8 +242,8 @@ exclude_deps:    # filter false positives from auto-scan; ignored when deps: is 
 | `pip:` | Python pip install | `pip:psycopg2-binary`, `pip:requests>=2.31` |
 | `npm:` | Global npm install | `npm:typescript` |
 | `github:` | GitHub Releases installer (admin) | `github:cli/cli@v2.40.0` |
-| `system:` | apk package via pkg-helper | `system:ffmpeg` |
-| (bare) | Treated as system binary | `pandoc` |
+| `system:` | Unsupported; report-only | legacy system dependency |
+| (bare) | Unsupported; report-only | `pandoc` |
 
 **Precedence:**
 

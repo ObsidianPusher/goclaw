@@ -1,5 +1,7 @@
 package config
 
+import "encoding/json"
+
 // PendingCompactionConfig configures LLM-based compaction of pending group messages.
 // When a group accumulates more than Threshold pending messages, older messages are
 // summarized by an LLM and replaced with a compact summary, keeping KeepRecent raw messages.
@@ -386,6 +388,7 @@ type MCPServerConfig struct {
 	Env        map[string]string `json:"env,omitempty"`         // stdio: extra environment variables
 	URL        string            `json:"url,omitempty"`         // sse/http: server URL
 	Headers    map[string]string `json:"headers,omitempty"`     // sse/http: extra HTTP headers
+	Settings   json.RawMessage   `json:"settings,omitempty"`    // transport-specific settings (e.g. webdav)
 	Enabled    *bool             `json:"enabled,omitempty"`     // default true
 	ToolPrefix string            `json:"tool_prefix,omitempty"` // prefix for tool names (avoids collisions)
 	TimeoutSec int               `json:"timeout_sec,omitempty"` // per-tool-call timeout in seconds (default 60)

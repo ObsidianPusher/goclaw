@@ -236,3 +236,42 @@ func TestBuildPreviewPrompt_ToolDefs(t *testing.T) {
 		t.Error("expected alias 'Read' in tool defs")
 	}
 }
+
+func TestBuildPreviewPrompt_WebDAVMounts(t *testing.T) {
+	r := BuildPreviewPrompt(context.Background(), baseAgent(), PromptFull, "", PreviewDeps{
+		MCPStore: &mockMCPStore{
+			servers: []store.MCPServerData{
+				{
+					Name:      "alist",
+					Transport: "webdav",
+					Enabled:   true,
+					Settings:  []byte(`{"webdav":{"ip":"192.168.1.10","port":80,"dav_suffix":"/dav","username":"user","password":"pass","mount_name":"obsidian"}}`),
+				},
+			},
+		},
+	})
+	if !strings.Contains(r.Prompt, "## WebDAV Mounts") {
+		t.Fatal("expected webdav mounts section in preview prompt")
+	}
+	if !strings.Contains(r.Prompt, "/mnt/obsidian") {
+		t.Fatal("expected mount path in preview prompt")
+	}
+}
+
+func TestBuildPreviewPrompt_ActiveMCPToolsInTooling(t *testing.T) {
+	r := BuildPreviewPrompt(context.Background(), baseAgent(), PromptMinimal, "", PreviewDeps{
+		MCPStore: &mockMCPStore{
+			servers: []store.MCPServerData{
+				{
+					Name:      "a",
+					Transport: "webdav",
+					Enabled:   true,
+					Settings:  []byte(`{"webdav":{"ip":"192.168.1.10","port":80,"dav_suffix":"/dav","username":"user","password":"pass"}}`),
+				},
+			},
+		},
+	})
+	if !strings.Contains(r.Prompt, "## MCP Tools") || !strings.Contains(r.Prompt, "Server `a`") || !strings.Contains(r.Prompt, "mcp_a__list_files") {
+		t.Fatal("expected explicit MCP tool section with server context in preview prompt")
+	}
+}

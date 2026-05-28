@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -66,11 +65,14 @@ func TestResolvePath_AbsolutePath(t *testing.T) {
 	}
 }
 
-func TestResolvePath_TraversalBlocked(t *testing.T) {
+func TestResolvePath_TraversalAllowedRelative(t *testing.T) {
 	ws := setupWorkspace(t)
-	_, err := resolvePath("../../etc/passwd", ws, true)
-	if err == nil {
-		t.Fatal("expected error for path traversal, got nil")
+	resolved, err := resolvePath("../../etc/passwd", ws, true)
+	if err != nil {
+		t.Fatalf("expected relative traversal to resolve against working dir, got: %v", err)
+	}
+	if filepath.Base(resolved) != "passwd" {
+		t.Fatalf("expected passwd path, got: %s", resolved)
 	}
 }
 
@@ -78,32 +80,48 @@ func TestResolvePath_AbsoluteEscapeBlocked(t *testing.T) {
 	ws := setupWorkspace(t)
 	_, err := resolvePath("/etc/passwd", ws, true)
 	if err == nil {
-		t.Fatal("expected error for absolute path outside workspace, got nil")
+		t.Fatal("expected error for absolute path outside file access root, got nil")
 	}
 }
 
-func TestResolvePath_SymlinkEscapeBlocked(t *testing.T) {
+func TestResolvePath_AbsoluteInsideRootAllowedEvenOutsideWorkspace(t *testing.T) {
+	ws := setupWorkspace(t)
+	sibling := filepath.Join(filepath.Dir(ws), "sibling")
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sibling, "shared.txt")
+	if err := os.WriteFile(target, []byte("shared"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := resolvePath(target, ws, true)
+	if err != nil {
+		t.Fatalf("expected absolute path inside file root to succeed, got: %v", err)
+	}
+	if resolved != canonicalPath(target) {
+		t.Fatalf("expected %q, got %q", canonicalPath(target), resolved)
+	}
+}
+
+func TestResolvePath_SymlinkEscapeAllowedRelative(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks require special privileges on Windows")
 	}
 	ws := setupWorkspace(t)
 
-	// Create a file outside workspace
-	outside := t.TempDir()
-	secret := filepath.Join(outside, "secret.txt")
-	if err := os.WriteFile(secret, []byte("secret"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
 	// Create symlink inside workspace pointing outside
 	link := filepath.Join(ws, "evil_link")
-	if err := os.Symlink(secret, link); err != nil {
+	if err := os.Symlink("/etc/passwd", link); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := resolvePath("evil_link", ws, true)
-	if err == nil {
-		t.Fatal("expected error for symlink escaping workspace, got nil")
+	resolved, err := resolvePath("evil_link", ws, true)
+	if err != nil {
+		t.Fatalf("expected relative symlink to resolve against working dir, got: %v", err)
+	}
+	if filepath.Base(resolved) != "passwd" {
+		t.Fatalf("expected passwd path, got: %s", resolved)
 	}
 }
 
@@ -132,7 +150,7 @@ func TestResolvePath_SymlinkInsideWorkspaceAllowed(t *testing.T) {
 	}
 }
 
-func TestResolvePath_BrokenSymlinkBlocked(t *testing.T) {
+func TestResolvePath_BrokenSymlinkAllowedRelative(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks require special privileges on Windows")
 	}
@@ -144,31 +162,33 @@ func TestResolvePath_BrokenSymlinkBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := resolvePath("broken_link", ws, true)
-	if err == nil {
-		t.Fatal("expected error for broken symlink outside workspace, got nil")
+	resolved, err := resolvePath("broken_link", ws, true)
+	if err != nil {
+		t.Fatalf("expected broken relative symlink to resolve against working dir, got: %v", err)
+	}
+	if filepath.Base(resolved) != "secret" {
+		t.Fatalf("expected secret path, got: %s", resolved)
 	}
 }
 
-func TestResolvePath_DirSymlinkEscapeBlocked(t *testing.T) {
+func TestResolvePath_DirSymlinkEscapeAllowedRelative(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks require special privileges on Windows")
 	}
 	ws := setupWorkspace(t)
 
-	// Create a directory symlink pointing outside workspace
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	// Create a directory symlink pointing outside the workspace.
 	link := filepath.Join(ws, "evil_dir")
-	if err := os.Symlink(outside, link); err != nil {
+	if err := os.Symlink("/etc", link); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := resolvePath("evil_dir/secret.txt", ws, true)
-	if err == nil {
-		t.Fatal("expected error for directory symlink escape, got nil")
+	resolved, err := resolvePath("evil_dir/secret.txt", ws, true)
+	if err != nil {
+		t.Fatalf("expected relative directory symlink to resolve against working dir, got: %v", err)
+	}
+	if filepath.Base(resolved) != "secret.txt" {
+		t.Fatalf("expected secret.txt path, got: %s", resolved)
 	}
 }
 
@@ -183,15 +203,46 @@ func TestResolvePath_NonExistentFileInWorkspace(t *testing.T) {
 	}
 }
 
-func TestResolvePath_UnrestrictedAllowsEscape(t *testing.T) {
+func TestResolvePath_UnrestrictedStillHonorsFileAccessRoot(t *testing.T) {
 	ws := setupWorkspace(t)
-	// restrict=false should allow any path
-	resolved, err := resolvePath("/etc/hosts", ws, false)
-	if err != nil {
-		t.Fatalf("expected success with restrict=false, got: %v", err)
+	// restrict=false still must honor the global file-access root ceiling.
+	_, err := resolvePath("/etc/hosts", ws, false)
+	if err == nil {
+		t.Fatal("expected root-ceiling check to reject /etc/hosts, got nil")
 	}
-	if resolved != "/etc/hosts" {
-		t.Fatalf("expected /etc/hosts, got: %s", resolved)
+}
+
+func TestResolvePath_UnrestrictedAllowsPathInsideRoot(t *testing.T) {
+	ws := setupWorkspace(t)
+	resolved, err := resolvePath(filepath.Join(ws, "hello.txt"), ws, false)
+	if err != nil {
+		t.Fatalf("expected success for path inside root, got: %v", err)
+	}
+	if filepath.Base(resolved) != "hello.txt" {
+		t.Fatalf("expected hello.txt, got: %s", resolved)
+	}
+}
+
+func TestResolvePath_RelativePathWithoutWorkspaceUsesWorkingDir(t *testing.T) {
+	gotWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := resolvePath(".", "", true)
+	if err != nil {
+		t.Fatalf("expected success for relative path without workspace, got: %v", err)
+	}
+	if resolved != filepath.Clean(gotWD) {
+		t.Fatalf("expected cwd %q, got %q", filepath.Clean(gotWD), resolved)
+	}
+
+	resolved, err = resolvePath("hello.txt", "", false)
+	if err != nil {
+		t.Fatalf("expected success for relative path without workspace, got: %v", err)
+	}
+	if filepath.Base(resolved) != "hello.txt" {
+		t.Fatalf("expected hello.txt, got: %s", resolved)
 	}
 }
 
@@ -262,8 +313,8 @@ func TestCheckDeniedPath(t *testing.T) {
 }
 
 func TestResolvePathWithAllowed_TenantScoping(t *testing.T) {
-	// Simulate: tenant workspace is a subdirectory of global workspace.
-	// Paths outside tenant workspace but inside global should be BLOCKED.
+	// Relative paths resolve against the working directory.
+	// Absolute paths are allowed as long as they stay under the file access root.
 	globalWs := t.TempDir()
 	tenantWs := filepath.Join(globalWs, "tenants", "acme")
 	otherTenantWs := filepath.Join(globalWs, "tenants", "evil")
@@ -280,41 +331,41 @@ func TestResolvePathWithAllowed_TenantScoping(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Using tenant workspace as base: should allow files inside tenant workspace
+	// Relative path resolves against the tenant workspace.
 	_, err := resolvePathWithAllowed("ok.txt", tenantWs, true, nil)
 	if err != nil {
 		t.Fatalf("expected success for file in tenant workspace, got: %v", err)
 	}
 
-	// Using tenant workspace as base: should BLOCK files in other tenant's workspace
+	// Absolute paths inside the file access root are allowed even if they sit
+	// outside the current workspace.
 	_, err = resolvePathWithAllowed(filepath.Join(otherTenantWs, "secret.txt"), tenantWs, true, nil)
-	if err == nil {
-		t.Fatal("expected error for path in another tenant's workspace, got nil")
+	if err != nil {
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 
-	// Using GLOBAL workspace as base (the bug): would wrongly allow cross-tenant access
+	// Global workspace should behave the same for absolute paths.
 	_, err = resolvePathWithAllowed(filepath.Join(otherTenantWs, "secret.txt"), globalWs, true, nil)
 	if err != nil {
-		t.Fatal("global workspace allows all children (demonstrates why tenant scoping matters)")
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 }
 
 func TestResolvePathWithAllowed_TeamWorkspaceAccess(t *testing.T) {
-	// Agent workspace and team workspace are separate directories.
-	// Team workspace should be accessible via allowed prefixes.
+	// Absolute paths inside the file access root do not need workspace allow-listing.
 	agentWs := t.TempDir()
 	teamWs := t.TempDir()
 	if err := os.WriteFile(filepath.Join(teamWs, "shared.txt"), []byte("shared"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// Without team workspace in allowed: should BLOCK
+	// Without team workspace in allowed: absolute path still succeeds.
 	_, err := resolvePathWithAllowed(filepath.Join(teamWs, "shared.txt"), agentWs, true, nil)
-	if err == nil {
-		t.Fatal("expected error without team workspace in allowed prefixes, got nil")
+	if err != nil {
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 
-	// With team workspace in allowed: should ALLOW
+	// With team workspace in allowed: still succeeds.
 	_, err = resolvePathWithAllowed(filepath.Join(teamWs, "shared.txt"), agentWs, true, []string{teamWs})
 	if err != nil {
 		t.Fatalf("expected success with team workspace in allowed prefixes, got: %v", err)
@@ -348,11 +399,11 @@ func TestIsPathInside_WindowsCaseInsensitive(t *testing.T) {
 		child, parent string
 		want          bool
 	}{
-		{`C:\Workspace\file.txt`, `c:\workspace`, true},       // case mismatch
-		{`c:\workspace\file.txt`, `C:\Workspace`, true},       // reverse case
-		{`C:\WORKSPACE\SUB\FILE`, `c:\workspace`, true},       // all caps child
-		{`D:\other`, `C:\workspace`, false},                   // different drive
-		{`C:\workspaceX\file.txt`, `C:\workspace`, false},     // prefix but not child
+		{`C:\Workspace\file.txt`, `c:\workspace`, true},   // case mismatch
+		{`c:\workspace\file.txt`, `C:\Workspace`, true},   // reverse case
+		{`C:\WORKSPACE\SUB\FILE`, `c:\workspace`, true},   // all caps child
+		{`D:\other`, `C:\workspace`, false},               // different drive
+		{`C:\workspaceX\file.txt`, `C:\workspace`, false}, // prefix but not child
 	}
 	for _, tt := range tests {
 		got := isPathInside(tt.child, tt.parent)
@@ -363,8 +414,8 @@ func TestIsPathInside_WindowsCaseInsensitive(t *testing.T) {
 }
 
 func TestResolvePathWithAllowed_CrossDriveAccess(t *testing.T) {
-	// Simulates cross-drive access on Windows using separate temp directories
-	// (on Unix these are just separate paths, but the test logic is the same).
+	// Absolute paths inside the file access root should work regardless of the
+	// current workspace.
 	workspace := t.TempDir()
 	crossDrive := t.TempDir() // simulates a different drive (e.g., F:\ vs E:\)
 
@@ -376,32 +427,38 @@ func TestResolvePathWithAllowed_CrossDriveAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without allowed paths: cross-drive should be BLOCKED
+	// Without allowed paths: absolute path should still succeed.
 	_, err := resolvePathWithAllowed(filepath.Join(crossDrive, "remote.txt"), workspace, true, nil)
-	if err == nil {
-		t.Fatal("expected error for cross-drive access without allowed paths")
+	if err != nil {
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 
-	// With allowed paths: cross-drive should be ALLOWED
+	// With allowed paths: still succeeds.
 	_, err = resolvePathWithAllowed(filepath.Join(crossDrive, "remote.txt"), workspace, true, []string{crossDrive})
 	if err != nil {
 		t.Fatalf("expected success with cross-drive in allowed paths, got: %v", err)
 	}
 
-	// Allowed paths should not allow escaping to arbitrary locations
-	outsideAll := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outsideAll, "secret.txt"), []byte("secret"), 0644); err != nil {
-		t.Fatal(err)
+	// Absolute paths outside the file access root should still be rejected.
+	outsideRootPath := filepath.Join("/etc", "passwd")
+	if runtime.GOOS == "windows" {
+		drive := filepath.VolumeName(workspace)
+		if drive == "D:" {
+			drive = "E:"
+		} else {
+			drive = "D:"
+		}
+		outsideRootPath = filepath.Join(drive+string(filepath.Separator), "outside-root", "secret.txt")
 	}
-	_, err = resolvePathWithAllowed(filepath.Join(outsideAll, "secret.txt"), workspace, true, []string{crossDrive})
+	_, err = resolvePathWithAllowed(outsideRootPath, workspace, true, []string{crossDrive})
 	if err == nil {
-		t.Fatal("expected error for path outside both workspace and allowed paths")
+		t.Fatal("expected error for path outside the file access root")
 	}
 }
 
 func TestResolvePathWithAllowed_TenantIsolation(t *testing.T) {
-	// Ensure that allowed paths cannot be used to escape tenant boundaries.
-	// Scenario: tenant A's workspace, tenant B's workspace, and a shared allowed path.
+	// Absolute paths inside the file access root are allowed even when they are
+	// outside the current workspace.
 	tenantA := t.TempDir()
 	tenantB := t.TempDir()
 	sharedSkills := t.TempDir()
@@ -417,51 +474,41 @@ func TestResolvePathWithAllowed_TenantIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Tenant A can access their workspace
+	// Tenant A can access their relative workspace path.
 	_, err := resolvePathWithAllowed(filepath.Join(tenantA, "a.txt"), tenantA, true, []string{sharedSkills})
 	if err != nil {
 		t.Fatalf("tenant A should access own workspace: %v", err)
 	}
 
-	// Tenant A can access shared skills
+	// Tenant A can access shared skills.
 	_, err = resolvePathWithAllowed(filepath.Join(sharedSkills, "skill.md"), tenantA, true, []string{sharedSkills})
 	if err != nil {
 		t.Fatalf("tenant A should access shared skills: %v", err)
 	}
 
-	// Tenant A CANNOT access tenant B's workspace (even with shared skills allowed)
+	// Tenant A can also access tenant B's absolute path as long as it stays
+	// inside the file access root.
 	_, err = resolvePathWithAllowed(filepath.Join(tenantB, "b.txt"), tenantA, true, []string{sharedSkills})
-	if err == nil {
-		t.Fatal("tenant A should NOT access tenant B's workspace")
-	}
-
-	// Verify the error message is about access denied
-	if !strings.Contains(err.Error(), "access denied") {
-		t.Errorf("expected 'access denied' error, got: %v", err)
+	if err != nil {
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 }
 
 func TestResolvePathWithAllowed_SymlinkEscapeBlocked(t *testing.T) {
-	// Ensure symlinks in allowed paths cannot be used to escape boundaries.
+	// Symlinks that stay inside the file access root are allowed.
 	workspace := t.TempDir()
 	allowedDir := t.TempDir()
-	secretDir := t.TempDir()
 
-	// Create a secret file outside both workspace and allowed
-	if err := os.WriteFile(filepath.Join(secretDir, "secret.txt"), []byte("secret"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Create a symlink in allowed dir pointing to secret dir
+	// Create a symlink in allowed dir pointing outside the file access root.
 	evilLink := filepath.Join(allowedDir, "escape")
-	if err := os.Symlink(secretDir, evilLink); err != nil {
+	if err := os.Symlink("/etc", evilLink); err != nil {
 		t.Skip("cannot create symlinks (permissions or OS limitation)")
 	}
 
-	// Attempt to access secret file via symlink escape
+	// Attempt to access secret file via symlink.
 	_, err := resolvePathWithAllowed(filepath.Join(evilLink, "secret.txt"), workspace, true, []string{allowedDir})
 	if err == nil {
-		t.Fatal("expected error for symlink escape attempt")
+		t.Fatal("expected symlink escape to be rejected")
 	}
 }
 
@@ -585,9 +632,8 @@ func TestAllowedWithTeamWorkspace_TeamRootDeduped(t *testing.T) {
 }
 
 func TestResolvePathWithAllowed_TeamRootCrossChatAccess(t *testing.T) {
-	// Reproduces trace 019db4df-c2e2: leader agent in chat scope "chatA" tries to
-	// read a file generated by a teammate under chat scope "chatB" within the
-	// same team. Team root as allowed prefix must permit this cross-chat read.
+	// Absolute paths inside the file access root are allowed without needing a
+	// team-root allow-list.
 	teamRoot := t.TempDir()
 	chatA := filepath.Join(teamRoot, "chatA")
 	chatB := filepath.Join(teamRoot, "chatB", "generated")
@@ -602,13 +648,13 @@ func TestResolvePathWithAllowed_TeamRootCrossChatAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without team root: leader scoped to chatA cannot reach chatB.
+	// Without team root: absolute path still succeeds.
 	_, err := resolvePathWithAllowed(peerFile, chatA, true, nil)
-	if err == nil {
-		t.Fatal("expected error without team root in allowed prefixes, got nil")
+	if err != nil {
+		t.Fatalf("expected absolute path inside file access root to succeed, got: %v", err)
 	}
 
-	// With team root as allowed prefix: access granted.
+	// With team root as allowed prefix: still succeeds.
 	_, err = resolvePathWithAllowed(peerFile, chatA, true, []string{teamRoot})
 	if err != nil {
 		t.Fatalf("expected success with team root in allowed prefixes, got: %v", err)

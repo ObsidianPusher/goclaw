@@ -2,7 +2,7 @@ export interface MCPServerData {
   id: string;
   name: string;
   display_name: string;
-  transport: "stdio" | "sse" | "streamable-http";
+  transport: "stdio" | "sse" | "streamable-http" | "webdav";
   command: string;
   args: string[] | null;
   url: string;
@@ -10,7 +10,17 @@ export interface MCPServerData {
   env: Record<string, string> | null;
   tool_prefix: string;
   timeout_sec: number;
-  settings?: { require_user_credentials?: boolean };
+  settings?: {
+    require_user_credentials?: boolean;
+    webdav?: {
+      ip: string;
+      port: number;
+      dav_suffix: string;
+      username: string;
+      password: string;
+      mount_name?: string;
+    };
+  };
   enabled: boolean;
   created_by: string;
   agent_count?: number;
@@ -29,8 +39,18 @@ export interface MCPServerInput {
   env?: Record<string, string>;
   tool_prefix?: string;
   timeout_sec?: number;
-  settings?: { require_user_credentials?: boolean };
+  settings?: MCPServerData["settings"];
   enabled?: boolean;
+}
+
+export interface MCPConnectionInput {
+  transport: string;
+  command?: string;
+  args?: string[];
+  url?: string;
+  headers?: Record<string, string>;
+  env?: Record<string, string>;
+  settings?: MCPServerInput["settings"];
 }
 
 export interface MCPToolInfo {

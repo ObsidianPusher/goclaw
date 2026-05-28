@@ -1,161 +1,106 @@
-// Package sandbox — fsbridge.go provides sandboxed file operations via Docker exec.
-// Matching TS src/agents/sandbox/fs-bridge.ts.
+// Package sandbox provides isolated file operations via the sandbox exec API.
 //
 // When sandbox is enabled, file tools (read_file, write_file, list_files)
 // route through FsBridge instead of direct host filesystem access.
-// All operations execute inside the Docker container via "docker exec".
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-// FsBridge provides sandboxed file operations via Docker exec.
-// Matching TS SandboxFsBridge in fs-bridge.ts.
+// FsBridge provides sandboxed file operations using the sandbox exec API.
 type FsBridge struct {
-	containerID string
-	workdir     string // container-side working directory (e.g. "/workspace")
+	sb      Sandbox
+	workdir string // sandbox-side working directory (e.g. "/workspace")
 }
 
-// NewFsBridge creates a bridge to a running sandbox container.
-func NewFsBridge(containerID, workdir string) *FsBridge {
+// NewFsBridge creates a bridge to a running sandbox instance.
+func NewFsBridge(sb Sandbox, workdir string) *FsBridge {
 	if workdir == "" {
-		workdir = "/workspace"
+		workdir = DefaultContainerWorkdir
 	}
-	return &FsBridge{
-		containerID: containerID,
-		workdir:     workdir,
-	}
+	return &FsBridge{sb: sb, workdir: workdir}
 }
 
-// ReadFile reads file contents from inside the container.
-// Matching TS FsBridge.readFile().
+// ReadFile reads file contents from inside the sandbox.
 func (b *FsBridge) ReadFile(ctx context.Context, path string) (string, error) {
 	resolved := b.resolvePath(path)
-
-	stdout, stderr, exitCode, err := b.dockerExec(ctx, nil, "cat", "--", resolved)
+	res, err := b.sb.Exec(ctx, []string{"cat", "--", resolved}, b.workdir)
 	if err != nil {
 		return "", fmt.Errorf("fsbridge read: %w", err)
 	}
-	if exitCode != 0 {
-		return "", fmt.Errorf("read failed: %s", strings.TrimSpace(stderr))
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("read failed: %s", strings.TrimSpace(res.Stderr))
 	}
-
-	return stdout, nil
+	return res.Stdout, nil
 }
 
-// WriteFile writes content to a file inside the container, creating directories as needed.
-// When append is true, content is appended (shell >>); otherwise the file is overwritten (shell >).
-// Matching TS FsBridge.writeFile().
+// WriteFile writes content to a file inside the sandbox.
 func (b *FsBridge) WriteFile(ctx context.Context, path, content string, appendMode bool) error {
 	resolved := b.resolvePath(path)
-
-	// Create parent directory
-	dir := resolved[:strings.LastIndex(resolved, "/")]
-	if dir != "" && dir != "/" {
-		_, _, _, _ = b.dockerExec(ctx, nil, "mkdir", "-p", dir)
+	dir := filepath.Dir(resolved)
+	if dir != "" && dir != "." && dir != "/" {
+		if res, err := b.sb.Exec(ctx, []string{"mkdir", "-p", "--", dir}, b.workdir); err != nil {
+			return fmt.Errorf("fsbridge write mkdir: %w", err)
+		} else if res.ExitCode != 0 {
+			return fmt.Errorf("mkdir failed: %s", strings.TrimSpace(res.Stderr))
+		}
 	}
 
-	redir := ">"
+	script := "cat > \"$1\""
 	if appendMode {
-		redir = ">>"
+		script = "cat >> \"$1\""
 	}
-	// Write content via stdin pipe
-	_, stderr, exitCode, err := b.dockerExec(ctx, []byte(content), "sh", "-c", fmt.Sprintf("cat %s %q", redir, resolved))
+	res, err := b.sb.Exec(ctx, []string{"sh", "-c", script, "sh", resolved}, b.workdir, WithStdin([]byte(content)))
 	if err != nil {
 		return fmt.Errorf("fsbridge write: %w", err)
 	}
-	if exitCode != 0 {
-		return fmt.Errorf("write failed: %s", strings.TrimSpace(stderr))
+	if res.ExitCode != 0 {
+		return fmt.Errorf("write failed: %s", strings.TrimSpace(res.Stderr))
 	}
-
 	return nil
 }
 
-// ListDir lists files and directories inside the container.
-// Matching TS FsBridge.readdir().
+// ListDir lists files and directories inside the sandbox.
 func (b *FsBridge) ListDir(ctx context.Context, path string) (string, error) {
 	resolved := b.resolvePath(path)
-
-	// Use ls -la for detailed listing
-	stdout, stderr, exitCode, err := b.dockerExec(ctx, nil, "ls", "-la", "--", resolved)
+	res, err := b.sb.Exec(ctx, []string{"ls", "-la", "--", resolved}, b.workdir)
 	if err != nil {
 		return "", fmt.Errorf("fsbridge list: %w", err)
 	}
-	if exitCode != 0 {
-		return "", fmt.Errorf("list failed: %s", strings.TrimSpace(stderr))
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("list failed: %s", strings.TrimSpace(res.Stderr))
 	}
-
-	return stdout, nil
+	return res.Stdout, nil
 }
 
 // Stat checks if a path exists and returns basic info.
 func (b *FsBridge) Stat(ctx context.Context, path string) (string, error) {
 	resolved := b.resolvePath(path)
-
-	stdout, stderr, exitCode, err := b.dockerExec(ctx, nil, "stat", "--", resolved)
+	res, err := b.sb.Exec(ctx, []string{"stat", "--", resolved}, b.workdir)
 	if err != nil {
 		return "", fmt.Errorf("fsbridge stat: %w", err)
 	}
-	if exitCode != 0 {
-		return "", fmt.Errorf("stat failed: %s", strings.TrimSpace(stderr))
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("stat failed: %s", strings.TrimSpace(res.Stderr))
 	}
-
-	return stdout, nil
+	return res.Stdout, nil
 }
 
-// resolvePath resolves a path relative to the container workdir.
-// Validates that absolute paths stay within the workdir (defense in depth).
+// resolvePath resolves a path relative to the sandbox workdir.
 func (b *FsBridge) resolvePath(path string) string {
 	if path == "" || path == "." {
 		return b.workdir
 	}
 	if strings.HasPrefix(path, "/") {
-		// Validate absolute paths stay within workdir (defense in depth,
-		// container is already sandboxed with read-only FS + cap-drop ALL).
 		cleaned := filepath.Clean(path)
 		if cleaned == b.workdir || strings.HasPrefix(cleaned, b.workdir+"/") {
 			return cleaned
 		}
-		return b.workdir // fallback to workdir for escapes
+		return b.workdir
 	}
-	// Relative paths: use filepath.Join for proper normalization
 	return filepath.Clean(filepath.Join(b.workdir, path))
-}
-
-// dockerExec runs a command inside the container and returns stdout, stderr, exit code.
-func (b *FsBridge) dockerExec(ctx context.Context, stdin []byte, args ...string) (string, string, int, error) {
-	dockerArgs := []string{"exec"}
-	if stdin != nil {
-		dockerArgs = append(dockerArgs, "-i")
-	}
-	dockerArgs = append(dockerArgs, b.containerID)
-	dockerArgs = append(dockerArgs, args...)
-
-	cmd := exec.CommandContext(ctx, "docker", dockerArgs...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
-
-	err := cmd.Run()
-	exitCode := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-			err = nil // non-zero exit is not an execution error
-		} else {
-			return "", "", -1, err
-		}
-	}
-
-	return stdout.String(), stderr.String(), exitCode, nil
 }

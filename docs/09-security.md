@@ -140,14 +140,13 @@ All four filesystem tools (`read_file`, `write_file`, `list_files`, `edit`) impl
 
 The workspace is injected into tools via `WithToolWorkspace(ctx)` context injection. Tools read the workspace from context at execution time (fallback to the struct field for backward compatibility). User IDs are sanitized: anything outside `[a-zA-Z0-9_-]` becomes an underscore (`group:telegram:-1001234` → `group_telegram_-1001234`).
 
-**Privilege separation for package management** -- System packages (apk) are installed via root-privileged helper:
+**Privilege separation for package management** -- Plugin-style packages are installed by the app user into writable runtime directories:
 
 | Component | User | Scope | Socket |
 |-----------|------|-------|--------|
-| Main app | goclaw (1000) | All operations except system packages | N/A |
-| pkg-helper | root | System package (apk) install/uninstall only | `/tmp/pkg.sock` (0660 root:goclaw) |
+| Main app | goclaw (1000) | All operations | N/A |
 
-The pkg-helper is started in `docker-entrypoint.sh` *before* privileges are dropped to goclaw. The main app connects to the Unix socket to request apk operations. System packages are persisted to `/app/data/.runtime/apk-packages` so they survive container recreation. Python and npm packages are installed directly by the goclaw user to writable runtime directories (`$PIP_TARGET`, `$NPM_CONFIG_PREFIX`).
+Python, npm, and GitHub release packages are installed directly by the goclaw user to writable runtime directories (`$PIP_TARGET`, `$NPM_CONFIG_PREFIX`, `$GOCLAW_DATA_DIR/.runtime/bin`). System-level package installation is disabled.
 
 **Docker sandbox** -- Container-based isolation for shell command execution:
 
@@ -168,17 +167,15 @@ The pkg-helper is started in `docker-entrypoint.sh` *before* privileges are drop
 
 ## 2. Docker Entrypoint & Runtime Configuration
 
-GoClaw runs in a non-root container with three privilege levels:
+GoClaw runs in a non-root container with two privilege levels:
 
 **Phase 1: Root (docker-entrypoint.sh)**
-- Re-install persisted system packages from `/app/data/.runtime/apk-packages`
-- Start `pkg-helper` (root-privileged service listening on `/tmp/pkg.sock`)
-- Set up Python and Node.js runtime directories with proper env vars
+- Set up plugin runtime directories with proper env vars
+- Sync writable data directories for user-installed packages
 
 **Phase 2: Drop to goclaw user (su-exec)**
 - Main app runs as `goclaw` (UID 1000) via `su-exec goclaw /app/goclaw`
 - All agent operations execute in this context
-- System package requests are delegated to pkg-helper via Unix socket
 
 **Phase 3: Optional sandbox (per-agent)**
 - Exec operations can be sandboxed in Docker containers (configurable)
@@ -189,26 +186,25 @@ GoClaw runs in a non-root container with three privilege levels:
 | Config | Purpose |
 |--------|---------|
 | `cap_drop: ALL` | Remove all Linux capabilities |
-| `cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE]` | Minimum required for su-exec and pkg-helper socket |
+| `cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE]` | Minimum required for su-exec and writable runtime directory setup |
 | `security_opt: no-new-privileges:true` | Prevent privilege escalation |
 | `tmpfs: /tmp` | Writable /tmp (256MB, noexec, nosuid) |
 
 Docker-compose.yml mounts data volume at `/app/data`, which contains:
 - config.json (runtime configuration)
-- .runtime/apk-packages (persisted system packages list)
 - .runtime/pip (pip install target directory)
 - .runtime/npm-global (npm install prefix)
+- .runtime/bin (GitHub release binaries and plugin executables)
 - skills/ (uploaded skills)
 
 ### Runtime Directory Structure
 
 | Path | Owner | Purpose |
 |------|-------|---------|
-| `/app/data/.runtime/apk-packages` | 0666 (rw-rw-rw-) | Persisted apk package list, written by pkg-helper |
 | `/app/data/.runtime/pip` | goclaw | Python packages installed via pip install --target |
 | `/app/data/.runtime/npm-global` | goclaw | npm packages installed globally to prefix |
+| `/app/data/.runtime/bin` | goclaw | GitHub release binaries and plugin executables |
 | `/app/data/.runtime/pip-cache` | goclaw | pip cache directory |
-| `/tmp/pkg.sock` | 0660 (rw-rw----) | Unix socket: owner root, group goclaw |
 
 ---
 
@@ -463,7 +459,7 @@ When concurrency limits are hit, the error message is written for LLM reasoning:
 | Input & output protection | `internal/agent/input_guard.go`, `internal/tools/scrub.go`, `internal/tools/shell.go`, `internal/tools/web_fetch.go` | Injection detection, credential scrubbing, shell deny patterns, SSRF protection |
 | Crypto, RBAC & rate limiting | `internal/crypto/`, `internal/permissions/policy.go`, `internal/gateway/ratelimit.go` | AES-256-GCM, API key generation, 3-role RBAC, token bucket |
 | Sandbox & filesystem isolation | `internal/sandbox/`, `internal/tools/filesystem*.go`, `internal/tools/types.go` | Docker sandbox lifecycle, FsBridge, PathDenyable interface |
-| Pairing, packages & container init | `internal/gateway/methods/pairing.go`, `internal/store/pg/pairing.go`, `cmd/pkg-helper/`, `docker-entrypoint.sh` | Browser pairing, pkg-helper Unix socket, container privilege drop |
+| Pairing, packages & container init | `internal/gateway/methods/pairing.go`, `internal/store/pg/pairing.go`, `docker-entrypoint.sh` | Browser pairing, writable runtime directories, container privilege drop |
 
 Use `grep` or your editor's symbol search for specific files.
 

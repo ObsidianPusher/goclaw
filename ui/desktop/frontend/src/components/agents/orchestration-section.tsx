@@ -5,7 +5,7 @@ interface OrchestrationSectionProps {
 }
 
 const MODE_COLORS: Record<string, string> = {
-  spawn: 'bg-surface-tertiary text-text-muted',
+  standalone: 'bg-surface-tertiary text-text-muted',
   delegate: 'bg-accent/10 text-accent',
   team: 'bg-purple-500/10 text-purple-600',
 }
@@ -25,7 +25,7 @@ export function OrchestrationSection({ agentId }: OrchestrationSectionProps) {
           </svg>
           <h3 className="text-sm font-semibold text-text-primary">Orchestration</h3>
         </div>
-        <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${MODE_COLORS[mode] ?? MODE_COLORS.spawn}`}>
+        <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${MODE_COLORS[mode] ?? MODE_COLORS.standalone}`}>
           {mode}
         </span>
       </div>
@@ -50,8 +50,8 @@ export function OrchestrationSection({ agentId }: OrchestrationSectionProps) {
         </div>
       )}
 
-      {delegateTargets.length === 0 && !team && mode === 'spawn' && (
-        <p className="text-[11px] text-text-muted italic">Standard spawn mode — no delegation configured</p>
+      {delegateTargets.length === 0 && !team && (
+        <p className="text-[11px] text-text-muted italic">Standalone mode — no delegation configured</p>
       )}
     </div>
   )

@@ -222,7 +222,7 @@ func (t *SkillManageTool) executeCreate(ctx context.Context, args map[string]any
 		}
 	}
 
-	result := fmt.Sprintf("Skill %q created.\n- Slug: %s\n- Version: %d", name, slug, version)
+	result := fmt.Sprintf("Skill %q created.\n- Slug: %s\n- Version: %d\n- Path: %s", name, slug, version, skillPath)
 	if granted {
 		result += "\n- Granted to current agent"
 	}
@@ -272,8 +272,8 @@ func (t *SkillManageTool) executePatch(ctx context.Context, args map[string]any)
 		return ErrorResult(fmt.Sprintf("failed to read current SKILL.md: %v", err))
 	}
 
-	patched := strings.Replace(string(current), find, replace, 1)
-	if patched == string(current) {
+	patched, changed := applySkillPatchWithFallbacks(string(current), find, replace)
+	if !changed {
 		return NewResult("no change: find text not found in current SKILL.md")
 	}
 
@@ -332,7 +332,20 @@ func (t *SkillManageTool) executePatch(ctx context.Context, args map[string]any)
 		t.loader.BumpVersion()
 	}
 
-	return NewResult(fmt.Sprintf("Skill %q patched. v%d → v%d. Changes active next turn.", slug, oldVer, newVer))
+	return NewResult(fmt.Sprintf("Skill %q patched. v%d → v%d. Changes active next turn.\n- Path: %s", slug, oldVer, newVer, filepath.Join(destDir, "SKILL.md")))
+}
+
+// applySkillPatchWithFallbacks applies a single find/replace patch and treats
+// retries as success when the replacement is already present.
+func applySkillPatchWithFallbacks(current, find, replace string) (string, bool) {
+	patched := strings.Replace(current, find, replace, 1)
+	if patched != current {
+		return patched, true
+	}
+	if !strings.Contains(current, find) && strings.Contains(current, replace) {
+		return current, true
+	}
+	return current, false
 }
 
 // executeDelete archives a skill in the DB and moves its directory to .trash/.
@@ -344,7 +357,7 @@ func (t *SkillManageTool) executeDelete(ctx context.Context, args map[string]any
 
 	info, ok := t.skills.GetSkill(ctx, slug)
 	if !ok {
-		return ErrorResult(fmt.Sprintf("skill %q not found or already archived", slug))
+		return NewResult(fmt.Sprintf("Skill %q already archived or not found; delete skipped.", slug))
 	}
 	if t.skills.IsSystemSkill(slug) {
 		return ErrorResult(fmt.Sprintf("cannot manage system skill %q", slug))

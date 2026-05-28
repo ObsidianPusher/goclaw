@@ -4,115 +4,283 @@ package sqlitestore
 
 import (
 	"context"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// Search performs LIKE-based text search over memory_chunks.
-// Vector search is not available in the SQLite edition — VectorSearch is always false.
-// Merges global (user_id IS NULL) + per-user chunks, with user boost.
+// Search performs fuzzy text search over the latest memory document for each
+// path in the current tenant. Ranking is computed in Go for consistent
+// behaviour across SQLite and Postgres.
 func (s *SQLiteMemoryStore) Search(ctx context.Context, query string, agentID, userID string, opts store.MemorySearchOptions) ([]store.MemorySearchResult, error) {
+	query = strings.TrimSpace(query)
 	maxResults := opts.MaxResults
 	if maxResults <= 0 {
 		maxResults = s.cfg.MaxResults
 	}
+	if maxResults <= 0 {
+		maxResults = 5
+	}
 
-	results, err := s.likeSearch(ctx, query, agentID, userID, maxResults*2)
+	var (
+		rows []scoredSearchRow
+		err  error
+	)
+	if utf8.RuneCountInString(query) < 3 {
+		rows, err = s.searchWithLike(ctx, query, opts.PathPrefix)
+	} else {
+		rows, err = s.ftsSearchRows(ctx, query, opts.PathPrefix)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			rows, err = s.searchWithLike(ctx, query, opts.PathPrefix)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 0 {
+				rows, err = s.fuzzySearchRows(ctx, opts.PathPrefix)
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	// Apply filters and cap results
-	var filtered []store.MemorySearchResult
-	for _, r := range results {
-		if opts.MinScore > 0 && r.Score < opts.MinScore {
+	results := make([]store.MemorySearchResult, 0, len(rows))
+	for _, row := range rows {
+		goScore := store.MemoryFuzzyScore(query, row.Path, row.Text)
+		score := mixSearchScores(goScore, row.BM25)
+		if score <= 0 {
 			continue
 		}
-		if opts.PathPrefix != "" && !strings.HasPrefix(r.Path, opts.PathPrefix) {
+		result := store.MemorySearchResult{
+			Path:      row.Path,
+			StartLine: row.StartLine,
+			EndLine:   row.EndLine,
+			Score:     score,
+			Snippet:   row.Text,
+			Source:    "memory",
+			Scope:     "shared",
+		}
+		if opts.MinScore > 0 && result.Score < opts.MinScore {
 			continue
 		}
-		filtered = append(filtered, r)
-		if len(filtered) >= maxResults {
-			break
-		}
+		results = append(results, result)
 	}
-	return filtered, nil
+
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].Score == results[j].Score {
+			if results[i].Path == results[j].Path {
+				return results[i].StartLine < results[j].StartLine
+			}
+			return results[i].Path < results[j].Path
+		}
+		return results[i].Score > results[j].Score
+	})
+
+	if len(results) > maxResults {
+		results = results[:maxResults]
+	}
+	return results, nil
 }
 
-// likeSearch performs a case-insensitive LIKE search across chunk text.
-// Returns results scored 1.0 (global) or 1.2 (personal, boosted).
-func (s *SQLiteMemoryStore) likeSearch(ctx context.Context, query, agentID, userID string, limit int) ([]store.MemorySearchResult, error) {
-	pattern := "%" + escapeLike(query) + "%"
+type fuzzySearchRow struct {
+	Path      string
+	StartLine int
+	EndLine   int
+	Text      string
+}
 
-	var q string
-	var args []any
+type scoredSearchRow struct {
+	fuzzySearchRow
+	BM25 float64
+}
 
-	if userID != "" {
-		tc, tcArgs, err := scopeClause(ctx)
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT path, start_line, end_line, text, user_id
-			 FROM memory_chunks
-			 WHERE agent_id = ? AND (user_id IS NULL OR user_id = ?)
-			 AND text LIKE ? ESCAPE '\'` + tc + `
-			 ORDER BY user_id DESC
-			 LIMIT ?`
-		args = append([]any{agentID, userID, pattern}, tcArgs...)
-		args = append(args, limit)
-	} else {
-		tc, tcArgs, err := scopeClause(ctx)
-		if err != nil {
-			return nil, err
-		}
-		q = `SELECT path, start_line, end_line, text, user_id
-			 FROM memory_chunks
-			 WHERE agent_id = ? AND user_id IS NULL
-			 AND text LIKE ? ESCAPE '\'` + tc + `
-			 LIMIT ?`
-		args = append([]any{agentID, pattern}, tcArgs...)
-		args = append(args, limit)
+func (s *SQLiteMemoryStore) ftsSearchRows(ctx context.Context, query, pathPrefix string) ([]scoredSearchRow, error) {
+	ftsQuery := buildFTSQuery(query)
+	if ftsQuery == "" {
+		return nil, nil
 	}
 
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		WITH candidates AS (
+			SELECT path, start_line, end_line, text, bm25(memory_chunks_fts_precise) AS score
+			  FROM memory_chunks_fts_precise
+			 WHERE tenant_id = ? AND memory_chunks_fts_precise MATCH ?
+			UNION ALL
+			SELECT path, start_line, end_line, text, bm25(memory_chunks_fts_trigram) AS score
+			  FROM memory_chunks_fts_trigram
+			 WHERE tenant_id = ? AND memory_chunks_fts_trigram MATCH ?
+		)
+		SELECT path, start_line, end_line, text, MIN(score) AS bm25
+		  FROM candidates
+		 GROUP BY path, start_line, end_line, text
+		 ORDER BY bm25 ASC
+		 LIMIT 200
+	`, tid.String(), ftsQuery, tid.String(), ftsQuery)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var results []store.MemorySearchResult
+	var out []scoredSearchRow
 	for rows.Next() {
-		var path, text string
-		var startLine, endLine int
-		var uid *string
-		if err := rows.Scan(&path, &startLine, &endLine, &text, &uid); err != nil {
+		var row scoredSearchRow
+		if err := rows.Scan(&row.Path, &row.StartLine, &row.EndLine, &row.Text, &row.BM25); err != nil {
 			continue
 		}
-		scope := "global"
-		score := 1.0
-		if uid != nil && *uid != "" {
-			scope = "personal"
-			score = 1.2 // personal boost, mirrors PG hybrid merge
-		}
-		results = append(results, store.MemorySearchResult{
-			Path:      path,
-			StartLine: startLine,
-			EndLine:   endLine,
-			Score:     score,
-			Snippet:   text,
-			Source:    "memory",
-			Scope:     scope,
-		})
+		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return results, nil
+	return out, nil
 }
 
-// escapeLike escapes special LIKE metacharacters: % _ \
-func escapeLike(s string) string {
+func (s *SQLiteMemoryStore) searchWithLike(ctx context.Context, query, pathPrefix string) ([]scoredSearchRow, error) {
+	normalized := strings.ToLower(strings.TrimSpace(query))
+	if normalized == "" {
+		return nil, nil
+	}
+	pattern := "%" + escapeLikePattern(normalized) + "%"
+
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var q strings.Builder
+	q.WriteString(`
+		WITH ranked_docs AS (
+			SELECT id, path, updated_at, created_at,
+			       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+			  FROM memory_documents
+			 WHERE 1=1`)
+	q.WriteString(` AND tenant_id = ?`)
+	if pathPrefix != "" {
+		q.WriteString(` AND LOWER(path) LIKE ? ESCAPE '\'`)
+	}
+	q.WriteString(`
+		)
+		SELECT d.path, c.start_line, c.end_line, c.text
+		  FROM ranked_docs d
+		  JOIN memory_chunks c ON c.document_id = d.id
+		 WHERE d.rn = 1
+		   AND (LOWER(d.path) LIKE ? ESCAPE '\' OR LOWER(c.text) LIKE ? ESCAPE '\')`)
+	q.WriteString(` ORDER BY d.updated_at DESC, c.start_line ASC LIMIT 200`)
+
+	args := []any{tid.String()}
+	if pathPrefix != "" {
+		args = append(args, escapeLikePattern(strings.ToLower(strings.TrimSpace(pathPrefix)))+"%")
+	}
+	args = append(args, pattern, pattern)
+
+	rows, err := s.db.QueryContext(ctx, q.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []scoredSearchRow
+	for rows.Next() {
+		var row scoredSearchRow
+		if err := rows.Scan(&row.Path, &row.StartLine, &row.EndLine, &row.Text); err != nil {
+			continue
+		}
+		row.BM25 = 0
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SQLiteMemoryStore) fuzzySearchRows(ctx context.Context, pathPrefix string) ([]scoredSearchRow, error) {
+	tid, err := requireTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var q strings.Builder
+	q.WriteString(`
+		WITH ranked_docs AS (
+			SELECT id, path, updated_at, created_at,
+			       ROW_NUMBER() OVER (PARTITION BY path ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+			  FROM memory_documents
+			 WHERE 1=1`)
+	q.WriteString(` AND tenant_id = ?`)
+	if pathPrefix != "" {
+		q.WriteString(` AND LOWER(path) LIKE ? ESCAPE '\'`)
+	}
+	q.WriteString(`
+		)
+		SELECT d.path, c.start_line, c.end_line, c.text
+		  FROM ranked_docs d
+		  JOIN memory_chunks c ON c.document_id = d.id
+		 WHERE d.rn = 1
+		 ORDER BY d.updated_at DESC, c.start_line ASC`)
+
+	args := []any{tid.String()}
+	if pathPrefix != "" {
+		args = append(args, escapeLikePattern(strings.ToLower(strings.TrimSpace(pathPrefix)))+"%")
+	}
+
+	rows, err := s.db.QueryContext(ctx, q.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []scoredSearchRow
+	for rows.Next() {
+		var row scoredSearchRow
+		if err := rows.Scan(&row.Path, &row.StartLine, &row.EndLine, &row.Text); err != nil {
+			continue
+		}
+		row.BM25 = 0
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func mixSearchScores(goScore, bm25 float64) float64 {
+	normalizedBM25 := normalizeBM25(bm25)
+	return 0.7*goScore + 0.3*normalizedBM25
+}
+
+func normalizeBM25(score float64) float64 {
+	switch {
+	case score == 0:
+		return 0
+	case score < 0:
+		return 1 / (1 + -score)
+	default:
+		return 1 / (1 + score)
+	}
+}
+
+func buildFTSQuery(query string) string {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return ""
+	}
+	q = strings.ReplaceAll(q, `"`, `""`)
+	return `"` + q + `"`
+}
+
+func escapeLikePattern(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
 	s = strings.ReplaceAll(s, `_`, `\_`)

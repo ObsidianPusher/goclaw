@@ -13,7 +13,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/media"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
-	"github.com/nextlevelbuilder/goclaw/internal/tools"
 )
 
 // httpHandlers bundles the results of wireHTTP() for passing to wireHTTPHandlersOnServer.
@@ -38,7 +37,6 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	h httpHandlers,
 	wakeH *httpapi.WakeHandler,
 	mcpPool *mcpbridge.Pool,
-	postTurn tools.PostTurnProcessor,
 	mediaStore *media.Store,
 ) {
 	if h.providers != nil {
@@ -134,8 +132,8 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	}
 
 	// Runtime package management (install/uninstall system/pip/npm/github packages)
-	initGitHubInstaller()
-	d.server.SetPackagesHandler(httpapi.NewPackagesHandler())
+	initGitHubInstaller(d.cfg)
+	d.server.SetPackagesHandler(httpapi.NewPackagesHandler(d.cfg))
 
 	// API documentation (OpenAPI spec + Swagger UI at /docs)
 	d.server.SetDocsHandler(httpapi.NewDocsHandler())
@@ -218,8 +216,20 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	// Storage file management — browse/delete files under the resolved workspace directory.
 	d.server.SetStorageHandler(httpapi.NewStorageHandler(d.workspace))
 
-	// Media upload endpoint — accepts multipart file uploads, returns temp path + MIME type.
-	d.server.SetMediaUploadHandler(httpapi.NewMediaUploadHandler())
+	// Media upload endpoint — writes directly into the resolved agent workspace.
+	var sessionStore store.SessionStore
+	if d.pgStores != nil {
+		sessionStore = d.pgStores.Sessions
+	}
+	var agentStore store.AgentStore
+	if d.pgStores != nil {
+		agentStore = d.pgStores.Agents
+	}
+	var teamStore store.TeamStore
+	if d.pgStores != nil {
+		teamStore = d.pgStores.Teams
+	}
+	d.server.SetMediaUploadHandler(httpapi.NewMediaUploadHandler(sessionStore, agentStore, teamStore, d.workspace, d.dataDir))
 
 	// Media serve endpoint — serves persisted media files by ID for WS/web clients.
 	if mediaStore != nil {

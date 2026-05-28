@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -141,14 +140,8 @@ func runSkillsListHTTP(agentID string, jsonOutput bool) {
 func loadSkillsLoader() *skills.Loader {
 	cfgPath := resolveConfigPath()
 	cfg, _ := config.Load(cfgPath)
-	workspace := config.ExpandHome(cfg.Agents.Defaults.Workspace)
-	globalSkillsDir := os.Getenv("GOCLAW_SKILLS_DIR")
-	if globalSkillsDir == "" {
-		globalSkillsDir = filepath.Join(cfg.ResolvedDataDir(), "skills")
-	}
-	builtinSkillsDir := os.Getenv("GOCLAW_BUILTIN_SKILLS_DIR")
-	if builtinSkillsDir == "" {
-		builtinSkillsDir = "/app/bundled-skills"
-	}
+	workspace := cfg.WorkspacePath()
+	globalSkillsDir := cfg.ResolvedGlobalSkillsDir()
+	builtinSkillsDir := cfg.ResolvedBuiltinSkillsDir()
 	return skills.NewLoader(workspace, globalSkillsDir, builtinSkillsDir)
 }

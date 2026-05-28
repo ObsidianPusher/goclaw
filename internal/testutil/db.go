@@ -12,7 +12,6 @@ package testutil
 
 import (
 	"database/sql"
-	"os"
 	"sync"
 	"testing"
 
@@ -38,10 +37,7 @@ var (
 func TestDB(t *testing.T, migrationsDir string) *sql.DB {
 	t.Helper()
 	sharedDBOnce.Do(func() {
-		dsn := os.Getenv("TEST_DATABASE_URL")
-		if dsn == "" {
-			dsn = defaultTestDSN
-		}
+		dsn := defaultTestDSN
 		db, err := sql.Open("pgx", dsn)
 		if err != nil {
 			sharedDBErr = err

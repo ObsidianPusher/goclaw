@@ -86,7 +86,7 @@ func (t *SessionsHistoryTool) Execute(ctx context.Context, args map[string]any) 
 		return ErrorResult("access denied: session outside current scope")
 	}
 
-	history := t.sessions.GetHistory(ctx, sessionKey)
+	history := store.TranscriptMessages(ctx, t.sessions, sessionKey)
 	if history == nil {
 		out, _ := json.Marshal(map[string]any{
 			"session_key": sessionKey,

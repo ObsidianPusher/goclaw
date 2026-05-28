@@ -15,6 +15,7 @@ const TRANSPORTS = [
   { value: "stdio", label: "stdio" },
   { value: "sse", label: "SSE" },
   { value: "streamable-http", label: "Streamable HTTP" },
+  { value: "webdav", label: "WebDAV" },
 ] as const;
 
 interface McpConnectionFieldsProps {
@@ -28,7 +29,13 @@ export function McpConnectionFields({ form }: McpConnectionFieldsProps) {
   const transport = watch("transport");
   const name = watch("name");
   const headers = watch("headers") as Record<string, string>;
+  const webdavIp = watch("webdavIp");
+  const webdavPort = watch("webdavPort");
+  const webdavDavSuffix = watch("webdavDavSuffix");
+  const webdavUsername = watch("webdavUsername");
+  const webdavPassword = watch("webdavPassword");
   const isStdio = transport === "stdio";
+  const isWebDAV = transport === "webdav";
 
   return (
     <>
@@ -78,6 +85,29 @@ export function McpConnectionFields({ form }: McpConnectionFieldsProps) {
           <div className="grid gap-1.5">
             <Label htmlFor="mcp-args">{t("form.args")}</Label>
             <Input id="mcp-args" placeholder={t("form.argsPlaceholder")} className="font-mono" {...register("args")} />
+          </div>
+        </>
+      ) : isWebDAV ? (
+        <>
+          <div className="grid gap-1.5">
+            <Label htmlFor="mcp-webdav-ip">{t("form.webdavIp")}</Label>
+            <Input id="mcp-webdav-ip" value={webdavIp} onChange={(e) => setValue("webdavIp", e.target.value)} placeholder="192.168.1.10" className="font-mono" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="mcp-webdav-port">{t("form.webdavPort")}</Label>
+            <Input id="mcp-webdav-port" type="number" min={1} max={65535} value={webdavPort} onChange={(e) => setValue("webdavPort", Number(e.target.value))} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="mcp-webdav-suffix">{t("form.webdavDavSuffix")}</Label>
+            <Input id="mcp-webdav-suffix" value={webdavDavSuffix} onChange={(e) => setValue("webdavDavSuffix", e.target.value)} placeholder="/dav" className="font-mono" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="mcp-webdav-user">{t("form.webdavUsername")}</Label>
+            <Input id="mcp-webdav-user" value={webdavUsername} onChange={(e) => setValue("webdavUsername", e.target.value)} placeholder="username" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="mcp-webdav-pass">{t("form.webdavPassword")}</Label>
+            <Input id="mcp-webdav-pass" type="password" value={webdavPassword} onChange={(e) => setValue("webdavPassword", e.target.value)} placeholder="password" />
           </div>
         </>
       ) : (

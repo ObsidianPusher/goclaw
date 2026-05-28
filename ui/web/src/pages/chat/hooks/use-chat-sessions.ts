@@ -62,6 +62,21 @@ export function useChatSessions(agentId: string) {
     }
   }, [ws, connected, loadSessions]);
 
+  const patchSession = useCallback(
+    async (key: string, updates: { label?: string; model?: string; metadata?: Record<string, string> }) => {
+      if (!connected) return;
+      try {
+        await ws.call(Methods.SESSIONS_PATCH, { key, ...updates });
+        await loadSessions();
+        toast.success(i18next.t("sessions:toast.updated"));
+      } catch (err) {
+        toast.error(i18next.t("sessions:toast.updateFailed"), userFriendlyError(err));
+        throw err;
+      }
+    },
+    [ws, connected, loadSessions],
+  );
+
   // Update session label in-place when backend generates a title.
   const handleSessionUpdated = useCallback((payload: unknown) => {
     const event = payload as { sessionKey?: string; label?: string };
@@ -81,5 +96,6 @@ export function useChatSessions(agentId: string) {
     refresh: loadSessions,
     buildNewSessionKey,
     deleteSession,
+    patchSession,
   };
 }

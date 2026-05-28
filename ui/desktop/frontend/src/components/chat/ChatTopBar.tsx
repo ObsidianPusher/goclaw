@@ -140,31 +140,34 @@ export function ChatTopBar() {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen)
 
   return (
-    <div className="h-12 flex items-center px-4 shrink-0 mt-4">
+    <div className="h-12 flex items-center px-3 sm:px-4 shrink-0 mt-2 sm:mt-4">
       {/* Sidebar toggle */}
-      {!sidebarOpen && (
-        <button
-          onClick={toggleSidebar}
-          className="wails-no-drag w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-tertiary transition-colors mr-2"
-          title="Show sidebar"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
-          </svg>
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        className={[
+          'wails-no-drag mr-2 flex h-8 w-8 items-center justify-center rounded-lg transition-colors',
+          sidebarOpen ? 'text-text-muted hover:text-text-primary hover:bg-surface-tertiary' : 'text-text-muted hover:text-text-primary hover:bg-surface-tertiary',
+        ].join(' ')}
+        title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
 
       {/* Agent info */}
       <div className="flex-1 min-w-0">
         {selectedAgent ? (
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-text-primary">{selectedAgent.name}</span>
-            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-tertiary text-text-muted">
+            <span className="hidden sm:inline text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-tertiary text-text-muted">
               {selectedAgent.model}
             </span>
           </div>
         ) : (
-          <span className="text-sm text-text-muted">Select an agent to start chatting</span>
+          <span className="text-sm text-text-muted">请选择一个智能体开始对话</span>
         )}
       </div>
 

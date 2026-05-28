@@ -9,9 +9,9 @@ func TestSignMediaPath(t *testing.T) {
 	secret := "test-secret-key"
 
 	tests := []struct {
-		name     string
-		rawPath  string
-		wantBase string // expected URL path prefix (before ?ft=)
+		name      string
+		rawPath   string
+		wantBase  string // expected URL path prefix (before ?ft=)
 		wantEmpty bool
 	}{
 		{
@@ -86,5 +86,37 @@ func TestSignMediaPath(t *testing.T) {
 				t.Errorf("expected exactly one /v1/files/ prefix, got %d in %q", strings.Count(result, "/v1/files/"), result)
 			}
 		})
+	}
+}
+
+func TestSignMediaPathWithWorkspace(t *testing.T) {
+	secret := "test-secret-key"
+	workspace := "/Users/xumaojie/workspace/agent"
+
+	result := SignMediaPathWithWorkspace("system/读书的目标.md", workspace, secret)
+	if !strings.HasPrefix(result, "/v1/files/Users/xumaojie/workspace/agent/system/读书的目标.md?ft=") {
+		t.Fatalf("unexpected signed path: %q", result)
+	}
+
+	leadingSlash := SignMediaPathWithWorkspace("/system/读书的目标.md", workspace, secret)
+	if !strings.HasPrefix(leadingSlash, "/v1/files/Users/xumaojie/workspace/agent/system/读书的目标.md?ft=") {
+		t.Fatalf("workspace-relative slash path was not resolved: %q", leadingSlash)
+	}
+}
+
+func TestSignFileURLsWithWorkspace(t *testing.T) {
+	secret := "test-secret-key"
+	workspace := "/Users/xumaojie/workspace/agent"
+	content := "see [doc](system/读书的目标.md) and [alt](/system/读书的目标.md) and [img](/v1/files/Users/xumaojie/workspace/agent/assets/pic.png)"
+
+	result := SignFileURLsWithWorkspace(content, workspace, secret)
+	if !strings.Contains(result, "](/v1/files/Users/xumaojie/workspace/agent/system/读书的目标.md?ft=") {
+		t.Fatalf("relative workspace link was not signed: %q", result)
+	}
+	if !strings.Contains(result, "](/v1/files/Users/xumaojie/workspace/agent/system/读书的目标.md?ft=") {
+		t.Fatalf("workspace-relative slash link was not signed: %q", result)
+	}
+	if strings.Count(result, "?ft=") != 3 {
+		t.Fatalf("expected three signatures, got %d in %q", strings.Count(result, "?ft="), result)
 	}
 }

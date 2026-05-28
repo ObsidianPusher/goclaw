@@ -108,9 +108,6 @@ func (l *Loop) injectContext(ctx context.Context, req *RunRequest) (contextSetup
 	if l.memoryCfg != nil {
 		ctx = tools.WithMemoryConfig(ctx, l.memoryCfg)
 	}
-	if l.sandboxCfg != nil {
-		ctx = tools.WithSandboxConfig(ctx, l.sandboxCfg)
-	}
 	if l.shellDenyGroups != nil {
 		ctx = store.WithShellDenyGroups(ctx, l.shellDenyGroups)
 	}
@@ -159,9 +156,6 @@ func (l *Loop) injectContext(ctx context.Context, req *RunRequest) (contextSetup
 		effectiveWorkspace := tools.ResolveWorkspace(ws,
 			tools.UserChatLayer(tools.SanitizePathSegment(req.UserID), shared),
 		)
-		if l.shouldShareMemory() {
-			ctx = store.WithSharedMemory(ctx)
-		}
 		if l.shouldShareKnowledgeGraph() {
 			ctx = store.WithSharedKG(ctx)
 		}
@@ -366,7 +360,6 @@ func (l *Loop) injectContext(ctx context.Context, req *RunRequest) (contextSetup
 		ParentModel:         l.model,
 		ParentProvider:      providerName,
 		MemoryCfg:           l.memoryCfg,
-		SandboxCfg:          l.sandboxCfg,
 		ShellDenyGroups:     l.shellDenyGroups,
 		Workspace:           tools.ToolWorkspaceFromCtx(ctx),
 		TeamWorkspace:       tools.ToolTeamWorkspaceFromCtx(ctx),

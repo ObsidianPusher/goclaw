@@ -30,6 +30,8 @@ type ConsolidationDeps struct {
 	// per-agent overrides from MemoryConfig.Dreaming. If nil, the worker
 	// uses its built-in defaults for every agent.
 	AgentStore store.AgentCRUDStore
+	// DreamingEnabled disables the dreaming worker entirely when false.
+	DreamingEnabled bool
 }
 
 // Register wires all consolidation workers to the event bus.
@@ -53,21 +55,25 @@ func Register(deps ConsolidationDeps) func() {
 		kgStore: deps.KGStore,
 	}
 
-	dreaming := &dreamingWorker{
-		episodicStore: deps.EpisodicStore,
-		memoryStore:   deps.MemoryStore,
-		systemConfigs: deps.SystemConfigs,
-		registry:      deps.Registry,
-		alertDeps:     deps.AlertDeps,
-		threshold:     dreamingDefaultThreshold,
-		debounce:      dreamingDefaultDebounce,
-		resolveConfig: newAgentStoreResolver(deps.AgentStore),
-	}
-
 	unsub1 := deps.EventBus.Subscribe(eventbus.EventSessionCompleted, episodic.Handle)
 	unsub2 := deps.EventBus.Subscribe(eventbus.EventEpisodicCreated, semantic.Handle)
 	unsub3 := deps.EventBus.Subscribe(eventbus.EventEntityUpserted, dedup.Handle)
-	unsub4 := deps.EventBus.Subscribe(eventbus.EventEpisodicCreated, dreaming.Handle)
+	var unsub4 func()
+	if deps.DreamingEnabled {
+		dreaming := &dreamingWorker{
+			episodicStore: deps.EpisodicStore,
+			memoryStore:   deps.MemoryStore,
+			systemConfigs: deps.SystemConfigs,
+			registry:      deps.Registry,
+			alertDeps:     deps.AlertDeps,
+			threshold:     dreamingDefaultThreshold,
+			debounce:      dreamingDefaultDebounce,
+			resolveConfig: newAgentStoreResolver(deps.AgentStore),
+		}
+		unsub4 = deps.EventBus.Subscribe(eventbus.EventEpisodicCreated, dreaming.Handle)
+	} else {
+		unsub4 = func() {}
+	}
 
 	// Periodic pruning of expired episodic summaries (runs every 6 hours).
 	pruneStop := make(chan struct{})

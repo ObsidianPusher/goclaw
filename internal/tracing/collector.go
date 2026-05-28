@@ -3,7 +3,6 @@ package tracing
 import (
 	"context"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
@@ -24,11 +23,11 @@ const (
 	// recovery is a safety net for crashed/orphaned traces. Lowering this further
 	// requires a `last_span_at` column so we don't sweep legitimate long-running
 	// agents (see plan's Phase 3 unresolved question).
-	staleThreshold = 10 * time.Minute
-	staleRecoveryPeriod  = 30 * time.Second // new: run periodically instead of once on startup
-	retryQueueCap        = 1000
-	retryWorkerPeriod    = 5 * time.Second
-	retryMaxTries        = 10
+	staleThreshold      = 10 * time.Minute
+	staleRecoveryPeriod = 30 * time.Second // new: run periodically instead of once on startup
+	retryQueueCap       = 1000
+	retryWorkerPeriod   = 5 * time.Second
+	retryMaxTries       = 10
 )
 
 // TraceStatusPayload is the payload for EventTraceStatusChanged WS events.
@@ -105,11 +104,9 @@ type Collector struct {
 }
 
 // NewCollector creates a new tracing collector backed by the given store.
-// Set GOCLAW_TRACE_VERBOSE=1 to include full LLM input in spans.
-func NewCollector(ts store.TracingStore) *Collector {
-	verbose := os.Getenv("GOCLAW_TRACE_VERBOSE") != ""
+func NewCollector(ts store.TracingStore, verbose bool) *Collector {
 	if verbose {
-		slog.Info("tracing: verbose mode enabled (GOCLAW_TRACE_VERBOSE)")
+		slog.Info("tracing: verbose mode enabled")
 	}
 	return &Collector{
 		store:        ts,

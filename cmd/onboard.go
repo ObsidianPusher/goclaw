@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -38,10 +37,7 @@ func runOnboard() {
 	}
 
 	// ── Step 1: Postgres connection ──
-	postgresDSN := os.Getenv("GOCLAW_POSTGRES_DSN")
-	if postgresDSN == "" {
-		postgresDSN = cfg.Database.PostgresDSN
-	}
+	postgresDSN := cfg.Database.PostgresDSN
 	if postgresDSN == "" {
 		fmt.Println("── Database Connection ──")
 		fmt.Println("  Enter your PostgreSQL connection details (press Enter for defaults).")
@@ -54,7 +50,7 @@ func runOnboard() {
 		}
 		postgresDSN = dsn
 	} else {
-		fmt.Printf("  Using Postgres DSN from environment\n")
+		fmt.Printf("  Using Postgres DSN from config\n")
 	}
 
 	// ── Step 2: Test connection ──
@@ -68,23 +64,19 @@ func runOnboard() {
 	fmt.Println("OK")
 
 	// ── Step 3: Generate keys ──
-	gatewayToken := os.Getenv("GOCLAW_GATEWAY_TOKEN")
-	if gatewayToken == "" {
-		gatewayToken = cfg.Gateway.Token
-	}
+	gatewayToken := cfg.Gateway.Token
 	generatedToken := false
 	if gatewayToken == "" {
 		gatewayToken = onboardGenerateToken(16)
 		generatedToken = true
 	}
 
-	encryptionKey := os.Getenv("GOCLAW_ENCRYPTION_KEY")
+	encryptionKey := cfg.Database.EncryptionKey
 	generatedEncKey := false
 	if encryptionKey == "" {
 		encryptionKey = onboardGenerateToken(32)
 		generatedEncKey = true
 	}
-	os.Setenv("GOCLAW_ENCRYPTION_KEY", encryptionKey)
 
 	// ── Step 4: Migrations ──
 	fmt.Print("  Running migrations... ")
@@ -105,7 +97,7 @@ func runOnboard() {
 
 	// ── Step 5: Seed placeholder providers for UI ──
 	fmt.Print("  Seeding placeholder providers... ")
-	if err := seedOnboardPlaceholders(postgresDSN); err != nil {
+	if err := seedOnboardPlaceholders(postgresDSN, encryptionKey); err != nil {
 		fmt.Printf("warning: %v\n", err)
 	} else {
 		fmt.Println("OK")
@@ -118,17 +110,14 @@ func runOnboard() {
 	if cfg.Gateway.Port == 0 {
 		cfg.Gateway.Port = 18790
 	}
-	cfg.Database.PostgresDSN = "" // secrets go in .env.local, not config
-	cfg.Gateway.Token = ""       // secrets go in .env.local, not config
+	cfg.Database.PostgresDSN = postgresDSN
+	cfg.Gateway.Token = gatewayToken
+	cfg.Database.EncryptionKey = encryptionKey
 
 	if err := config.Save(cfgPath, cfg); err != nil {
 		fmt.Printf("  Error saving config: %v\n", err)
 		os.Exit(1)
 	}
-
-	// ── Step 7: Save .env.local ──
-	envPath := filepath.Join(filepath.Dir(cfgPath), ".env.local")
-	onboardWriteEnvFile(envPath, postgresDSN, gatewayToken, encryptionKey)
 
 	// ── Summary ──
 	port := strconv.Itoa(cfg.Gateway.Port)
@@ -140,7 +129,7 @@ func runOnboard() {
 	fmt.Println()
 
 	if generatedToken || generatedEncKey {
-		fmt.Println("── Generated Secrets (shown once, saved to .env.local) ──")
+		fmt.Println("── Generated Secrets (shown once, saved to config.json) ──")
 		fmt.Println()
 		if generatedToken {
 			fmt.Printf("  Gateway Token:   %s\n", gatewayToken)
@@ -150,20 +139,19 @@ func runOnboard() {
 		}
 		fmt.Println()
 		fmt.Println("  ⚠  These keys are shown only once. They are saved in:")
-		fmt.Printf("    → %s\n", envPath)
+		fmt.Printf("    → %s\n", cfgPath)
 		fmt.Println()
 	}
 
 	fmt.Println("── Files ──")
 	fmt.Println()
-	fmt.Printf("  Config:    %s  (gateway host/port, no secrets)\n", cfgPath)
-	fmt.Printf("  Secrets:   %s  (GOCLAW_POSTGRES_DSN, GOCLAW_GATEWAY_TOKEN, GOCLAW_ENCRYPTION_KEY)\n", envPath)
+	fmt.Printf("  Config:    %s  (gateway host/port + secrets)\n", cfgPath)
 	fmt.Println()
 
 	fmt.Println("── Next Steps ──")
 	fmt.Println()
 	fmt.Println("  1. Start the gateway:")
-	fmt.Printf("     source %s && ./goclaw\n", envPath)
+	fmt.Printf("     ./goclaw\n")
 	fmt.Println()
 	fmt.Println("  2. Run the configuration wizard:")
 	fmt.Println("     goclaw setup")

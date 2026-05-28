@@ -1,26 +1,15 @@
 {
   "title": "Runtime & Packages",
-  "description": "Manage runtimes and installed packages inside the active GoClaw runtime container",
+  "description": "Manage bundled runtimes and GitHub-installed binaries inside the active GoClaw executable",
   "runtimes": {
     "title": "Runtimes",
-    "scopeTitle": "Container-scoped runtime status",
-    "scopeDesc": "These checks run inside the active GoClaw runtime container. Host-installed runtimes, shell profile changes, and nvm-managed binaries are not used here.",
-    "minimalImageHint": "The published latest image is minimal, so missing Python or Node runtimes can be expected there. Use the python, node, or full image variant, rebuild with ENABLE_PYTHON=true / ENABLE_NODE=true / ENABLE_FULL_SKILLS=true, or install runtimes manually in this container.",
+    "scopeTitle": "System PATH runtime status",
+    "scopeDesc": "These checks cover the system PATH Python binary used by the active GoClaw executable, plus GitHub binaries under runtime data. GoClaw does not rewrite your shell PATH.",
+    "minimalImageHint": "The current build relies on system PATH for Python, so missing binaries usually mean the host runtime is not installed or not visible on PATH.",
     "available": "Available",
     "missing": "Missing",
-    "missingInContainer": "Missing in container"
-  },
-  "system": {
-    "title": "System Packages",
-    "placeholder": "Package name (e.g. github-cli)"
-  },
-  "pip": {
-    "title": "Python Packages",
-    "placeholder": "Package name (e.g. pandas)"
-  },
-  "npm": {
-    "title": "Node Packages",
-    "placeholder": "Package name (e.g. typescript)"
+    "missingInContainer": "Missing from system PATH",
+    "githubBinNote": "This row only shows the GitHub binary install directory. See the GitHub Binaries table below for exact versions."
   },
   "github": {
     "title": "GitHub Binaries",

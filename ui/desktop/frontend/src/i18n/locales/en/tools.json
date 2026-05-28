@@ -97,7 +97,6 @@
       "sessions": "Sessions",
       "messaging": "Messaging",
       "scheduling": "Scheduling",
-      "subagents": "Agents",
       "skills": "Skills",
       "delegation": "Delegation",
       "teams": "Teams"
@@ -202,7 +201,6 @@
       "sessions_send": "Send a message to an active chat session on behalf of the agent",
       "message": "Send a proactive message to a user on a connected channel (Telegram, Discord, etc.)",
       "cron": "Schedule or manage recurring tasks using cron expressions, at-times, or intervals",
-      "spawn": "Spawn a subagent to handle a task in the background",
       "skill_search": "Search for available skills by keyword or description to find relevant capabilities",
       "use_skill": "Activate a skill to use its specialized capabilities (tracing marker)",
       "team_tasks": "View, create, update, and complete tasks on the team task board"

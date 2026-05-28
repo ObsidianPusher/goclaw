@@ -29,7 +29,7 @@ func setupStoresAndTracing(
 	storeCfg := store.StoreConfig{
 		SQLitePath:       sqlitePath,
 		StorageBackend:   "sqlite",
-		EncryptionKey:    os.Getenv("GOCLAW_ENCRYPTION_KEY"),
+		EncryptionKey:    cfg.Database.EncryptionKey,
 		SkillsStorageDir: filepath.Join(dataDir, "skills-store"),
 	}
 	stores, err := sqlitestore.NewSQLiteStores(storeCfg)
@@ -39,7 +39,7 @@ func setupStoresAndTracing(
 	}
 
 	// SQLite-only always defaults to Lite edition unless explicitly overridden.
-	if os.Getenv("GOCLAW_EDITION") == "" {
+	if cfg.Runtime.Edition == "" {
 		edition.SetCurrent(edition.Lite)
 		slog.Info("edition: lite (auto, sqliteonly build)")
 	}

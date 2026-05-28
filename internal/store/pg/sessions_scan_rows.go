@@ -84,7 +84,7 @@ type sessionRichRow struct {
 	InputTokens     int64     `db:"input_tokens"`
 	OutputTokens    int64     `db:"output_tokens"`
 	AgentName       string    `db:"agent_name"`
-	MessagesBytes   int       `db:"messages_bytes"`
+	ContextBytes    int       `db:"context_bytes"`
 	SummaryBytes    int       `db:"summary_bytes"`
 	ContextWindow   int       `db:"context_window"`
 	CompactionCount int       `db:"compaction_count"`
@@ -112,7 +112,7 @@ func (r *sessionRichRow) toSessionInfoRich() store.SessionInfoRich {
 		InputTokens:     r.InputTokens,
 		OutputTokens:    r.OutputTokens,
 		AgentName:       r.AgentName,
-		EstimatedTokens: store.SessionUsageFixedOverheadTokens + (r.MessagesBytes+r.SummaryBytes)/4,
+		EstimatedTokens: store.SessionUsageFixedOverheadTokens + (r.ContextBytes+r.SummaryBytes)/4,
 		ContextWindow:   r.ContextWindow,
 		CompactionCount: r.CompactionCount,
 	}

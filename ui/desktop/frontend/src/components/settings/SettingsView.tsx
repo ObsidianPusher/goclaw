@@ -1,5 +1,4 @@
 import { useUiStore } from '../../stores/ui-store'
-import { SettingsTabBar } from './SettingsTabBar'
 import { AppearanceTab } from './AppearanceTab'
 import { AboutTab } from './AboutTab'
 import { ProviderList } from '../providers/ProviderList'
@@ -7,14 +6,12 @@ import { AgentList } from '../agents/AgentList'
 import { McpServerList } from '../mcp/McpServerList'
 import { SkillList } from '../skills/SkillList'
 import { ToolList } from '../tools/ToolList'
-import { CronList } from '../cron/CronList'
 import { TraceList } from '../traces/TraceList'
 import { StorageTab } from '../storage/StorageTab'
 import { ChannelList } from '../channels/ChannelList'
 
 export function SettingsView() {
   const settingsTab = useUiStore((s) => s.settingsTab)
-  const setSettingsTab = useUiStore((s) => s.setSettingsTab)
   const closeSettings = useUiStore((s) => s.closeSettings)
 
   return (
@@ -31,11 +28,6 @@ export function SettingsView() {
             <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
-      </div>
-
-      {/* Tab bar */}
-      <div className="px-3 pt-2">
-        <SettingsTabBar activeTab={settingsTab} onTabChange={setSettingsTab} />
       </div>
 
       {/* Tab content */}
@@ -65,7 +57,6 @@ function TabContent({ tab }: { tab: string }) {
     case 'mcp': return <McpServerList />
     case 'skills': return <SkillList />
     case 'tools': return <ToolList />
-    case 'cron': return <CronList />
     case 'traces': return <TraceList />
     case 'storage': return <StorageTab />
     case 'about': return <AboutTab />

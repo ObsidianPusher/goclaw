@@ -48,9 +48,9 @@ func TestCategorizeManifestDep(t *testing.T) {
 		{"pip:psycopg[binary]", "pip", "psycopg", "psycopg[binary]"},
 		{"npm:typescript", "npm", "typescript", "typescript"},
 		{"github:cli/cli@v2.40.0", "github", "", "github:cli/cli@v2.40.0"},
-		{"system:ffmpeg", "system", "ffmpeg", "ffmpeg"},
-		{"ffmpeg", "system", "ffmpeg", "ffmpeg"},
-		{"pandoc", "system", "pandoc", "pandoc"},
+		{"system:ffmpeg", "unsupported", "ffmpeg", "ffmpeg"},
+		{"ffmpeg", "unsupported", "ffmpeg", "ffmpeg"},
+		{"pandoc", "unsupported", "pandoc", "pandoc"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.raw, func(t *testing.T) {
@@ -82,15 +82,14 @@ func TestParseSkillManifestFile(t *testing.T) {
 	}{
 		{
 			name: "deps_only",
-			content: `---
+		content: `---
 name: test
 description: test skill
 deps:
   - pip:psycopg2-binary
-  - system:ffmpeg
 ---
 body`,
-			wantDeps:        []string{"pip:psycopg2-binary", "system:ffmpeg"},
+			wantDeps:        []string{"pip:psycopg2-binary"},
 			wantExcludeDeps: nil,
 		},
 		{
@@ -194,7 +193,6 @@ func TestApplyManifestOverride_Explicit(t *testing.T) {
 		"pip:psycopg2-binary",
 		"pip:requests>=2.31",
 		"npm:typescript",
-		"system:ffmpeg",
 		"github:cli/cli@v2.40.0",
 	}
 	got := applyManifestOverride(scan, explicit, nil)
@@ -209,7 +207,7 @@ func TestApplyManifestOverride_Explicit(t *testing.T) {
 	if !reflect.DeepEqual(got.RequiresNode, wantNode) {
 		t.Errorf("RequiresNode = %v, want %v", got.RequiresNode, wantNode)
 	}
-	wantSys := []string{"ffmpeg"}
+	wantSys := []string(nil)
 	if !reflect.DeepEqual(got.Requires, wantSys) {
 		t.Errorf("Requires = %v, want %v", got.Requires, wantSys)
 	}
@@ -241,7 +239,7 @@ func TestApplyManifestOverride_ExcludeOnly(t *testing.T) {
 	if !slices.Equal(got.RequiresNode, wantNode) {
 		t.Errorf("RequiresNode = %v, want %v", got.RequiresNode, wantNode)
 	}
-	wantSys := []string{"ffmpeg"}
+	wantSys := []string{"ffmpeg", "pandoc"}
 	if !slices.Equal(got.Requires, wantSys) {
 		t.Errorf("Requires = %v, want %v", got.Requires, wantSys)
 	}
@@ -283,17 +281,6 @@ func TestIsValidDepName(t *testing.T) {
 		{"npm", "a');require('child_process').exec('evil", false}, // C2 injection
 		{"npm", "a';b('", false},
 
-		// system
-		{"system", "ffmpeg", true},
-		{"system", "gcc-13", true},
-		{"system", "lib_foo+bar.1", true},
-		{"system", "", false},
-		{"system", "rm -rf /", false},   // space
-		{"system", "foo;bar", false},    // semicolon
-		{"system", "$(evil)", false},    // command substitution
-		{"system", "`bad`", false},      // backtick
-		{"system", "a|b", false},        // pipe
-
 		// github — opaque spec, validated downstream
 		{"github", "anything/goes@v1", true},
 
@@ -317,8 +304,6 @@ func TestApplyManifestOverride_DropsInjection(t *testing.T) {
 		"pip:good_one",
 		"npm:a');require('child_process').exec('evil",
 		"npm:typescript",
-		"system:rm -rf /",
-		"system:ffmpeg",
 		"pip:",             // empty spec
 		"pip:>=1.0",        // version only, no name
 		"pip:[binary]",     // extras only, no name
@@ -335,7 +320,7 @@ func TestApplyManifestOverride_DropsInjection(t *testing.T) {
 	if !slices.Equal(got.RequiresNode, wantNode) {
 		t.Errorf("RequiresNode = %v, want %v", got.RequiresNode, wantNode)
 	}
-	wantSys := []string{"ffmpeg"}
+	wantSys := []string(nil)
 	if !slices.Equal(got.Requires, wantSys) {
 		t.Errorf("Requires = %v, want %v", got.Requires, wantSys)
 	}

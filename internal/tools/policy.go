@@ -13,11 +13,11 @@ import (
 // builtinToolGroups is const-like seed data for per-Registry tool groups.
 // Do NOT modify at runtime — each Registry gets a deep copy in NewRegistry().
 var builtinToolGroups = map[string][]string{
-	"memory":     {"memory_search", "memory_get"},
+	"memory":     {"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete"},
 	"web":        {"web_search", "web_fetch"},
 	"fs":         {"read_file", "write_file", "list_files", "edit"},
 	"runtime":    {"exec"},
-	"sessions":   {"sessions_list", "sessions_history", "sessions_send", "spawn", "session_status"},
+	"sessions":   {"sessions_list", "sessions_history", "sessions_send", "session_status"},
 	"ui":         {"browser"},
 	"automation": {"cron"},
 	"messaging":  {"message", "create_forum_topic", "list_group_members"},
@@ -27,9 +27,9 @@ var builtinToolGroups = map[string][]string{
 	"goclaw": {
 		"read_file", "write_file", "list_files", "edit", "exec",
 		"web_search", "web_fetch", "browser",
-		"memory_search", "memory_get", "memory_expand",
+		"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete", "memory_expand",
 		"knowledge_graph_search", "vault_search", "vault_read",
-		"sessions_list", "sessions_history", "sessions_send", "spawn", "session_status",
+		"sessions_list", "sessions_history", "sessions_send", "session_status",
 		"delegate",
 		"cron", "datetime", "heartbeat",
 		"message", "create_forum_topic", "list_group_members",
@@ -47,8 +47,8 @@ var builtinToolGroups = map[string][]string{
 // Tool profiles define preset allow sets.
 var toolProfiles = map[string][]string{
 	"minimal":   {"session_status"},
-	"coding":    {"group:fs", "group:runtime", "group:sessions", "group:memory", "group:web", "group:vault", "read_image", "create_image", "skill_search"},
-	"messaging": {"group:messaging", "group:web", "group:vault", "sessions_list", "sessions_history", "sessions_send", "session_status", "read_image", "skill_search"},
+	"coding":    {"group:fs", "group:runtime", "group:sessions", "group:memory", "group:web", "group:vault", "read_image", "create_image", "skill_search", "publish_skill"},
+	"messaging": {"group:messaging", "group:web", "group:vault", "sessions_list", "sessions_history", "sessions_send", "session_status", "read_image", "skill_search", "publish_skill"},
 	"full":      {}, // empty = no restrictions
 }
 
@@ -58,7 +58,6 @@ var legacyToolAliases = map[string]string{
 	"bash":           "exec",
 	"apply-patch":    "apply_patch",
 	"edit_file":      "edit",
-	"sessions_spawn": "spawn",
 }
 
 // LegacyToolAliases returns legacy aliases for registration into the Registry.
@@ -70,12 +69,12 @@ func LegacyToolAliases() map[string]string {
 var subagentDenyList = []string{
 	"exec", // subagents should not shell out — main agent can still exec
 	"gateway", "agents_list", "whatsapp_login", "session_status",
-	"cron", "memory_search", "memory_get", "sessions_send",
+	"cron", "sessions_send",
 }
 
-// Leaf subagent deny — additional restrictions at max spawn depth.
+// Leaf subagent deny — additional restrictions at max depth.
 var leafSubagentDenyList = []string{
-	"sessions_list", "sessions_history", "spawn",
+	"sessions_list", "sessions_history",
 }
 
 // PolicyEngine evaluates tool access based on layered config policies.

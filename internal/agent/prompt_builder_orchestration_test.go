@@ -52,20 +52,6 @@ func TestBridgePromptBuilder_OrchestrationSection(t *testing.T) {
 			wantContain: "Delegation Targets",
 			wantAbsent:  true,
 		},
-		{
-			name: "spawn mode skips section",
-			cfg: PromptConfig{
-				Identity:      true,
-				IdentityData:  IdentityData{AgentName: "test-agent"},
-				Orchestration: true,
-				OrchestrationData: OrchestrationSectionData{
-					Mode:            ModeSpawn,
-					DelegateTargets: []DelegateTargetEntry{{AgentKey: "x"}},
-				},
-			},
-			wantContain: "Delegation Targets",
-			wantAbsent:  true,
-		},
 	}
 
 	for _, tt := range tests {

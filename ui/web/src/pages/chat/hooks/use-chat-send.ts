@@ -13,6 +13,8 @@ interface UseChatSendOptions {
 
 interface MediaUploadResponse {
   path: string;
+  relative_path?: string;
+  download_url?: string;
   mime_type: string;
   filename: string;
 }
@@ -68,6 +70,9 @@ export function useChatSend({
             files.map((af) => {
               const fd = new FormData();
               fd.append("file", af.file);
+              fd.append("agentId", agentId);
+              fd.append("sessionKey", sessionKey);
+              fd.append("channel", "ws");
               return http.upload<MediaUploadResponse>("/v1/media/upload", fd);
             }),
           );
