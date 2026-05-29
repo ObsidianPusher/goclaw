@@ -31,17 +31,17 @@ export const ChatSidebar = memo(function ChatSidebar({
 }: ChatSidebarProps) {
   const { t } = useTranslation("chat");
   return (
-    <div className="flex h-full min-h-0 w-[min(22rem,calc(100vw-1rem))] flex-col border-r border-border/70 bg-card/92 shadow-[0_24px_60px_-40px_rgba(0,0,0,0.45)] backdrop-blur-xl supports-[backdrop-filter]:bg-card/84">
+    <div className="flex h-full min-h-0 w-[min(21rem,calc(100vw-1rem))] flex-col border-r border-border/60 bg-card/84 shadow-[0_20px_52px_-38px_rgba(0,0,0,0.38)] backdrop-blur-xl supports-[backdrop-filter]:bg-card/76">
       {/* Agent selector */}
-      <div className="border-b border-border/70 p-3 sm:p-4">
+      <div className="border-b border-border/60 p-2.5 sm:p-3">
         <AgentSelector value={agentId} onChange={onAgentChange} />
       </div>
 
       {/* New chat button */}
-      <div className="p-3 pt-2 sm:p-4 sm:pt-3">
+      <div className="p-2.5 pt-2 sm:p-3 sm:pt-2.5">
         <Button
           variant="outline"
-          className="h-11 w-full justify-start gap-2 rounded-2xl border-border/70 bg-background/72"
+          className="h-10 w-full justify-start gap-2 rounded-2xl border-border/60 bg-background/62"
           onClick={onNewChat}
         >
           <Plus className="h-4 w-4" />
@@ -50,7 +50,7 @@ export const ChatSidebar = memo(function ChatSidebar({
       </div>
 
       {/* Session list */}
-      <div className="flex-1 overflow-y-auto px-1 pb-3 touch-scroll">
+      <div className="flex-1 overflow-y-auto px-1 pb-2 touch-scroll">
         <SessionSwitcher
           sessions={sessions}
           activeKey={activeSessionKey}

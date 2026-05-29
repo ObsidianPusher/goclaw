@@ -141,13 +141,13 @@ export const ChatThread = memo(function ChatThread({
       <div
         ref={ref}
         onScroll={onScroll}
-        className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain px-2.5 py-3 touch-scroll sm:px-4 sm:py-5 lg:px-6 lg:py-6 xl:px-8"
+        className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain px-2 py-2 touch-scroll sm:px-3 sm:py-3 lg:px-4 lg:py-4 xl:px-5"
         style={{
-          backgroundImage: "radial-gradient(circle at top, color-mix(in oklab, var(--color-primary) 8%, transparent), transparent 44%), radial-gradient(circle, color-mix(in oklab, var(--color-border) 88%, transparent) 1px, transparent 1px)",
-          backgroundSize: "100% 100%, 26px 26px",
+          backgroundImage: "radial-gradient(circle at top, color-mix(in oklab, var(--color-primary) 5%, transparent), transparent 52%), radial-gradient(circle, color-mix(in oklab, var(--color-border) 72%, transparent) 1px, transparent 1px)",
+          backgroundSize: "100% 100%, 28px 28px",
         }}
       >
-        <div className="mx-auto w-full max-w-5xl space-y-3 pb-8 sm:space-y-5 lg:space-y-6">
+        <div className="mx-auto w-full max-w-5xl space-y-2.5 pb-4 sm:space-y-3.5 lg:space-y-4">
           {displayItems.map((item) => {
             switch (item.kind) {
               case "notification":
@@ -180,11 +180,11 @@ function MergedToolGroup({ msgs }: { msgs: ChatMessage[] }) {
   const allThinking = msgs.map((m) => m.thinking).filter(Boolean);
 
   return (
-    <div className="flex items-start gap-3">
-      <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-border/70 bg-background/92 shadow-sm backdrop-blur">
-        <Bot className="h-4 w-4" />
-      </div>
-      <div className="min-w-0 flex-1 overflow-hidden rounded-[1.35rem] border border-border/70 bg-card/90 shadow-sm divide-y divide-border">
+      <div className="flex items-start gap-2.5">
+        <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-border/55 bg-background/78 shadow-sm backdrop-blur">
+          <Bot className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1 overflow-hidden divide-y divide-border/60 rounded-[1.2rem] border border-border/55 bg-card/74 shadow-sm backdrop-blur-md">
         {allThinking.length > 0 && (
           <div className="px-3 py-2">
             <ThinkingBlock text={allThinking.join("\n\n")} />
@@ -193,7 +193,7 @@ function MergedToolGroup({ msgs }: { msgs: ChatMessage[] }) {
         {allTools.map((entry) => (
           <ToolCallCard key={entry.toolCallId} entry={entry} compact />
         ))}
+        </div>
       </div>
-    </div>
   );
 }

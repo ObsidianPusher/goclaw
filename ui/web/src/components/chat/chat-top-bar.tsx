@@ -83,51 +83,51 @@ export function ChatTopBar({
   })();
 
   return (
-    <div className="border-b border-border/70 bg-background/78 px-3 py-2.5 backdrop-blur-md supports-[backdrop-filter]:bg-background/72 sm:px-4 sm:py-3 lg:px-5">
-      <div className="mx-auto grid w-full max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+    <div className="border-b border-border/55 bg-background/64 px-3 py-2 backdrop-blur-xl supports-[backdrop-filter]:bg-background/58 sm:px-4 sm:py-2.5 lg:px-5">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
         {emoji ? (
-          <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/70 bg-card text-lg shadow-sm sm:h-10 sm:w-10">{emoji}</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-card/80 text-lg shadow-sm sm:h-10 sm:w-10">{emoji}</span>
         ) : (
-          <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/70 bg-card text-muted-foreground shadow-sm sm:h-10 sm:w-10">
-            <Bot className="h-4.5 w-4.5" />
-          </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-card/80 text-muted-foreground shadow-sm sm:h-10 sm:w-10">
+              <Bot className="h-4 w-4" />
+            </span>
         )}
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">{displayName || t("newChat")}</div>
-          <div className="text-xs text-muted-foreground">
-            {connected ? (isBusy ? t("status.busy", { defaultValue: "忙着干活中" }) : t("status.ready", { defaultValue: "待命中" })) : t("status.offline", { defaultValue: "网断了，但 UI 先别摆烂" })}
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">{displayName || t("newChat")}</div>
+            <div className="text-xs text-muted-foreground">
+              {connected ? (isBusy ? t("status.busy", { defaultValue: "忙着干活中" }) : t("status.ready", { defaultValue: "待命中" })) : t("status.offline", { defaultValue: "网断了，但 UI 先别摆烂" })}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {usage && (
-          <div
-            className={`hidden sm:flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-[11px] ${usage.color}`}
-            title={t("contextUsage.tooltip", {
-              used: usage.used.toLocaleString(),
-              max: usage.max.toLocaleString(),
-              percent: usage.percent,
-              compactions: sessionUsage?.compactionCount ?? 0,
-              lastCompact: lastCompaction ? lastCompaction.toLocaleString() : t("contextUsage.never"),
-            })}
-          >
-            <span className="font-mono">
-              {usage.used.toLocaleString()}/{usage.max.toLocaleString()}
-            </span>
-            <span className="opacity-70">({usage.percent}%)</span>
-          </div>
-        )}
-        {isRunning ? (
-          <div className="flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs text-muted-foreground">
-            <span>{activity ? phaseLabels[activity.phase] : "Running…"}</span>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          </div>
-        ) : (
-          <span className="rounded-full border border-border/50 bg-card/80 px-2.5 py-1 text-xs text-muted-foreground/80">Ready</span>
-        )}
-      </div>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {usage && (
+            <div
+              className={`hidden sm:flex items-center gap-1.5 rounded-full border border-border/60 bg-card/80 px-2 py-0.5 text-[11px] ${usage.color}`}
+              title={t("contextUsage.tooltip", {
+                used: usage.used.toLocaleString(),
+                max: usage.max.toLocaleString(),
+                percent: usage.percent,
+                compactions: sessionUsage?.compactionCount ?? 0,
+                lastCompact: lastCompaction ? lastCompaction.toLocaleString() : t("contextUsage.never"),
+              })}
+            >
+              <span className="font-mono">
+                {usage.used.toLocaleString()}/{usage.max.toLocaleString()}
+              </span>
+              <span className="opacity-70">({usage.percent}%)</span>
+            </div>
+          )}
+          {isRunning ? (
+            <div className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/80 px-2 py-0.5 text-xs text-muted-foreground">
+              <span>{activity ? phaseLabels[activity.phase] : "Running…"}</span>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            </div>
+          ) : (
+            <span className="rounded-full border border-border/45 bg-card/70 px-2 py-0.5 text-xs text-muted-foreground/80">Ready</span>
+          )}
+        </div>
       </div>
     </div>
   );

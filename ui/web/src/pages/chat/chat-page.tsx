@@ -226,7 +226,7 @@ export function ChatPage() {
   }, [handleNewChat]);
 
   return (
-    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-primary)_6%,var(--color-background))_0%,var(--color-background)_24%,var(--color-background)_100%)]">
+    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-primary)_4%,var(--color-background))_0%,var(--color-background)_28%,var(--color-background)_100%)]">
       {/* Chat Sidebar */}
       {isMobile ? (
         <>
@@ -242,17 +242,17 @@ export function ChatPage() {
               chatSidebarOpen ? "translate-x-0" : "-translate-x-full",
             )}
           >
-          <ChatSidebar
-            agentId={agentId}
-            onAgentChange={handleAgentChange}
-            sessions={sessions}
-            sessionsLoading={sessionsLoading}
-            activeSessionKey={sessionKey}
-            onSessionSelect={handleSessionSelectMobile}
-            onDeleteSession={handleDeleteSession}
-            onRenameSession={patchSession}
-            onNewChat={handleNewChatMobile}
-          />
+            <ChatSidebar
+              agentId={agentId}
+              onAgentChange={handleAgentChange}
+              sessions={sessions}
+              sessionsLoading={sessionsLoading}
+              activeSessionKey={sessionKey}
+              onSessionSelect={handleSessionSelectMobile}
+              onDeleteSession={handleDeleteSession}
+              onRenameSession={patchSession}
+              onNewChat={handleNewChatMobile}
+            />
           </div>
         </>
       ) : (
@@ -289,15 +289,13 @@ export function ChatPage() {
           </div>
         )}
 
-        <div>
-          <ChatTopBar
-            agentId={agentId}
-            isRunning={isRunning}
-            isBusy={isBusy}
-            activity={activity}
-            usage={sessionUsage}
-          />
-        </div>
+        <ChatTopBar
+          agentId={agentId}
+          isRunning={isRunning}
+          isBusy={isBusy}
+          activity={activity}
+          usage={sessionUsage}
+        />
 
         {sendError && (
           <div className="border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive">
@@ -306,8 +304,8 @@ export function ChatPage() {
         )}
 
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          <div className="absolute inset-0 p-2 sm:p-3 lg:p-4 xl:p-5">
-            <div className="grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-[1.4rem] border border-border/70 bg-background/88 shadow-[0_30px_70px_-42px_rgba(0,0,0,0.45)] backdrop-blur-xl lg:rounded-[1.85rem] lg:shadow-[0_36px_96px_-52px_rgba(0,0,0,0.48)]">
+          <div className="absolute inset-0 px-2 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-4 xl:px-5 xl:py-5">
+            <div className="grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-[1.2rem] border border-border/55 bg-background/72 shadow-[0_22px_54px_-36px_rgba(0,0,0,0.35)] backdrop-blur-2xl supports-[backdrop-filter]:bg-background/66 lg:rounded-[1.5rem] lg:shadow-[0_28px_72px_-44px_rgba(0,0,0,0.42)]">
               <DropZone onDrop={handleDropFiles}>
                 <div className="flex h-full min-h-0 min-w-0 flex-col">
                   <ChatThread
@@ -326,14 +324,14 @@ export function ChatPage() {
               </DropZone>
 
               {!isOwn ? (
-                <div className="border-t border-border/70 bg-background/86 px-3 py-3 sm:px-4">
-                  <div className="mx-auto flex w-full max-w-5xl items-center gap-2 rounded-2xl border border-border/70 bg-muted/50 px-4 py-3 text-sm text-muted-foreground shadow-sm">
+                <div className="border-t border-border/60 bg-background/70 px-2.5 py-2.5 sm:px-3 sm:py-3">
+                  <div className="mx-auto flex w-full max-w-5xl items-center gap-2 rounded-2xl border border-border/55 bg-muted/35 px-3 py-2.5 text-sm text-muted-foreground shadow-none backdrop-blur-sm">
                     <Eye className="h-4 w-4" />
                     {t("readOnly")}
                   </div>
                 </div>
               ) : !agentConfirmed ? (
-                <div className="border-t border-border/70 bg-background/86 px-3 py-3 sm:px-4">
+                <div className="border-t border-border/60 bg-background/70 px-2.5 py-2.5 sm:px-3 sm:py-3">
                   <div className="mx-auto w-full max-w-5xl">
                     <AgentPickerPrompt onSelect={handleAgentChange} />
                   </div>
