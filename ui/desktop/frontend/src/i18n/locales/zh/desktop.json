@@ -120,6 +120,8 @@
     "emptyTitleDefault": "开始对话",
     "emptyDescAgent": "提问、写作或探索想法。",
     "emptyDescNoAgent": "从侧边栏选择一个智能体开始。",
+    "deleteQuestion": "删除提问",
+    "deleteQuestionDescription": "确认删除这条提问及其对应回复？",
     "suggestions": [
       "今天有什么最新新闻？",
       "讲一个笑话",

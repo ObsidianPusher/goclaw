@@ -27,9 +27,8 @@ func (s *ThinkStage) Name() string        { return "think" }
 func (s *ThinkStage) Result() StageResult { return s.result }
 
 // Execute builds tools, calls LLM, handles truncation, sets flow control.
-func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
+func (s *ThinkStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	s.result = Continue
-
 	// 1. Iteration budget nudges (70% / 90%)
 	s.maybeInjectNudge(state)
 
@@ -39,7 +38,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 		var err error
 		toolDefs, err = s.deps.BuildFilteredTools(state)
 		if err != nil {
-			return fmt.Errorf("build tools: %w", err)
+			return AbortRun, fmt.Errorf("build tools: %w", err)
 		}
 	}
 
@@ -55,14 +54,14 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 
 	// 4. Call LLM (stream or sync — delegated to callback)
 	if s.deps.CallLLM == nil {
-		return fmt.Errorf("CallLLM callback not configured")
+		return AbortRun, fmt.Errorf("CallLLM callback not configured")
 	}
 	resp, err := s.deps.CallLLM(ctx, state, req)
 	if err != nil {
 		// Issue 958: Check for context overflow — attempt emergency compaction + retry
 		if isContextOverflowErr(err) {
 			if state.Think.OverflowRetries > 0 {
-				return fmt.Errorf("context overflow after compaction: %w", err)
+				return AbortRun, fmt.Errorf("context overflow after compaction: %w", err)
 			}
 			state.Think.OverflowRetries++
 			// Attempt emergency compaction
@@ -84,12 +83,12 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 						"original_msgs", originalLen,
 						"compacted_msgs", len(compacted),
 					)
-					return nil // Retry this iteration (Continue result)
+					return Continue, nil // Retry this iteration
 				}
 				slog.Warn("emergency_compaction_failed", "error", compactErr)
 			}
 		}
-		return fmt.Errorf("llm call: %w", err)
+		return AbortRun, fmt.Errorf("llm call: %w", err)
 	}
 	state.Think.LastResponse = resp
 
@@ -114,7 +113,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 		state.Think.TruncRetries++
 		if state.Think.TruncRetries >= maxTruncRetries {
 			s.result = AbortRun
-			return nil
+			return AbortRun, nil
 		}
 		hint := "[System] Your output was truncated because it exceeded max_tokens. Your tool call arguments were incomplete. Please retry with shorter content — split large writes into multiple smaller calls."
 		if parseErr {
@@ -122,7 +121,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 		}
 		state.Messages.AppendPending(providers.Message{Role: "assistant", Content: resp.Content})
 		state.Messages.AppendPending(providers.Message{Role: "user", Content: hint})
-		return nil // Continue to next iteration for retry
+		return Continue, nil // Continue to next iteration for retry
 	}
 	state.Think.TruncRetries = 0    // reset on success
 	state.Think.OverflowRetries = 0 // reset on success
@@ -139,7 +138,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 	// a duplicate. Matches v2 behavior where loop breaks before appending.
 	if len(resp.ToolCalls) == 0 {
 		s.result = BreakLoop
-		return nil
+		return BreakLoop, nil
 	}
 
 	// Tool iteration: append assistant message for LLM context continuity.
@@ -159,7 +158,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 		s.deps.EmitBlockReply(resp.Content)
 	}
 
-	return nil
+	return Continue, nil
 }
 
 // maybeInjectNudge injects iteration budget warnings at 70% and 90%.

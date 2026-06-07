@@ -23,7 +23,11 @@ const VaultDetailDialog = lazy(() =>
   import("./vault-detail-dialog").then((m) => ({ default: m.VaultDetailDialog })),
 );
 
-export function VaultPage() {
+interface VaultPageProps {
+  embedded?: boolean;
+}
+
+export function VaultPage({ embedded = false }: VaultPageProps) {
   const { t } = useTranslation("vault");
   const http = useHttp();
   const { agents } = useAgents();
@@ -103,7 +107,7 @@ export function VaultPage() {
 
   const handleCloseDetail = () => { setDetailDoc(null); };
 
-  return (
+  const content = (
     <div className="relative flex h-full overflow-hidden">
       {isMobile && sidebarOpen && (
         <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setSidebarOpen(false)} />
@@ -247,4 +251,8 @@ export function VaultPage() {
       </Suspense>
     </div>
   );
+
+  if (embedded) return <div className="h-[calc(100vh-18rem)] min-h-[40rem] overflow-hidden rounded-lg border">{content}</div>;
+
+  return content;
 }

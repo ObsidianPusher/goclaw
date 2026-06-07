@@ -70,7 +70,7 @@ func TestSynthesize_HonorsOptsVoice(t *testing.T) {
 		return exec.Command("true")
 	}
 
-	opts := audio.TTSOptions{Voice: "vi-VN-HoaiMyNeural"}
+	opts := audio.TTSOptions{Voice: "zh-CN-XiaoxiaoNeural"}
 	allArgs, err := p.synthesizeWithFactory(context.Background(), "xin chao", opts, fakeFactory)
 	if err != nil {
 		t.Fatalf("synthesizeWithFactory returned error: %v", err)
@@ -84,8 +84,8 @@ func TestSynthesize_HonorsOptsVoice(t *testing.T) {
 			break
 		}
 	}
-	if voiceVal != "vi-VN-HoaiMyNeural" {
-		t.Errorf("--voice arg = %q, want %q (opts.Voice should override construction-time voice)", voiceVal, "vi-VN-HoaiMyNeural")
+	if voiceVal != "zh-CN-XiaoxiaoNeural" {
+		t.Errorf("--voice arg = %q, want %q (opts.Voice should override construction-time voice)", voiceVal, "zh-CN-XiaoxiaoNeural")
 	}
 }
 

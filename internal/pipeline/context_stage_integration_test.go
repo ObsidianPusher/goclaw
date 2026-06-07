@@ -101,7 +101,7 @@ func TestContextStage_Integration_ToolOverhead_RealCounter(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 

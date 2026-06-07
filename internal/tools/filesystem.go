@@ -68,10 +68,10 @@ func rejectDreamingPath(path string) error {
 type ReadFileTool struct {
 	workspace       string
 	restrict        bool
-	allowedPrefixes []string                    // extra allowed path prefixes (e.g. skills dirs)
-	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
-	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
-	memIntc         *MemoryInterceptor          // nil = no memory routing
+	allowedPrefixes []string                // extra allowed path prefixes (e.g. skills dirs)
+	deniedPrefixes  []string                // path prefixes to deny access to (e.g. .goclaw)
+	contextFileIntc *ContextFileInterceptor // nil = no virtual FS routing
+	memIntc         *MemoryInterceptor      // nil = no memory routing
 	webdavResolver  func(context.Context) []webdavmount.MountInfo
 	permStore       store.ConfigPermissionStore // nil = no group read restriction
 	vaultIntc       *VaultInterceptor           // nil = no vault lazy sync
@@ -122,7 +122,7 @@ func (t *ReadFileTool) SetSandboxKey(key string) {}
 
 func (t *ReadFileTool) Name() string { return "read_file" }
 func (t *ReadFileTool) Description() string {
-	return "Read the contents of a file. Relative paths resolve from the working directory; absolute paths must stay under /mnt. For large files, use offset and limit to read specific line ranges."
+	return "Read the contents of a file. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root. For large files, use offset and limit to read specific line ranges."
 }
 func (t *ReadFileTool) Parameters() map[string]any {
 	return map[string]any{
@@ -130,7 +130,7 @@ func (t *ReadFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
+				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root.",
 			},
 			"offset": map[string]any{
 				"type":        "integer",

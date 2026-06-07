@@ -12,6 +12,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 )
@@ -231,6 +232,7 @@ func (l *Loop) finalizeRun(
 		Content:        rs.finalContent,
 		Thinking:       rs.finalThinking,
 		RunID:          req.RunID,
+		Status:         legacyRunStatus(rs),
 		Iterations:     rs.iteration,
 		Usage:          &rs.totalUsage,
 		Media:          rs.mediaResults,
@@ -238,5 +240,18 @@ func (l *Loop) finalizeRun(
 		BlockReplies:   rs.blockReplies,
 		LastBlockReply: rs.lastBlockReply,
 		LoopKilled:     rs.loopKilled,
+	}
+}
+
+func legacyRunStatus(rs *runState) runstatus.Status {
+	switch {
+	case rs.loopKilled:
+		return runstatus.Failed
+	case rs.finalContent == "" && len(rs.mediaResults) == 0:
+		return runstatus.Blocked
+	case rs.blockReplies > 0 && rs.finalContent != "" && rs.finalContent == rs.lastBlockReply && len(rs.mediaResults) == 0:
+		return runstatus.Blocked
+	default:
+		return runstatus.Completed
 	}
 }

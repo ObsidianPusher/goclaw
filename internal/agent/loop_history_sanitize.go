@@ -10,6 +10,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
@@ -184,13 +185,25 @@ func sanitizeHistory(msgs []providers.Message) ([]providers.Message, int) {
 
 func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 	history := l.sessions.GetHistory(ctx, sessionKey)
+	tokenEstimate := 0
+	contextWindow := l.contextWindow
 
-	// Use calibrated token estimation, adjusted for overhead.
-	// lastPromptTokens includes everything (system prompt, tools, context files, history).
-	// We subtract estimated overhead so the threshold comparison is history-only.
-	lastPT, lastMC := l.sessions.GetLastPromptTokens(ctx, sessionKey)
-	adjustedLastPT := max(lastPT-l.estimateOverhead(history, lastPT, lastMC), 0)
-	tokenEstimate := EstimateTokensWithCalibration(history, adjustedLastPT, lastMC)
+	if session := l.sessions.Get(ctx, sessionKey); session != nil {
+		stats := store.BuildSessionUsageStats(session)
+		tokenEstimate = stats.EstimatedTokens
+		if stats.ContextWindow > 0 {
+			contextWindow = stats.ContextWindow
+		}
+	}
+
+	if tokenEstimate <= 0 {
+		// Use calibrated token estimation, adjusted for overhead.
+		// lastPromptTokens includes everything (system prompt, tools, context files, history).
+		// We subtract estimated overhead so the threshold comparison is history-only.
+		lastPT, lastMC := l.sessions.GetLastPromptTokens(ctx, sessionKey)
+		adjustedLastPT := max(lastPT-l.estimateOverhead(history, lastPT, lastMC), 0)
+		tokenEstimate = EstimateTokensWithCalibration(history, adjustedLastPT, lastMC)
+	}
 
 	// Resolve compaction threshold from config: token-only (no message count guard).
 	// Industry standard — Claude Code, Anthropic API, LangChain all use token-based thresholds.
@@ -199,7 +212,10 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 		historyShare = l.compactionCfg.MaxHistoryShare
 	}
 
-	threshold := int(float64(l.contextWindow) * historyShare)
+	if contextWindow <= 0 {
+		contextWindow = l.contextWindow
+	}
+	threshold := int(float64(contextWindow) * historyShare)
 	if tokenEstimate <= threshold {
 		return
 	}

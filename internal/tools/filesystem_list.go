@@ -60,7 +60,7 @@ func (t *ListFilesTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Directory path. Relative paths resolve from the working directory; absolute paths must stay under /mnt. Omit for the working directory root.",
+				"description": "Directory path. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root. Omit for the working directory root.",
 			},
 		},
 	}

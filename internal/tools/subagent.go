@@ -17,6 +17,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -37,6 +38,19 @@ const (
 	TaskStatusFailed    = "failed"
 	TaskStatusCancelled = "cancelled"
 )
+
+func TaskStatusToRunStatus(status string) runstatus.Status {
+	switch status {
+	case TaskStatusCompleted:
+		return runstatus.Completed
+	case TaskStatusCancelled:
+		return runstatus.Cancelled
+	case TaskStatusFailed:
+		return runstatus.Failed
+	default:
+		return runstatus.Failed
+	}
+}
 
 // SubagentTask tracks a running or completed subagent.
 type SubagentTask struct {

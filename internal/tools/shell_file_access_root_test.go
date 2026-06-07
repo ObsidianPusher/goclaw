@@ -73,3 +73,38 @@ func TestExecute_StillBlocksOtherDevPaths(t *testing.T) {
 		t.Fatalf("expected file-access-root error, got: %s", result.ForLLM)
 	}
 }
+
+func TestValidateExecPathScope_PythonScriptAndRemoteArg(t *testing.T) {
+	workspace := t.TempDir()
+	script := filepath.Join(workspace, "scripts", "run.py")
+	if err := os.MkdirAll(filepath.Dir(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("print('ok')"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateExecPathScope("python3 "+script+" /dav/a", workspace); err != nil {
+		t.Fatalf("expected python script path to validate and remote arg to be ignored, got: %v", err)
+	}
+}
+
+func TestValidateExecPathScope_PythonModuleModeSkipsPathValidation(t *testing.T) {
+	workspace := t.TempDir()
+	if err := validateExecPathScope("python3 -m http.server /dav/a", workspace); err != nil {
+		t.Fatalf("expected python -m to skip local path validation for args, got: %v", err)
+	}
+}
+
+func TestValidateExecPathScope_CurlRemotePathAllowed(t *testing.T) {
+	workspace := t.TempDir()
+	if err := validateExecPathScope("curl /dav/a", workspace); err != nil {
+		t.Fatalf("expected remote url path to bypass local path validation, got: %v", err)
+	}
+}
+
+func TestValidateExecPathScope_CurlUploadStillValidatesLocalPath(t *testing.T) {
+	workspace := t.TempDir()
+	if err := validateExecPathScope("curl -T /usr/bin/python3 https://example.com/upload", workspace); err == nil {
+		t.Fatal("expected curl upload local path outside root to be blocked")
+	}
+}

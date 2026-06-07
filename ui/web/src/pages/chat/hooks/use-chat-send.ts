@@ -57,6 +57,7 @@ export function useChatSend({
       }
 
       onMessageAdded({
+        id: crypto.randomUUID(),
         role: "user",
         content: displayContent,
         timestamp: Date.now(),

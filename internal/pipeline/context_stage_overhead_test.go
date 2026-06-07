@@ -75,7 +75,7 @@ func TestContextStage_OverheadSystemPlusTools_PostFix(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestContextStage_OverheadSystemOnly_NoToolsCallback(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 

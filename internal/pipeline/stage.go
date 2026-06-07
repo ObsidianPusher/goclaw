@@ -21,13 +21,9 @@ type Stage interface {
 	// Name returns a human-readable identifier for logging/tracing.
 	Name() string
 
-	// Execute performs the stage's work. Returns error to abort pipeline.
-	Execute(ctx context.Context, state *RunState) error
-}
-
-// StageWithResult extends Stage to control pipeline flow.
-// If a stage does not implement this, pipeline assumes Continue.
-type StageWithResult interface {
-	Stage
-	Result() StageResult
+	// Execute performs the stage's work and returns an explicit control signal.
+	// Continue means proceed to the next stage.
+	// BreakLoop means finish the current iteration loop successfully.
+	// AbortRun means terminate the run early.
+	Execute(ctx context.Context, state *RunState) (StageResult, error)
 }

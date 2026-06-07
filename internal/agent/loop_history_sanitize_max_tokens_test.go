@@ -21,13 +21,19 @@ type nopSessionStore struct {
 	lastMsgCount     int
 	setHistoryCalls  [][]providers.Message
 	summary          string
+	session          *store.SessionData
 }
 
 // SessionCoreStore methods
 func (n *nopSessionStore) GetOrCreate(_ context.Context, _ string) *store.SessionData {
-	return &store.SessionData{}
+	if n.session == nil {
+		n.session = &store.SessionData{}
+	}
+	return n.session
 }
-func (n *nopSessionStore) Get(_ context.Context, _ string) *store.SessionData          { return nil }
+func (n *nopSessionStore) Get(_ context.Context, _ string) *store.SessionData {
+	return n.session
+}
 func (n *nopSessionStore) AddMessage(_ context.Context, _ string, _ providers.Message) {}
 func (n *nopSessionStore) GetHistory(_ context.Context, _ string) []providers.Message {
 	return n.history
@@ -259,6 +265,57 @@ func TestMaybeSummarize_KeepsToolChainAtomic(t *testing.T) {
 		got[2].Role == "assistant" && got[2].Content == "根据工具结果继续"
 	if inPrompt == inKept {
 		t.Fatalf("tool chain must be either summarized or kept atomically, prompt=%q kept=%#v", prompt, got)
+	}
+}
+
+func TestMaybeSummarize_UsesPersistedSessionUsageWhenAvailable(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+
+	history := []providers.Message{
+		{Role: "user", Content: "short"},
+		{Role: "assistant", Content: "reply"},
+		{Role: "user", Content: "more"},
+		{Role: "assistant", Content: "more reply"},
+		{Role: "user", Content: "extra"},
+		{Role: "assistant", Content: "extra reply"},
+	}
+
+	sessions := &nopSessionStore{
+		history:          history,
+		lastPromptTokens: 10,
+		lastMsgCount:     2,
+		session: &store.SessionData{
+			ContextMessages: []providers.Message{
+				{Role: "user", Content: strings.Repeat("x", 120_000)},
+			},
+			ContextWindow: 40_000,
+		},
+	}
+	sessions.SetHistory(context.Background(), "test-session-key", history)
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: 40_000,
+		sessions:      sessions,
+		hasMemory:     false,
+		compactionCfg: nil,
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	if len(sp.captured) == 0 {
+		t.Fatal("provider.Chat was not called")
 	}
 }
 

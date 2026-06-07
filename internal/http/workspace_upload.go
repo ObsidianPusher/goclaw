@@ -141,7 +141,7 @@ func (h *WorkspaceUploadHandler) handleUpload(w http.ResponseWriter, r *http.Req
 	if scopeReal == "" {
 		scopeReal = filepath.Clean(scopeDir)
 	}
-	if !strings.HasPrefix(diskPath, scopeReal+string(filepath.Separator)) && diskPath != scopeReal {
+	if !pathInsideRoot(diskPath, scopeReal) {
 		slog.Warn("security.workspace_upload_escape", "path", origName, "scope", scopeReal)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidFilename)})
 		return
@@ -260,14 +260,14 @@ func (h *WorkspaceUploadHandler) handleMove(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("file not found: %s", fromName)})
 		return
 	}
-	if !strings.HasPrefix(srcReal, scopeReal+string(filepath.Separator)) && srcReal != scopeReal {
+	if !pathInsideRoot(srcReal, scopeReal) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
 	}
 
 	// Resolve and validate destination.
 	destPath := filepath.Clean(filepath.Join(scopeDir, toName))
-	if !strings.HasPrefix(destPath, scopeReal+string(filepath.Separator)) && destPath != scopeReal {
+	if !pathInsideRoot(destPath, scopeReal) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
 	}

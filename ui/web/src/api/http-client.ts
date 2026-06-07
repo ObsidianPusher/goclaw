@@ -1,4 +1,4 @@
-import { ApiError } from "./errors";
+import { ApiError, parseApiError } from "./errors";
 
 export class HttpClient {
   onAuthFailure: (() => void) | null = null;
@@ -46,7 +46,7 @@ export class HttpClient {
       headers: this.headers(),
     });
     if (!res.ok) {
-      throw new ApiError("HTTP_ERROR", res.statusText);
+      throw await parseApiError(res);
     }
     return res.blob();
   }
@@ -58,7 +58,7 @@ export class HttpClient {
       headers: this.authHeaders(),
       signal,
     });
-    if (!res.ok) throw new ApiError("HTTP_ERROR", res.statusText);
+    if (!res.ok) throw await parseApiError(res);
     return res;
   }
 
@@ -71,7 +71,7 @@ export class HttpClient {
   async fetchBlob(path: string, params?: Record<string, string>): Promise<Blob> {
     const url = this.buildUrl(path, params);
     const res = await fetch(url, { method: "GET", headers: this.authHeaders() });
-    if (!res.ok) throw new ApiError("HTTP_ERROR", res.statusText);
+    if (!res.ok) throw await parseApiError(res);
     return res.blob();
   }
 
@@ -83,11 +83,7 @@ export class HttpClient {
     });
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      const nested = typeof err.error === "object" && err.error !== null ? err.error : null;
-      const code = nested?.code ?? err.code ?? "HTTP_ERROR";
-      const message = nested?.message ?? (typeof err.error === "string" ? err.error : null) ?? err.message ?? res.statusText;
-      throw new ApiError(code, message);
+      throw await parseApiError(res);
     }
 
     return this.readJson<T>(res);
@@ -139,15 +135,11 @@ export class HttpClient {
     }
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      // Backend wraps errors as { "error": { "code": "...", "message": "..." } }
-      const nested = typeof err.error === "object" && err.error !== null ? err.error : null;
-      const code = nested?.code ?? err.code ?? "HTTP_ERROR";
-      const message = nested?.message ?? (typeof err.error === "string" ? err.error : null) ?? err.message ?? res.statusText;
-      if (res.status === 401 || code === "TENANT_ACCESS_REVOKED") {
+      const err = await parseApiError(res);
+      if (res.status === 401 || err.code === "TENANT_ACCESS_REVOKED") {
         this.onAuthFailure?.();
       }
-      throw new ApiError(code, message);
+      throw err;
     }
 
     return this.readJson<T>(res);

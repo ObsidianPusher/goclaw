@@ -18,23 +18,6 @@ import enDesktop from './locales/en/desktop.json'
 import enChannels from './locales/en/channels.json'
 import enTts from './locales/en/tts.json'
 
-// --- VI namespaces ---
-import viCommon from './locales/vi/common.json'
-import viChat from './locales/vi/chat.json'
-import viAgents from './locales/vi/agents.json'
-import viProviders from './locales/vi/providers.json'
-import viSkills from './locales/vi/skills.json'
-import viCron from './locales/vi/cron.json'
-import viMcp from './locales/vi/mcp.json'
-import viTools from './locales/vi/tools.json'
-import viTraces from './locales/vi/traces.json'
-import viMemory from './locales/vi/memory.json'
-import viStorage from './locales/vi/storage.json'
-import viSessions from './locales/vi/sessions.json'
-import viDesktop from './locales/vi/desktop.json'
-import viChannels from './locales/vi/channels.json'
-import viTts from './locales/vi/tts.json'
-
 // --- ZH namespaces ---
 import zhCommon from './locales/zh/common.json'
 import zhChat from './locales/zh/chat.json'
@@ -51,17 +34,9 @@ import zhSessions from './locales/zh/sessions.json'
 import zhDesktop from './locales/zh/desktop.json'
 import zhChannels from './locales/zh/channels.json'
 import zhTts from './locales/zh/tts.json'
+import { getInitialLanguage } from '../lib/constants'
 
 const STORAGE_KEY = 'goclaw:language'
-
-function getInitialLanguage(): string {
-  const stored = localStorage.getItem(STORAGE_KEY)
-  if (stored === 'en' || stored === 'vi' || stored === 'zh') return stored
-  const lang = navigator.language.toLowerCase()
-  if (lang.startsWith('vi')) return 'vi'
-  if (lang.startsWith('zh')) return 'zh'
-  return 'vi'
-}
 
 i18n.use(initReactI18next).init({
   resources: {
@@ -70,12 +45,6 @@ i18n.use(initReactI18next).init({
       skills: enSkills, cron: enCron, mcp: enMcp, tools: enTools,
       traces: enTraces, memory: enMemory, storage: enStorage, sessions: enSessions,
       desktop: enDesktop, channels: enChannels, tts: enTts,
-    },
-    vi: {
-      common: viCommon, chat: viChat, agents: viAgents, providers: viProviders,
-      skills: viSkills, cron: viCron, mcp: viMcp, tools: viTools,
-      traces: viTraces, memory: viMemory, storage: viStorage, sessions: viSessions,
-      desktop: viDesktop, channels: viChannels, tts: viTts,
     },
     zh: {
       common: zhCommon, chat: zhChat, agents: zhAgents, providers: zhProviders,

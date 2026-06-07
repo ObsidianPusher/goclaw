@@ -28,7 +28,7 @@ interface AgentDetailPageProps {
 export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
   const { t } = useTranslation("agents");
   const navigate = useNavigate();
-  const { agent, files, loading, updateAgent, getFile, setFile, regenerateAgent, resummonAgent, refresh } =
+  const { agent, files, loading, updateAgent, patchOtherConfig, getFile, setFile, regenerateAgent, resummonAgent, refresh } =
     useAgentDetail(agentId);
   const { deleteAgent: deleteAgentById, cancelSummonAgent } = useAgents();
   const [summoningOpen, setSummoningOpen] = useState(false);
@@ -81,6 +81,7 @@ export function AgentDetailPage({ agentId, onBack }: AgentDetailPageProps) {
                 key={agent.id + "-" + agent.updated_at}
                 agent={agent}
                 onUpdate={updateAgent}
+                onPatchOtherConfig={patchOtherConfig}
                 onManageCodexPool={() => navigate(`/agents/${agent.id}/codex-pool`)}
               />
             </TabsContent>

@@ -75,7 +75,7 @@ func (t *EditTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
+				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root.",
 			},
 			"old_string": map[string]any{
 				"type":        "string",

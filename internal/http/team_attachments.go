@@ -95,8 +95,7 @@ func (h *TeamAttachmentsHandler) handleDownload(w http.ResponseWriter, r *http.R
 		cleanPath = filepath.Clean(filepath.Join(h.dataDir, "teams", att.TeamID.String(), att.ChatID, att.Path))
 	}
 	// Security: file must be within the workspace root to prevent path traversal.
-	wsRoot := filepath.Clean(h.dataDir) + string(filepath.Separator)
-	if !strings.HasPrefix(cleanPath, wsRoot) {
+	if !pathInsideRoot(cleanPath, h.dataDir) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid attachment path"})
 		return
 	}

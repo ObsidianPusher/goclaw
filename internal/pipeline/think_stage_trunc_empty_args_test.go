@@ -27,7 +27,7 @@ func TestThinkStage_WriteFileEmptyArgsTreatedAsTruncated(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if stage.Result() != Continue {
@@ -61,7 +61,7 @@ func TestThinkStage_DatetimeEmptyArgsNoRetry(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if state.Think.TruncRetries != 0 {
@@ -89,7 +89,7 @@ func TestThinkStage_HeartbeatEmptyArgsNoRetry(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if state.Think.TruncRetries != 0 {
@@ -117,7 +117,7 @@ func TestThinkStage_WriteFileEmptyArgsExhaustRetries(t *testing.T) {
 	state := defaultState()
 	state.Think.TruncRetries = 2 // next call is the 3rd
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if stage.Result() != AbortRun {
@@ -146,7 +146,7 @@ func TestThinkStage_WriteFileWithArgsNoRetry(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if state.Think.TruncRetries != 0 {

@@ -11,10 +11,10 @@ func TestDisplayWidth(t *testing.T) {
 		want  int
 	}{
 		{"hello", 5},
-		{"Khởi động", 9},        // Vietnamese diacritics = single-width
-		{"Hardware tối thiểu", 18}, // Vietnamese diacritics = single-width
-		{"Ngôn ngữ", 8},
-		{"đ", 1},                 // Vietnamese d-stroke = single-width
+		{"Startup", 7},
+		{"Minimum hardware", 16},
+		{"Language", 8},
+		{"中", 2},
 		{"中文", 4},               // CJK = double-width
 		{"日本語", 6},              // CJK = double-width
 	}
@@ -27,13 +27,13 @@ func TestDisplayWidth(t *testing.T) {
 	}
 }
 
-func TestRenderTableAsCode_Vietnamese(t *testing.T) {
+func TestRenderTableAsCode_MixedUnicode(t *testing.T) {
 	lines := []string{
 		"| Metric | OpenClaw | ZeroClaw |",
 		"|--------|----------|----------|",
-		"| Ngôn ngữ | TypeScript/Node.js | Rust |",
-		"| Khởi động | > 500s | < 10ms |",
-		"| Hardware tối thiểu | Mac mini $599 | $10 (bao gồm cả Raspberry Pi) |",
+		"| Language | TypeScript/Node.js | Rust |",
+		"| Startup | > 500s | < 10ms |",
+		"| Minimum hardware | Mac mini $599 | $10 (including Raspberry Pi) |",
 	}
 
 	result := renderTableAsCode(lines)

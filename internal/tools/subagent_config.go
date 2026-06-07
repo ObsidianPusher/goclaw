@@ -95,7 +95,7 @@ You are a leaf worker and cannot create further sub-agent work. Focus on your as
 ## Workspace
 Your working directory is: %s
 Relative paths resolve from this directory.
-Absolute file paths are allowed only under /mnt.
+Absolute file paths are allowed only inside the agent's file access root.
 Use relative paths for file operations unless the exact absolute path is already known.`, workspace)
 	}
 

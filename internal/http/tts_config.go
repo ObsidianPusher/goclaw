@@ -15,6 +15,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 // TTSConfigHandler handles per-tenant TTS configuration.
@@ -60,16 +61,17 @@ type ttsProviderConfigResponse struct {
 	GroupID  string         `json:"group_id,omitempty"`
 	Enabled  *bool          `json:"enabled,omitempty"`
 	Rate     string         `json:"rate,omitempty"`
-	Speakers string         `json:"speakers,omitempty"`  // JSON-encoded []SpeakerVoice (Gemini multi-speaker)
-	Params   map[string]any `json:"params,omitempty"`    // provider-specific params blob
+	Speakers string         `json:"speakers,omitempty"` // JSON-encoded []SpeakerVoice (Gemini multi-speaker)
+	Params   map[string]any `json:"params,omitempty"`   // provider-specific params blob
 }
 
 // handleGet returns TTS config for the current tenant.
 func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	locale := store.LocaleFromContext(ctx)
 	tid := store.TenantIDFromContext(ctx)
 	if tid == uuid.Nil {
-		http.Error(w, `{"error":"tenant context required"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgTenantScopeRequired))
 		return
 	}
 
@@ -160,20 +162,20 @@ func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 			resp.Gemini.Speakers = v
 		}
 		// Params blobs (dual-read: legacy flat keys already loaded above; return blob as-is for UI)
-		if v, _ := h.systemConfigs.Get(ctx, "tts.openai.params"); v != "" {
-			_ = json.Unmarshal([]byte(v), &resp.OpenAI.Params)
+		if !loadParamsBlobOrFail(ctx, locale, w, h.systemConfigs, "tts.openai.params", &resp.OpenAI.Params) {
+			return
 		}
-		if v, _ := h.systemConfigs.Get(ctx, "tts.elevenlabs.params"); v != "" {
-			_ = json.Unmarshal([]byte(v), &resp.ElevenLabs.Params)
+		if !loadParamsBlobOrFail(ctx, locale, w, h.systemConfigs, "tts.elevenlabs.params", &resp.ElevenLabs.Params) {
+			return
 		}
-		if v, _ := h.systemConfigs.Get(ctx, "tts.edge.params"); v != "" {
-			_ = json.Unmarshal([]byte(v), &resp.Edge.Params)
+		if !loadParamsBlobOrFail(ctx, locale, w, h.systemConfigs, "tts.edge.params", &resp.Edge.Params) {
+			return
 		}
-		if v, _ := h.systemConfigs.Get(ctx, "tts.minimax.params"); v != "" {
-			_ = json.Unmarshal([]byte(v), &resp.MiniMax.Params)
+		if !loadParamsBlobOrFail(ctx, locale, w, h.systemConfigs, "tts.minimax.params", &resp.MiniMax.Params) {
+			return
 		}
-		if v, _ := h.systemConfigs.Get(ctx, "tts.gemini.params"); v != "" {
-			_ = json.Unmarshal([]byte(v), &resp.Gemini.Params)
+		if !loadParamsBlobOrFail(ctx, locale, w, h.systemConfigs, "tts.gemini.params", &resp.Gemini.Params) {
+			return
 		}
 	}
 
@@ -196,8 +198,7 @@ func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ttsConfigSaveRequest is the request body for POST /v1/tts/config.
@@ -232,17 +233,15 @@ type ttsProviderSaveRequest struct {
 // handleSave saves TTS config for the current tenant.
 func (h *TTSConfigHandler) handleSave(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	locale := store.LocaleFromContext(ctx)
 	tid := store.TenantIDFromContext(ctx)
 	if tid == uuid.Nil {
-		http.Error(w, `{"error":"tenant context required"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgTenantScopeRequired))
 		return
 	}
 
-	locale := store.LocaleFromContext(ctx)
-
 	var req ttsConfigSaveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"invalid json: %s"}`, err.Error()), http.StatusBadRequest)
+	if !bindJSON(w, r, locale, &req) {
 		return
 	}
 
@@ -390,8 +389,7 @@ func (h *TTSConfigHandler) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("tts.config: saved", "tenant", tid, "provider", req.Provider)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // NewTenantTTSResolver creates a resolver for per-tenant TTS providers.
@@ -481,7 +479,7 @@ func NewTenantTTSResolver(sc store.SystemConfigStore, cs store.ConfigSecretsStor
 func saveOrFail(w http.ResponseWriter, ctx context.Context, setFn func(context.Context, string, string) error, key, val, label string) bool {
 	if err := setFn(ctx, key, val); err != nil {
 		slog.Error("tts.config: failed to save "+label, "error", err)
-		http.Error(w, fmt.Sprintf(`{"error":"save %s: %s"}`, label, err.Error()), http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, i18n.T(store.LocaleFromContext(ctx), i18n.MsgFailedToUpdate, label, err.Error()))
 		return false
 	}
 	return true
@@ -523,7 +521,7 @@ func saveParamsBlob(w http.ResponseWriter, ctx context.Context, setFn func(conte
 	blob, err := json.Marshal(params)
 	if err != nil {
 		slog.Error("tts.config: failed to marshal params blob", "key", key, "error", err)
-		http.Error(w, fmt.Sprintf(`{"error":"marshal params %s: %s"}`, key, err.Error()), http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, i18n.T(store.LocaleFromContext(ctx), i18n.MsgInternalError, fmt.Sprintf("marshal params %s: %s", key, err.Error())))
 		return false
 	}
 	return saveOrFail(w, ctx, setFn, key, string(blob), key)
@@ -555,8 +553,23 @@ func validateAndSaveParamsBlob(w http.ResponseWriter, ctx context.Context, setFn
 		default:
 			msg = err.Error()
 		}
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, msg), http.StatusUnprocessableEntity)
+		writeError(w, http.StatusUnprocessableEntity, protocol.ErrFailedPrecondition, msg)
 		return false
 	}
 	return saveParamsBlob(w, ctx, setFn, key, params)
+}
+
+func loadParamsBlobOrFail(ctx context.Context, locale string, w http.ResponseWriter, sc store.SystemConfigStore, key string, dest *map[string]any) bool {
+	raw, err := sc.Get(ctx, key)
+	if err != nil || raw == "" {
+		return true
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		slog.Error("tts.config: failed to parse params blob", "key", key, "error", err)
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, i18n.T(locale, i18n.MsgInternalError, fmt.Sprintf("parse %s", key)))
+		return false
+	}
+	*dest = parsed
+	return true
 }

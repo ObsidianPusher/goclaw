@@ -27,7 +27,7 @@ func NewContextStage(deps *PipelineDeps) *ContextStage {
 func (s *ContextStage) Name() string { return "context" }
 
 // Execute populates RunState with workspace, context files, system prompt, and overhead tokens.
-func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
+func (s *ContextStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	// Seed per-turn prompt-hook invocation counter exactly once per user turn.
 	// This ctx is then propagated to every downstream FireHook call (including
 	// PreToolUse in ToolStage via state.Ctx), making the per-turn cap (L2)
@@ -59,7 +59,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 		RawInput:  state.Input.Message,
 		HookEvent: hooks.EventUserPromptSubmit,
 	}); r.Decision == hooks.DecisionBlock {
-		return fmt.Errorf("hook blocked user_prompt_submit")
+		return AbortRun, fmt.Errorf("hook blocked user_prompt_submit")
 	} else if r.UpdatedRawInput != nil {
 		state.Input.Message = *r.UpdatedRawInput
 	}
@@ -69,7 +69,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 	if s.deps.InjectContext != nil {
 		enrichedCtx, err := s.deps.InjectContext(ctx, state.Input)
 		if err != nil {
-			return fmt.Errorf("inject context: %w", err)
+			return AbortRun, fmt.Errorf("inject context: %w", err)
 		}
 		ctx = enrichedCtx
 		state.Ctx = ctx
@@ -94,7 +94,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 	if s.deps.ResolveWorkspace != nil {
 		ws, err := s.deps.ResolveWorkspace(ctx, state.Input)
 		if err != nil {
-			return fmt.Errorf("resolve workspace: %w", err)
+			return AbortRun, fmt.Errorf("resolve workspace: %w", err)
 		}
 		state.Workspace = ws
 	}
@@ -119,7 +119,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 	if s.deps.BuildMessages != nil {
 		msgs, err := s.deps.BuildMessages(ctx, state.Input, state.Messages.History(), state.Context.Summary)
 		if err != nil {
-			return fmt.Errorf("build messages: %w", err)
+			return AbortRun, fmt.Errorf("build messages: %w", err)
 		}
 		if len(msgs) > 0 {
 			state.Messages.SetSystem(msgs[0])
@@ -144,7 +144,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 	// Receives full RunState so it can access MessageBuffer for in-place enrichment.
 	if s.deps.EnrichMedia != nil {
 		if err := s.deps.EnrichMedia(ctx, state); err != nil {
-			return fmt.Errorf("enrich media: %w", err)
+			return AbortRun, fmt.Errorf("enrich media: %w", err)
 		}
 	}
 
@@ -181,7 +181,7 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 		state.Context.OverheadTokens = overhead
 	}
 
-	return nil
+	return Continue, nil
 }
 
 // buildRecentContext concatenates the trailing user turns from the history

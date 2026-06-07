@@ -136,9 +136,9 @@ func TestTranscribeVoice_CtxDoneBeforeTimeout_AbortsCleanly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // immediately cancelled
 
-	got := ch.transcribeVoice(ctx, "/tmp/voice.ogg", "audio/ogg", "vi", settings)
+	got := ch.transcribeVoice(ctx, "/tmp/voice.ogg", "audio/ogg", "zh", settings)
 
-	fallback := i18n.T("vi", i18n.MsgVoiceMessageFallback)
+	fallback := i18n.T("zh", i18n.MsgVoiceMessageFallback)
 	if got != fallback {
 		t.Errorf("expected fallback %q, got %q", fallback, got)
 	}

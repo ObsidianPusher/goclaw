@@ -4,11 +4,12 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 )
 
 // ContextState: owned by ContextStage, read by ThinkStage.
 type ContextState struct {
-	ContextFiles   []any  // bootstrap.ContextFile — typed in Phase 2, any avoids circular import
+	ContextFiles   []any // bootstrap.ContextFile — typed in Phase 2, any avoids circular import
 	SkillsSummary  string
 	TeamContext    string // team workspace context injected for team runs
 	MemorySection  string // L0 auto-injected memory context for system prompt
@@ -41,6 +42,12 @@ type ThinkState struct {
 	// it always calls BuildFilteredTools per iteration because the tool list is
 	// iteration-dependent (final iteration strips all tools).
 	Tools []providers.ToolDefinition
+
+	// CachedToolDefs memoizes BuildFilteredTools for the current iteration so
+	// ContextStage overhead calculation and ThinkStage request building can
+	// reuse the same result instead of rebuilding policy-filtered tools twice.
+	CachedToolDefs          []providers.ToolDefinition
+	CachedToolDefsIteration int
 }
 
 // PruneState: owned by PruneStage.
@@ -85,12 +92,12 @@ type CompactState struct {
 
 // EvolutionState: owned by skill evolution nudge logic.
 type EvolutionState struct {
-	Nudge70Sent      bool
-	Nudge90Sent      bool
-	PostscriptSent   bool
-	BootstrapWrite   bool // BOOTSTRAP.md write detected
-	TeamTaskCreates  int  // team_tasks tool calls
-	TeamTaskSpawns   int  // delegate tool calls (spawns)
+	Nudge70Sent     bool
+	Nudge90Sent     bool
+	PostscriptSent  bool
+	BootstrapWrite  bool // BOOTSTRAP.md write detected
+	TeamTaskCreates int  // team_tasks tool calls
+	TeamTaskSpawns  int  // delegate tool calls (spawns)
 }
 
 // RunResult is the final output of a pipeline run.
@@ -108,4 +115,5 @@ type RunResult struct {
 	Deliverables   []string
 	BlockReplies   int
 	LastBlockReply string
+	Status         runstatus.Status
 }

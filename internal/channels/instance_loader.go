@@ -128,7 +128,10 @@ func (l *InstanceLoader) Reload(ctx context.Context) {
 	l.loaded = make(map[string]struct{})
 
 	// Brief pause to let external APIs (e.g., Telegram getUpdates) release polling locks.
-	time.Sleep(500 * time.Millisecond)
+	if err := pauseWithContext(ctx, 500*time.Millisecond); err != nil {
+		slog.Warn("reload cancelled before reloading channel instances", "error", err)
+		return
+	}
 
 	// Reload from DB (all tenants — server-internal)
 	instances, err := l.store.ListAllEnabled(ctx)
@@ -344,6 +347,21 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 	slog.Info("channel instance loaded",
 		"name", inst.Name, "type", inst.ChannelType, "agent_id", inst.AgentID)
 	return nil
+}
+
+func pauseWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // startChannelWithTimeout runs ch.Start(ctx) in a goroutine and waits up to

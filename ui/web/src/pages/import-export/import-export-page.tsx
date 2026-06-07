@@ -9,7 +9,11 @@ import { AgentImportPanel } from "./agent-import-panel";
 import { CapabilitiesExportPanel } from "./capabilities-export-panel";
 import { CapabilitiesImportPanel } from "./capabilities-import-panel";
 
-export function ImportExportPage() {
+interface ImportExportPageProps {
+  embedded?: boolean;
+}
+
+export function ImportExportPage({ embedded = false }: ImportExportPageProps) {
   const { t } = useTranslation("import-export");
   const [params, setParams] = useSearchParams();
 
@@ -28,24 +32,24 @@ export function ImportExportPage() {
     setParams(next, { replace: true });
   };
 
-  return (
-    <PageShell contentClassName="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {t("title")} <Badge variant="warning" className="ml-1 align-middle text-xs">{t("beta")}</Badge>
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("description")}</p>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {t("title")} <Badge variant="warning" className="ml-1 align-middle text-xs">{t("beta")}</Badge>
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t("description")}</p>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Beta warning */}
-      <div className="mx-auto max-w-3xl flex items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-300">
+      <div className="mx-auto flex max-w-3xl items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-300">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <span>{t("betaWarning")}</span>
       </div>
 
-      {/* Scope tabs */}
       <div className="mx-auto max-w-3xl">
         <Tabs value={scopeTab} onValueChange={setScopeTab}>
           <TabsList>
@@ -86,6 +90,10 @@ export function ImportExportPage() {
           </TabsContent>
         </Tabs>
       </div>
-    </PageShell>
+    </>
   );
+
+  if (embedded) return <div className="space-y-6">{content}</div>;
+
+  return <PageShell contentClassName="space-y-6">{content}</PageShell>;
 }

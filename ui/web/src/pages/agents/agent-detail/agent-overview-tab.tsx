@@ -9,7 +9,6 @@ import { ModelBudgetSection } from "./overview-sections/model-budget-section";
 import { SkillsSection } from "./overview-sections/skills-section";
 import { EvolutionSection } from "./overview-sections/evolution-section";
 import { PromptSettingsSection } from "./overview-sections/prompt-settings-section";
-import { PinnedSkillsSection } from "./overview-sections/pinned-skills-section";
 import { CapabilitiesSection } from "./overview-sections/capabilities-section";
 import { ChatGPTOAuthRoutingSummarySection } from "./overview-sections/chatgpt-oauth-routing-summary-section";
 import { MemorySection } from "./config-sections";
@@ -17,10 +16,11 @@ import { MemorySection } from "./config-sections";
 interface AgentOverviewTabProps {
   agent: AgentData;
   onUpdate: (updates: Record<string, unknown>) => Promise<void>;
+  onPatchOtherConfig: (merge: Record<string, unknown>, remove?: string[]) => Promise<void>;
   onManageCodexPool: () => void;
 }
 
-export function AgentOverviewTab({ agent, onUpdate, onManageCodexPool }: AgentOverviewTabProps) {
+export function AgentOverviewTab({ agent, onUpdate, onPatchOtherConfig, onManageCodexPool }: AgentOverviewTabProps) {
   const { t } = useTranslation("agents");
 
   // Personality
@@ -95,7 +95,7 @@ export function AgentOverviewTab({ agent, onUpdate, onManageCodexPool }: AgentOv
 
   return (
     <div className="space-y-4">
-      <PromptSettingsSection agent={agent} onUpdate={onUpdate} />
+      <PromptSettingsSection agent={agent} onPatchOtherConfig={onPatchOtherConfig} />
 
       <PersonalitySection
         agentKey={agent.agent_key}
@@ -152,8 +152,7 @@ export function AgentOverviewTab({ agent, onUpdate, onManageCodexPool }: AgentOv
         onChange={setMem}
       />
 
-      <SkillsSection agentId={agent.id} />
-      <PinnedSkillsSection agent={agent} onUpdate={onUpdate} />
+      <SkillsSection agent={agent} onPatchOtherConfig={onPatchOtherConfig} />
       <CapabilitiesSection
         toolsEnabled={toolsEnabled}
         tools={tools}

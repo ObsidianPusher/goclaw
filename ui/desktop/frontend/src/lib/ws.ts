@@ -8,6 +8,19 @@ import {
   RECONNECT_MAX_MS,
 } from './ws-types'
 
+function resolveLocale(): 'en' | 'zh' {
+  const stored = localStorage.getItem('goclaw:language')
+  if (stored === 'en' || stored === 'zh') return stored
+
+  const candidates = [...navigator.languages, navigator.language].filter(Boolean).map((lang) => lang.toLowerCase())
+  for (const lang of candidates) {
+    if (lang.startsWith('zh')) return 'zh'
+    if (lang.startsWith('en')) return 'en'
+  }
+
+  return 'en'
+}
+
 export type { FrameType, RequestFrame, ResponseFrame, EventFrame, Frame, EventHandler } from './ws-types'
 
 export class WsClient {
@@ -54,7 +67,7 @@ export class WsClient {
         token: this.token,
         user_id: 'system',
         sender_id: 'desktop',
-        locale: localStorage.getItem('goclaw:language') || navigator.language.split('-')[0] || 'en',
+        locale: resolveLocale(),
         protocol_version: 3,
       },
     })

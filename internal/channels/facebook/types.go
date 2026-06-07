@@ -26,7 +26,7 @@ type facebookInstanceConfig struct {
 	} `json:"messenger_options"`
 	PostContextCacheTTL string `json:"post_context_cache_ttl"`
 	// FirstInboxMessage is the DM text sent to commenters (first-inbox feature).
-	// Defaults to Vietnamese if empty. Operators should set this to match their page language.
+	// Defaults to English if empty. Operators should set this to match their page language.
 	FirstInboxMessage string   `json:"first_inbox_message,omitempty"`
 	AllowFrom         []string `json:"allow_from,omitempty"`
 }

@@ -9,7 +9,11 @@ import { SystemRestorePanel } from "./system-restore-panel";
 import { S3ConfigPanel } from "./s3-config-panel";
 import { TenantBackupPanel } from "./tenant-backup-panel";
 
-export function BackupRestorePage() {
+interface BackupRestorePageProps {
+  embedded?: boolean;
+}
+
+export function BackupRestorePage({ embedded = false }: BackupRestorePageProps) {
   const { t } = useTranslation("backup");
   const [params, setParams] = useSearchParams();
   const { isOwner } = useTenants();
@@ -22,9 +26,9 @@ export function BackupRestorePage() {
     setParams(next, { replace: true });
   };
 
-  return (
-    <PageShell contentClassName="space-y-6">
-      <PageHeader title={t("title")} description={t("description")} />
+  const content = (
+    <>
+      {!embedded && <PageHeader title={t("title")} description={t("description")} />}
 
       <div className="mx-auto max-w-3xl">
         <Tabs value={tab} onValueChange={setTab}>
@@ -53,6 +57,10 @@ export function BackupRestorePage() {
           )}
         </Tabs>
       </div>
-    </PageShell>
+    </>
   );
+
+  if (embedded) return <div className="space-y-6">{content}</div>;
+
+  return <PageShell contentClassName="space-y-6">{content}</PageShell>;
 }

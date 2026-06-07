@@ -169,7 +169,7 @@
     "displayNamePlaceholder": "e.g. My Assistant",
     "displayNameHint": "Friendly name shown in the UI. Leave empty to use the agent key.",
     "expertiseSummary": "Expertise Summary",
-    "expertiseSummaryPlaceholder": "e.g. Chiêm tinh, bói toán, tử vi, thần số học",
+    "expertiseSummaryPlaceholder": "e.g. Astrology, divination, numerology, feng shui",
     "expertiseSummaryHint": "Short description of this agent's expertise. Used for delegation discovery.",
     "status": "Status",
     "active": "Active",
@@ -231,7 +231,7 @@
   "fileEditor": {
     "editWithAi": "Edit with AI",
     "editAiDescription": "Describe what you want to change. AI will read the current files and update them accordingly.",
-    "editAiPlaceholder": "e.g. Make the agent more formal, add Vietnamese language support, change the name to Luna...",
+    "editAiPlaceholder": "e.g. Make the agent more formal, add Chinese language support, change the name to Luna...",
     "sending": "Sending...",
     "regenerate": "Regenerate",
     "cancel": "Cancel"

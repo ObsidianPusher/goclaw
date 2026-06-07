@@ -10,7 +10,6 @@ import type { ProviderData } from '../../types/provider'
 
 const LANGUAGES = [
   { value: 'en', label: 'EN' },
-  { value: 'vi', label: 'VI' },
   { value: 'zh', label: '中文' },
 ] as const
 

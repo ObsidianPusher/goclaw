@@ -120,6 +120,8 @@
     "emptyTitleDefault": "Start a conversation",
     "emptyDescAgent": "Ask a question, write something, or explore ideas.",
     "emptyDescNoAgent": "Select an agent from the sidebar to begin.",
+    "deleteQuestion": "Delete question",
+    "deleteQuestionDescription": "Delete this question and its reply?",
     "suggestions": ["What's the latest news today?", "Tell me a joke", "Brainstorm ideas for the AI era"]
   },
   "activity": {

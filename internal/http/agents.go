@@ -146,6 +146,7 @@ func (h *AgentsHandler) RegisterRoutes(mux *http.ServeMux) {
 	// No additional per-user rate limiter is added at this time (YAGNI). Re-evaluate
 	// if non-admin write paths are ever added or the endpoint is exposed via OAuth scopes.
 	mux.HandleFunc("PUT /v1/agents/{id}", h.adminMiddleware(h.handleUpdate))
+	mux.HandleFunc("PATCH /v1/agents/{id}/other-config", h.adminMiddleware(h.handlePatchOtherConfig))
 	mux.HandleFunc("DELETE /v1/agents/{id}", h.adminMiddleware(h.handleDelete))
 	// Bulk operations (admin+)
 	mux.HandleFunc("POST /v1/agents/sync-workspace", h.adminMiddleware(h.handleSyncWorkspace))
@@ -500,6 +501,83 @@ func (h *AgentsHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	emitAudit(h.msgBus, r, "agent.updated", "agent", id.String())
+	writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
+}
+
+type otherConfigPatchRequest struct {
+	Merge  map[string]any `json:"merge"`
+	Remove []string       `json:"remove"`
+}
+
+func (h *AgentsHandler) handlePatchOtherConfig(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+
+	locale := store.LocaleFromContext(r.Context())
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInvalidID, "agent"))
+		return
+	}
+
+	ag, err := h.agents.GetByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, protocol.ErrNotFound, i18n.T(locale, i18n.MsgNotFound, "agent", id.String()))
+		return
+	}
+	if ag.TenantID != store.TenantIDFromContext(r.Context()) {
+		writeError(w, http.StatusNotFound, protocol.ErrNotFound, i18n.T(locale, i18n.MsgNotFound, "agent", id.String()))
+		return
+	}
+
+	var req otherConfigPatchRequest
+	if !bindJSON(w, r, locale, &req) {
+		return
+	}
+
+	var bag map[string]any
+	if len(ag.OtherConfig) > 2 {
+		if err := json.Unmarshal(ag.OtherConfig, &bag); err != nil {
+			bag = make(map[string]any)
+		}
+	} else {
+		bag = make(map[string]any)
+	}
+
+	for k, v := range req.Merge {
+		bag[k] = v
+	}
+	for _, k := range req.Remove {
+		delete(bag, k)
+	}
+
+	if err := store.ValidateV3Flags(bag); err != nil {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	if tp, ok := bag["tts_params"]; ok && tp != nil {
+		if tpMap, ok := tp.(map[string]any); ok {
+			if err := validateAgentTTSParams(tpMap); err != nil {
+				writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+				return
+			}
+		}
+	}
+
+	updated, err := json.Marshal(bag)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInvalidJSON))
+		return
+	}
+
+	if err := h.agents.Update(r.Context(), id, map[string]any{"other_config": json.RawMessage(updated)}); err != nil {
+		slog.Error("agents.patch_other_config", "id", id, "error", err)
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, i18n.T(locale, i18n.MsgFailedToUpdate, "agent", err.Error()))
+		return
+	}
+
+	h.emitCacheInvalidate(bus.CacheKindAgent, ag.AgentKey)
+	h.emitCacheInvalidate(bus.CacheKindBootstrap, id.String())
+	emitAudit(h.msgBus, r, "agent.other_config.updated", "agent", id.String())
 	writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
 }
 

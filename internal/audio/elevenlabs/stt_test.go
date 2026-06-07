@@ -111,13 +111,13 @@ func TestSTTProvider_LanguagePassthrough(t *testing.T) {
 		r.ParseMultipartForm(1 << 20)
 		gotLang = r.FormValue("language_code")
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sttHappyResponse{Text: "ok", LanguageCode: "vi"})
+		json.NewEncoder(w).Encode(sttHappyResponse{Text: "ok", LanguageCode: "zh"})
 	})
 	defer srv.Close()
 
-	p.Transcribe(context.Background(), audio.STTInput{FilePath: audioFile}, audio.STTOptions{Language: "vi"})
-	if gotLang != "vi" {
-		t.Errorf("expected language_code 'vi', got %q", gotLang)
+	p.Transcribe(context.Background(), audio.STTInput{FilePath: audioFile}, audio.STTOptions{Language: "zh"})
+	if gotLang != "zh" {
+		t.Errorf("expected language_code 'zh', got %q", gotLang)
 	}
 }
 

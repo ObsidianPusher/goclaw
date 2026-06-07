@@ -6,7 +6,7 @@ import (
 )
 
 func TestMakeURL(t *testing.T) {
-	sess := &Session{Language: "vi", IMEI: "test-imei", UserAgent: DefaultUserAgent}
+	sess := &Session{Language: "en", IMEI: "test-imei", UserAgent: DefaultUserAgent}
 
 	t.Run("with defaults", func(t *testing.T) {
 		u := makeURL(sess, "https://api.zalo.me/path", map[string]any{"foo": "bar"}, true)

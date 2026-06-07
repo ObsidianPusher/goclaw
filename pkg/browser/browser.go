@@ -13,15 +13,15 @@ import (
 
 // Manager handles the Chrome browser lifecycle and page management.
 type Manager struct {
-	mu          sync.Mutex
-	browser     *rod.Browser
-	launcher    *launcher.Launcher // retained for PID-based cleanup on crash
-	refs        *RefStore
-	pages       map[string]*rod.Page        // targetID → page
-	console     map[string][]ConsoleMessage // targetID → console messages
-	tenantCtxs  map[string]*rod.Browser     // tenantID → incognito browser context
-	pageTenants map[string]string           // targetID → tenantID (for filtering)
-	pageLastUsed map[string]time.Time       // targetID → last access time
+	mu            sync.Mutex
+	browser       *rod.Browser
+	launcher      *launcher.Launcher // retained for PID-based cleanup on crash
+	refs          *RefStore
+	pages         map[string]*rod.Page        // targetID → page
+	console       map[string][]ConsoleMessage // targetID → console messages
+	tenantCtxs    map[string]*rod.Browser     // tenantID → incognito browser context
+	pageTenants   map[string]string           // targetID → tenantID (for filtering)
+	pageLastUsed  map[string]time.Time        // targetID → last access time
 	headless      bool
 	remoteURL     string        // CDP endpoint for remote Chrome (sidecar); skips local launcher
 	actionTimeout time.Duration // per-action context timeout (default 30s)
@@ -209,12 +209,18 @@ func (m *Manager) Stop(ctx context.Context) error {
 	}
 	// Remote Chrome — just drop the connection; sidecar stays alive
 
+	m.resetBrowserStateLocked()
+	return err
+}
+
+// resetBrowserStateLocked clears all browser-scoped state.
+// Must be called with m.mu held.
+func (m *Manager) resetBrowserStateLocked() {
 	m.browser = nil
 	m.pages = make(map[string]*rod.Page)
 	m.console = make(map[string][]ConsoleMessage)
 	m.pageTenants = make(map[string]string)
 	m.pageLastUsed = make(map[string]time.Time)
-	return err
 }
 
 // closeTenantContextsLocked closes all incognito browser contexts. Must be called with mu held.
@@ -236,11 +242,7 @@ func (m *Manager) cleanupDeadBrowserLocked() {
 		m.launcher.Cleanup()
 		m.launcher = nil
 	}
-	m.browser = nil
-	m.pages = make(map[string]*rod.Page)
-	m.console = make(map[string][]ConsoleMessage)
-	m.pageTenants = make(map[string]string)
-	m.pageLastUsed = make(map[string]time.Time)
+	m.resetBrowserStateLocked()
 	m.refs = NewRefStore()
 }
 

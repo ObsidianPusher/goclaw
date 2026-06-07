@@ -57,10 +57,10 @@ export function ChatTopBar({
 
   const displayName = agent?.name ?? agentId;
   const emoji = agent?.emoji;
-  // Context-usage badge: only renders when the caller passes a session with
-  // both estimatedTokens (Phase 4 ContextStage output) and contextWindow.
-  // `percent` drives the color ramp so operators spot near-limit sessions.
-  const usage = (() => {
+  // Context usage badge: shows current conversation context tokens versus the
+  // maximum model context window. `percent` drives the color ramp so operators
+  // spot near-limit sessions.
+  const contextUsage = (() => {
     if (!sessionUsage || !sessionUsage.contextWindow || sessionUsage.contextWindow <= 0) {
       return null;
     }
@@ -102,21 +102,21 @@ export function ChatTopBar({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {usage && (
+          {contextUsage && (
             <div
-              className={`hidden sm:flex items-center gap-1.5 rounded-full border border-border/60 bg-card/80 px-2 py-0.5 text-[11px] ${usage.color}`}
+              className={`hidden sm:flex items-center gap-1.5 rounded-full border border-border/60 bg-card/80 px-2 py-0.5 text-[11px] ${contextUsage.color}`}
               title={t("contextUsage.tooltip", {
-                used: usage.used.toLocaleString(),
-                max: usage.max.toLocaleString(),
-                percent: usage.percent,
+                used: contextUsage.used.toLocaleString(),
+                max: contextUsage.max.toLocaleString(),
+                percent: contextUsage.percent,
                 compactions: sessionUsage?.compactionCount ?? 0,
                 lastCompact: lastCompaction ? lastCompaction.toLocaleString() : t("contextUsage.never"),
               })}
             >
               <span className="font-mono">
-                {usage.used.toLocaleString()}/{usage.max.toLocaleString()}
+                {contextUsage.used.toLocaleString()}/{contextUsage.max.toLocaleString()}
               </span>
-              <span className="opacity-70">({usage.percent}%)</span>
+              <span className="opacity-70">({contextUsage.percent}%)</span>
             </div>
           )}
           {isRunning ? (

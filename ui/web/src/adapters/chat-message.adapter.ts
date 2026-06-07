@@ -22,6 +22,7 @@ export function transformHistoryMessages(
 
   const msgs: ChatMessage[] = allMsgs.map((m: Message, i: number) => {
     const chatMsg: ChatMessage = {
+      id: m.id ?? crypto.randomUUID(),
       ...m,
       timestamp: messageToTimestamp(m, i, allMsgs.length),
     };

@@ -36,7 +36,7 @@ func TestContextStage_ToolOverhead_ThinkToolsPopulated(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 
@@ -79,7 +79,7 @@ func TestContextStage_ToolOverhead_BuildFilteredToolsError_FallsBackToSystemOnly
 	state := defaultState()
 
 	// Should not return an error even though BuildFilteredTools failed.
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 

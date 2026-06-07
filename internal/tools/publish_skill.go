@@ -54,7 +54,7 @@ func (t *PublishSkillTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to skill directory containing SKILL.md. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
+				"description": "Path to skill directory containing SKILL.md. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root.",
 			},
 		},
 		"required": []string{"path"},

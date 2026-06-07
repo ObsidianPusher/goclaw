@@ -27,7 +27,9 @@ func watchPageClose(ctx context.Context, page *rod.Page) (stopWatchdog func()) {
 	}()
 
 	return func() {
-		close(stopped)
+		once.Do(func() {
+			close(stopped)
+		})
 	}
 }
 

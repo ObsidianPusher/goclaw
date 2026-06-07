@@ -5,10 +5,26 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	shellwords "github.com/mattn/go-shellwords"
 )
+
+type execCommandKind int
+
+const (
+	execCommandGeneric execCommandKind = iota
+	execCommandInterpreter
+	execCommandNetworkClient
+)
+
+type execCommandDescriptor struct {
+	kind       execCommandKind
+	commandIdx int
+	skip       map[int]struct{}
+	validate   map[int]struct{}
+}
 
 // dynamicPathExemptions builds runtime exemptions for the active user's workspace
 // upload directories and team workspace root. Only exempts paths that are nested
@@ -304,34 +320,20 @@ func validateExecPathScopeDepth(command, baseDir string, depth int) error {
 		return nil
 	}
 
-	start := 0
-	for start < len(words) && isEnvAssignment(words[start]) {
-		start++
-	}
-	skip := map[int]struct{}{}
-	if start < len(words) {
-		skip[start] = struct{}{}
-		if filepath.Base(words[start]) == "env" {
-			envBinaryIdx := -1
-			for i := start + 1; i < len(words); i++ {
-				if isEnvAssignment(words[i]) || strings.HasPrefix(words[i], "-") {
-					continue
-				}
-				envBinaryIdx = i
-				break
-			}
-			if envBinaryIdx >= 0 {
-				skip[envBinaryIdx] = struct{}{}
-			}
-		}
+	desc, ok := describeExecCommand(words)
+	if !ok {
+		return nil
 	}
 
-	for i := start; i < len(words); i++ {
+	for i := desc.commandIdx; i < len(words); i++ {
 		word := strings.TrimSpace(words[i])
 		if word == "" {
 			continue
 		}
-		if _, ok := skip[i]; ok {
+		if _, skip := desc.skip[i]; skip {
+			continue
+		}
+		if !shouldValidateExecWord(desc, words, i) {
 			continue
 		}
 
@@ -340,6 +342,9 @@ func validateExecPathScopeDepth(command, baseDir string, depth int) error {
 				continue
 			}
 			if strings.Contains(candidate, "://") {
+				continue
+			}
+			if desc.kind == execCommandNetworkClient && looksLikeRemotePath(candidate) {
 				continue
 			}
 			realCandidate, err := canonicalizeExecPath(candidate, baseDir)
@@ -359,6 +364,169 @@ func validateExecPathScopeDepth(command, baseDir string, depth int) error {
 	}
 
 	return nil
+}
+
+func describeExecCommand(words []string) (execCommandDescriptor, bool) {
+	start := 0
+	for start < len(words) && isEnvAssignment(words[start]) {
+		start++
+	}
+	if start >= len(words) {
+		return execCommandDescriptor{}, false
+	}
+
+	desc := execCommandDescriptor{
+		commandIdx: start,
+		skip:       make(map[int]struct{}, 2),
+		validate:   make(map[int]struct{}),
+	}
+	desc.skip[start] = struct{}{}
+	actualCmdIdx := start
+	if filepath.Base(words[start]) == "env" {
+		for i := start + 1; i < len(words); i++ {
+			if isEnvAssignment(words[i]) || strings.HasPrefix(words[i], "-") {
+				continue
+			}
+			actualCmdIdx = i
+			desc.skip[i] = struct{}{}
+			break
+		}
+	}
+	desc.commandIdx = actualCmdIdx
+	desc.kind = classifyExecCommand(words[actualCmdIdx])
+	desc.validate = collectValidatedArgIndices(desc.kind, words, actualCmdIdx)
+	return desc, true
+}
+
+func classifyExecCommand(word string) execCommandKind {
+	base := filepath.Base(word)
+	switch {
+	case isInterpreterCommand(base):
+		return execCommandInterpreter
+	case isNetworkCommand(base):
+		return execCommandNetworkClient
+	default:
+		return execCommandGeneric
+	}
+}
+
+func isInterpreterCommand(base string) bool {
+	switch {
+	case base == "python" || strings.HasPrefix(base, "python"):
+		return true
+	case base == "node":
+		return true
+	case base == "bash" || base == "sh" || base == "zsh":
+		return true
+	default:
+		return false
+	}
+}
+
+func isNetworkCommand(base string) bool {
+	switch base {
+	case "curl", "wget", "http", "https", "httpie":
+		return true
+	default:
+		return false
+	}
+}
+
+func collectValidatedArgIndices(kind execCommandKind, words []string, commandIdx int) map[int]struct{} {
+	switch kind {
+	case execCommandInterpreter:
+		return collectInterpreterValidatedIndices(words, commandIdx)
+	case execCommandNetworkClient:
+		return collectNetworkValidatedIndices(words, commandIdx)
+	default:
+		return nil
+	}
+}
+
+func shouldValidateExecWord(desc execCommandDescriptor, words []string, idx int) bool {
+	switch desc.kind {
+	case execCommandGeneric:
+		return true
+	case execCommandInterpreter, execCommandNetworkClient:
+		_, ok := desc.validate[idx]
+		return ok
+	default:
+		return true
+	}
+}
+
+func collectInterpreterValidatedIndices(words []string, commandIdx int) map[int]struct{} {
+	validate := make(map[int]struct{})
+	for i := commandIdx + 1; i < len(words); i++ {
+		word := strings.TrimSpace(words[i])
+		if word == "" {
+			continue
+		}
+		switch word {
+		case "-c", "-m":
+			return validate
+		case "-":
+			return validate
+		}
+		if strings.HasPrefix(word, "-") {
+			continue
+		}
+		validate[i] = struct{}{}
+		return validate
+	}
+	return validate
+}
+
+func collectNetworkValidatedIndices(words []string, commandIdx int) map[int]struct{} {
+	validate := make(map[int]struct{})
+	for i := commandIdx + 1; i < len(words); i++ {
+		word := strings.TrimSpace(words[i])
+		if word == "" {
+			continue
+		}
+		if networkFlagNeedsLocalPath(word) {
+			if i+1 < len(words) {
+				validate[i+1] = struct{}{}
+			}
+			continue
+		}
+		if looksLikeExplicitLocalUpload(word) {
+			validate[i] = struct{}{}
+		}
+	}
+	return validate
+}
+
+func networkFlagNeedsLocalPath(flag string) bool {
+	return slices.Contains([]string{
+		"-T", "--upload-file",
+		"-o", "--output",
+		"-O", "--remote-name",
+		"-K", "--config",
+		"-E", "--cert",
+		"--key", "--cacert",
+		"-d", "--data", "--data-binary", "--data-raw", "--data-urlencode",
+		"-F", "--form",
+		"-i", "--input-file",
+		"--post-file",
+	}, flag)
+}
+
+func looksLikeExplicitLocalUpload(word string) bool {
+	return strings.HasPrefix(word, "@") || strings.Contains(word, "=@")
+}
+
+func looksLikeRemotePath(candidate string) bool {
+	if candidate == "" || !strings.HasPrefix(candidate, "/") {
+		return false
+	}
+	if strings.HasPrefix(candidate, "/dev/") {
+		return false
+	}
+	if strings.HasPrefix(candidate, "/tmp/") || strings.HasPrefix(candidate, "/var/") || strings.HasPrefix(candidate, "/usr/") || strings.HasPrefix(candidate, "/etc/") || strings.HasPrefix(candidate, "/home/") || strings.HasPrefix(candidate, "/Users/") || strings.HasPrefix(candidate, "/app/") || strings.HasPrefix(candidate, "/mnt/") {
+		return false
+	}
+	return true
 }
 
 // isIgnoredExecDevicePath returns true for harmless process I/O device paths

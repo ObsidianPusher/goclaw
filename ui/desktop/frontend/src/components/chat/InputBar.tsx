@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, type KeyboardEvent, type DragEvent } from 'react'
+import { useState, useRef, useCallback, useEffect, type KeyboardEvent, type DragEvent, type ClipboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFileAttachments, extractFilePaths } from './use-file-attachments'
 import { AttachmentPreviewStrip } from './attachment-preview-strip'
@@ -12,9 +12,11 @@ interface InputBarProps {
   disabled?: boolean
   isRunning?: boolean
   placeholder?: string
+  draftText?: string
+  onDraftConsumed?: () => void
 }
 
-export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: InputBarProps) {
+export function InputBar({ onSend, onStop, disabled, isRunning, placeholder, draftText, onDraftConsumed }: InputBarProps) {
   const { t } = useTranslation('common')
   const [text, setText] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -24,17 +26,30 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
   const dragCounter = useRef(0)
 
   const { files, addFiles, addLocalPaths, removeFile, clearFiles } = useFileAttachments()
+  const filesRef = useRef(files)
+
+  useEffect(() => {
+    filesRef.current = files
+  }, [files])
+
+  useEffect(() => {
+    if (draftText === undefined) return
+    setText(draftText)
+    clearFiles()
+    onDraftConsumed?.()
+  }, [draftText, clearFiles, onDraftConsumed])
 
   const handleSend = useCallback(() => {
-    const hasContent = text.trim().length > 0 || files.length > 0
+    const currentFiles = filesRef.current
+    const hasContent = text.trim().length > 0 || currentFiles.length > 0
     if (!hasContent || disabled) return
-    onSend(text.trim(), files.length > 0 ? files : undefined)
+    onSend(text.trim(), currentFiles.length > 0 ? currentFiles : undefined)
     setText('')
     clearFiles()
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto'
     }
-  }, [text, files, disabled, onSend, clearFiles])
+  }, [text, disabled, onSend, clearFiles])
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || isComposingRef.current) return
@@ -51,15 +66,15 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
     el.style.height = Math.min(el.scrollHeight, 160) + 'px'
   }
 
-  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData.items
-    const pastedFiles: File[] = []
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].kind === 'file') {
-        const f = items[i].getAsFile()
-        if (f) pastedFiles.push(f)
-      }
+  const handlePaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const clipboardFiles = Array.from(e.clipboardData.files ?? [])
+    const itemFiles: File[] = []
+    for (const item of Array.from(e.clipboardData.items ?? [])) {
+      if (item.kind !== 'file') continue
+      const file = item.getAsFile()
+      if (file) itemFiles.push(file)
     }
+    const pastedFiles = clipboardFiles.length > 0 ? clipboardFiles : itemFiles
     if (pastedFiles.length > 0) {
       e.preventDefault()
       addFiles(pastedFiles)
@@ -110,7 +125,7 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
       onDrop={handleDrop}
     >
       <div className="max-w-3xl mx-auto">
-        <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileChange} />
+        <input ref={fileInputRef} id="desktop-chat-attach-input" type="file" multiple className="hidden" onChange={handleFileChange} onClick={(e) => { e.currentTarget.value = '' }} />
 
         {dragging && (
           <div className="mb-2 rounded-xl border-2 border-dashed border-accent/50 bg-accent/5 py-4 text-center text-xs text-accent">
@@ -124,16 +139,18 @@ export function InputBar({ onSend, onStop, disabled, isRunning, placeholder }: I
           'flex items-end gap-0 bg-surface-secondary rounded-2xl border transition-colors',
           dragging ? 'border-accent/50' : 'border-border focus-within:border-accent/40',
         ].join(' ')}>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="p-3 text-text-muted hover:text-text-secondary transition-colors shrink-0 cursor-pointer"
+          <label
+            htmlFor="desktop-chat-attach-input"
+            className={[
+              'p-3 text-text-muted hover:text-text-secondary transition-colors shrink-0',
+              disabled ? 'pointer-events-none cursor-not-allowed opacity-50' : 'cursor-pointer',
+            ].join(' ')}
             title={t('attachFile')}
-            disabled={disabled}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
             </svg>
-          </button>
+          </label>
 
           <textarea
             ref={textareaRef}

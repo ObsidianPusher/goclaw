@@ -269,6 +269,7 @@ func convertRunResult(pr *pipeline.RunResult) *RunResult {
 		Content:        pr.Content,
 		Thinking:       pr.Thinking,
 		RunID:          pr.RunID,
+		Status:         pr.Status,
 		Iterations:     pr.Iterations,
 		Usage:          &pr.TotalUsage,
 		Media:          media,

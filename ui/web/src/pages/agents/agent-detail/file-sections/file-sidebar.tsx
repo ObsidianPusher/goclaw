@@ -10,7 +10,7 @@ export const PREVIEW_SENTINEL = "__preview__";
  * Estimate token count from text content (Unicode-aware).
  * Splits into ASCII and non-ASCII segments for better accuracy:
  * - ASCII: ~4 chars per token (English average)
- * - Non-ASCII (Vietnamese diacritics, CJK, emoji): ~1.5 chars per token
+ * - Non-ASCII (CJK, emoji, accented scripts): ~1.5 chars per token
  */
 function estimateTokensFromContent(content: string): number {
   let ascii = 0;

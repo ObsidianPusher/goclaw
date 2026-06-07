@@ -1,15 +1,23 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Zap } from "lucide-react";
+import { Pin, X, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SearchInput } from "@/components/shared/search-input";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { useAgentSkills } from "../../hooks/use-agent-skills";
+import type { AgentData } from "@/types/agent";
 
 interface SkillsSectionProps {
-  agentId: string;
+  agent: AgentData;
+  onPatchOtherConfig: (merge: Record<string, unknown>, remove?: string[]) => Promise<void>;
 }
+
+const MAX_PINNED = 10;
 
 const visibilityVariant = (v: string) => {
   switch (v) {
@@ -19,11 +27,23 @@ const visibilityVariant = (v: string) => {
   }
 };
 
-export function SkillsSection({ agentId }: SkillsSectionProps) {
+function readPinnedSkills(agent: AgentData): string[] {
+  const bag = (agent.other_config ?? {}) as Record<string, unknown>;
+  return (bag.pinned_skills as string[]) || [];
+}
+
+export function SkillsSection({ agent, onPatchOtherConfig }: SkillsSectionProps) {
   const { t } = useTranslation("agents");
-  const { skills, loading, grantSkill, revokeSkill } = useAgentSkills(agentId);
+  const { skills, loading, grantSkill, revokeSkill } = useAgentSkills(agent.id);
+  const savedPinned = readPinnedSkills(agent);
   const [search, setSearch] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string[]>(savedPinned);
+  const [savingPinned, setSavingPinned] = useState(false);
+
+  useEffect(() => {
+    setPinned(readPinnedSkills(agent));
+  }, [agent.other_config]);
 
   const filtered = skills
     .filter((s) =>
@@ -36,6 +56,15 @@ export function SkillsSection({ agentId }: SkillsSectionProps) {
       return rank(a) - rank(b);
     });
 
+  const pinnedDirty = JSON.stringify(pinned) !== JSON.stringify(savedPinned);
+
+  const availableSkills = useMemo(() => {
+    const pinnedSet = new Set(pinned);
+    return skills
+      .filter((s) => s.granted && !pinnedSet.has(s.slug))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [skills, pinned]);
+
   const handleToggle = async (skillId: string, granted: boolean) => {
     setToggling(skillId);
     try {
@@ -46,8 +75,36 @@ export function SkillsSection({ agentId }: SkillsSectionProps) {
     }
   };
 
+  const addPinned = (slug: string) => {
+    if (slug && !pinned.includes(slug) && pinned.length < MAX_PINNED) {
+      setPinned([...pinned, slug]);
+    }
+  };
+
+  const removePinned = (slug: string) => {
+    setPinned(pinned.filter((s) => s !== slug));
+  };
+
+  const skillName = (slug: string) => {
+    const s = skills.find((sk) => sk.slug === slug);
+    return s?.name ?? slug;
+  };
+
+  const handleSavePinned = async () => {
+    setSavingPinned(true);
+    try {
+      if (pinned.length > 0) {
+        await onPatchOtherConfig({ pinned_skills: pinned });
+      } else {
+        await onPatchOtherConfig({}, ["pinned_skills"]);
+      }
+    } finally {
+      setSavingPinned(false);
+    }
+  };
+
   return (
-    <section className="space-y-3 rounded-lg border p-3 sm:p-4">
+    <section className="space-y-4 rounded-lg border p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Zap className="h-4 w-4 text-amber-500" />
@@ -66,23 +123,78 @@ export function SkillsSection({ agentId }: SkillsSectionProps) {
         />
       </div>
 
+      <div className="space-y-2.5 rounded-md border border-dashed p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Pin className="h-4 w-4 text-orange-500 shrink-0" />
+            <h4 className="text-sm font-medium">{t("detail.prompt.pinnedLabel", "Pinned Skills")}</h4>
+            <span className="text-xs text-muted-foreground">({pinned.length}/{MAX_PINNED})</span>
+          </div>
+          {pinnedDirty && (
+            <Button size="xs" onClick={handleSavePinned} disabled={savingPinned}>
+              {savingPinned ? t("saving", "Saving...") : t("save", "Save")}
+            </Button>
+          )}
+        </div>
+
+        {pinned.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {pinned.map((slug) => (
+              <Badge
+                key={slug}
+                variant="secondary"
+                className="cursor-pointer gap-1 pr-1 text-xs hover:bg-destructive/20"
+                onClick={() => removePinned(slug)}
+              >
+                {skillName(slug)}
+                <X className="h-3 w-3" />
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {pinned.length < MAX_PINNED && !loading && availableSkills.length > 0 && (
+          <Select value="" onValueChange={addPinned}>
+            <SelectTrigger className="w-[220px] h-8 text-base md:text-sm">
+              <SelectValue placeholder={t("detail.prompt.pinnedPlaceholder", "Add a skill...")} />
+            </SelectTrigger>
+            <SelectContent>
+              {availableSkills.map((s) => (
+                <SelectItem key={s.slug} value={s.slug}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+        <p className="text-xs-plus text-muted-foreground">
+          {t("detail.prompt.pinnedHint", "Pinned skills are always inlined in the system prompt. Others use skill_search.")}
+        </p>
+      </div>
+
       {loading && skills.length === 0 ? (
         <TableSkeleton />
       ) : skills.length === 0 ? (
-        <p className="text-xs text-muted-foreground italic px-1">{t("skills.noSkillsAvailable")}</p>
+        <p className="px-1 text-xs italic text-muted-foreground">{t("skills.noSkillsAvailable")}</p>
       ) : (
-        <div className="divide-y rounded-lg border max-h-[300px] overflow-y-auto overscroll-contain">
+        <div className="max-h-[300px] divide-y overflow-y-auto overscroll-contain rounded-lg border">
           {filtered.map((skill) => (
             <div key={skill.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium truncate">{skill.name}</span>
-                  <Badge variant={visibilityVariant(skill.visibility)} className="text-2xs shrink-0">
+                  <span className="truncate text-sm font-medium">{skill.name}</span>
+                  <Badge variant={visibilityVariant(skill.visibility)} className="shrink-0 text-2xs">
                     {skill.visibility}
                   </Badge>
                   {skill.is_system && (
-                    <Badge variant="outline" className="border-blue-500 text-blue-600 text-2xs shrink-0">
+                    <Badge variant="outline" className="shrink-0 border-blue-500 text-2xs text-blue-600">
                       {t("skills.system")}
+                    </Badge>
+                  )}
+                  {pinned.includes(skill.slug) && (
+                    <Badge variant="outline" className="shrink-0 border-orange-500 text-2xs text-orange-600">
+                      {t("detail.prompt.pinnedLabel", "Pinned Skills")}
                     </Badge>
                   )}
                 </div>
@@ -91,7 +203,7 @@ export function SkillsSection({ agentId }: SkillsSectionProps) {
                 )}
               </div>
               {skill.is_system ? (
-                <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
+                <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
                   {t("skills.alwaysAvailable")}
                 </span>
               ) : (

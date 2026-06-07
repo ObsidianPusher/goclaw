@@ -26,7 +26,11 @@ const MemoryCreateDialog = lazy(() =>
   import("./documents/memory-create-dialog").then((m) => ({ default: m.MemoryCreateDialog }))
 );
 
-export function MemoryPage() {
+interface MemoryPageProps {
+  embedded?: boolean;
+}
+
+export function MemoryPage({ embedded = false }: MemoryPageProps) {
   const { t } = useTranslation("memory");
   const { t: tc } = useTranslation("common");
   const { t: to } = useTranslation("overview");
@@ -115,8 +119,8 @@ export function MemoryPage() {
     await indexDocument(doc.path, doc.user_id);
   };
 
-  return (
-    <PageShell contentClassName="space-y-4">
+  const content = (
+    <>
       <PageHeader
         title={t("title")}
         description={
@@ -267,6 +271,10 @@ export function MemoryPage() {
         onConfirm={handleDelete}
         loading={deleteLoading}
       />
-    </PageShell>
+    </>
   );
+
+  if (embedded) return <div className="space-y-4">{content}</div>;
+
+  return <PageShell contentClassName="space-y-4">{content}</PageShell>;
 }

@@ -27,17 +27,16 @@ func (s *ToolStage) Name() string        { return "tool" }
 func (s *ToolStage) Result() StageResult { return s.result }
 
 // Execute extracts tool calls, dispatches them, checks exit conditions.
-func (s *ToolStage) Execute(ctx context.Context, state *RunState) error {
+func (s *ToolStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	s.result = Continue
-
 	resp := state.Think.LastResponse
 	if resp == nil || len(resp.ToolCalls) == 0 {
-		return nil // no tools — ThinkStage already set BreakLoop
+		return Continue, nil // no tools — ThinkStage already set BreakLoop
 	}
 
 	toolCalls := resp.ToolCalls
 	if s.deps.ExecuteToolCall == nil {
-		return fmt.Errorf("ExecuteToolCall callback not configured")
+		return AbortRun, fmt.Errorf("ExecuteToolCall callback not configured")
 	}
 
 	// Parallel path: separate I/O (parallel) from state mutation (sequential).
@@ -74,7 +73,7 @@ func (s *ToolStage) Execute(ctx context.Context, state *RunState) error {
 
 		msgs, err := s.deps.ExecuteToolCall(ctx, state, tc)
 		if err != nil {
-			return fmt.Errorf("execute tool %s: %w", tc.Name, err)
+			return AbortRun, fmt.Errorf("execute tool %s: %w", tc.Name, err)
 		}
 		for _, msg := range msgs {
 			state.Messages.AppendPending(msg)
@@ -97,16 +96,16 @@ func (s *ToolStage) Execute(ctx context.Context, state *RunState) error {
 
 		if state.Tool.LoopKilled {
 			s.result = BreakLoop
-			return nil
+			return BreakLoop, nil
 		}
 	}
 
-	s.checkExitConditions(state)
-	return nil
+	s.result = s.checkExitConditions(state)
+	return s.result, nil
 }
 
 // executeParallel runs tool I/O concurrently, then processes results sequentially.
-func (s *ToolStage) executeParallel(ctx context.Context, state *RunState, toolCalls []providers.ToolCall) error {
+func (s *ToolStage) executeParallel(ctx context.Context, state *RunState, toolCalls []providers.ToolCall) (StageResult, error) {
 	type rawResult struct {
 		tc      providers.ToolCall
 		msg     providers.Message
@@ -130,7 +129,7 @@ func (s *ToolStage) executeParallel(ctx context.Context, state *RunState, toolCa
 	// Phase 2: sequential state mutation (safe, deterministic order)
 	for _, r := range results {
 		if r.err != nil {
-			return fmt.Errorf("execute tool %s: %w", r.tc.Name, r.err)
+			return AbortRun, fmt.Errorf("execute tool %s: %w", r.tc.Name, r.err)
 		}
 		processed := s.deps.ProcessToolResult(ctx, state, r.tc, r.msg, r.rawData)
 		for _, msg := range processed {
@@ -155,19 +154,18 @@ func (s *ToolStage) executeParallel(ctx context.Context, state *RunState, toolCa
 
 		if state.Tool.LoopKilled {
 			s.result = BreakLoop
-			return nil
+			return BreakLoop, nil
 		}
 	}
 
-	s.checkExitConditions(state)
-	return nil
+	s.result = s.checkExitConditions(state)
+	return s.result, nil
 }
 
 // checkExitConditions checks read-only streak and tool budget.
-func (s *ToolStage) checkExitConditions(state *RunState) {
+func (s *ToolStage) checkExitConditions(state *RunState) StageResult {
 	if state.Tool.LoopKilled {
-		s.result = BreakLoop
-		return
+		return BreakLoop
 	}
 	if s.deps.CheckReadOnly != nil {
 		warningMsg, shouldBreak := s.deps.CheckReadOnly(state)
@@ -175,11 +173,11 @@ func (s *ToolStage) checkExitConditions(state *RunState) {
 			state.Messages.AppendPending(*warningMsg)
 		}
 		if shouldBreak {
-			s.result = BreakLoop
-			return
+			return BreakLoop
 		}
 	}
 	if s.deps.Config.MaxToolCalls > 0 && state.Tool.TotalToolCalls >= s.deps.Config.MaxToolCalls {
-		s.result = BreakLoop
+		return BreakLoop
 	}
+	return Continue
 }

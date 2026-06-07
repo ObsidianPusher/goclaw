@@ -125,7 +125,7 @@ var elevenLabsParams = []audio.ParamSchema{
 		Key:         "language_code",
 		Type:        audio.ParamTypeString,
 		Label:       "Language Code",
-		Description: "ISO 639-1 language hint (e.g. 'en', 'vi'). Advanced.",
+		Description: "ISO 639-1 language hint (e.g. 'en', 'zh'). Advanced.",
 		Default:     "",
 		Group:       "advanced",
 	},

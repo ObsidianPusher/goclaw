@@ -27,7 +27,7 @@ func NewFinalizeStage(deps *PipelineDeps) *FinalizeStage {
 func (s *FinalizeStage) Name() string { return "finalize" }
 
 // Execute performs all post-loop cleanup. Errors are logged, not returned.
-func (s *FinalizeStage) Execute(ctx context.Context, state *RunState) error {
+func (s *FinalizeStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	// 1. Sanitize final content
 	if state.Observe.FinalContent != "" && s.deps.SanitizeContent != nil {
 		state.Observe.FinalContent = s.deps.SanitizeContent(state.Observe.FinalContent)
@@ -169,7 +169,7 @@ func (s *FinalizeStage) Execute(ctx context.Context, state *RunState) error {
 		})
 	}
 
-	return nil
+	return Continue, nil
 }
 
 // processMedia populates file sizes and deduplicates media results.

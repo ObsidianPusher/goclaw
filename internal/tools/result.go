@@ -1,18 +1,27 @@
 package tools
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+)
+
+const (
+	maxForLLMChars       = 4000
+	condensedPreviewHead = 1200
+	condensedPreviewTail = 600
 )
 
 // Result is the unified return type from tool execution.
 type Result struct {
 	ForLLM  string `json:"for_llm"`            // content sent to the LLM
-	ForUser string `json:"for_user,omitempty"`  // content shown to the user
-	Silent  bool   `json:"silent"`              // suppress user message
-	IsError bool   `json:"is_error"`            // marks error
-	Async   bool   `json:"async"`               // running asynchronously
-	Err     error  `json:"-"`                   // internal error (not serialized)
+	ForUser string `json:"for_user,omitempty"` // content shown to the user
+	Silent  bool   `json:"silent"`             // suppress user message
+	IsError bool   `json:"is_error"`           // marks error
+	Async   bool   `json:"async"`              // running asynchronously
+	Err     error  `json:"-"`                  // internal error (not serialized)
 
 	// Media holds media files to forward as output (e.g. images from delegation).
 	Media []bus.MediaFile `json:"-"`
@@ -57,4 +66,42 @@ func AsyncResult(message string) *Result {
 func (r *Result) WithError(err error) *Result {
 	r.Err = err
 	return r
+}
+
+// CondenseForLLM trims oversized tool output before it re-enters model context.
+// Long raw output is expensive and increases truncation risk in later turns.
+func (r *Result) CondenseForLLM() {
+	if r == nil || r.IsError || r.ForLLM == "" {
+		return
+	}
+	runes := []rune(r.ForLLM)
+	if len(runes) <= maxForLLMChars {
+		return
+	}
+	preview := previewLargeText(r.ForLLM, condensedPreviewHead, condensedPreviewTail)
+	detailNote := "Full output omitted from the model context."
+	switch {
+	case strings.TrimSpace(r.Deliverable) != "":
+		detailNote = "Full output preserved in deliverable."
+	case strings.TrimSpace(r.ForUser) != "":
+		detailNote = "Full output preserved for user delivery."
+	}
+	r.ForLLM = fmt.Sprintf("%s\n\n[tool output condensed for model context: %d chars. %s]",
+		preview, len(runes), detailNote)
+}
+
+func previewLargeText(text string, headRunes, tailRunes int) string {
+	runes := []rune(text)
+	if len(runes) <= headRunes+tailRunes+1 {
+		return text
+	}
+	if headRunes < 0 {
+		headRunes = 0
+	}
+	if tailRunes < 0 {
+		tailRunes = 0
+	}
+	head := string(runes[:headRunes])
+	tail := string(runes[len(runes)-tailRunes:])
+	return strings.TrimSpace(head) + "\n...\n" + strings.TrimSpace(tail)
 }

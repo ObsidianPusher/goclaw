@@ -19,30 +19,30 @@ func NewCheckpointStage(deps *PipelineDeps) *CheckpointStage {
 func (s *CheckpointStage) Name() string { return "checkpoint" }
 
 // Execute flushes pending messages to session store at checkpoint intervals.
-func (s *CheckpointStage) Execute(ctx context.Context, state *RunState) error {
+func (s *CheckpointStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	interval := s.deps.Config.CheckpointInterval
 	if interval <= 0 {
 		interval = 5
 	}
 	if state.Iteration == 0 || state.Iteration%interval != 0 {
-		return nil // skip this iteration
+		return Continue, nil // skip this iteration
 	}
 
 	if s.deps.FlushMessages == nil {
-		return nil
+		return Continue, nil
 	}
 
 	pending := state.Messages.FlushPending()
 	if len(pending) == 0 {
-		return nil
+		return Continue, nil
 	}
 
 	if err := s.deps.FlushMessages(ctx, state.Input.SessionKey, pending); err != nil {
 		// Non-fatal: messages moved to history by FlushPending, will be flushed by FinalizeStage.
 		slog.Warn("checkpoint flush failed", "err", err, "iteration", state.Iteration)
-		return nil
+		return Continue, nil
 	}
 
 	state.Compact.CheckpointFlushedMsgs += len(pending)
-	return nil
+	return Continue, nil
 }

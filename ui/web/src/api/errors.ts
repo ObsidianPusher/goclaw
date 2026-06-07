@@ -25,3 +25,20 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+export async function parseApiError(res: Response): Promise<ApiError> {
+  const fallbackMessage = res.statusText || `HTTP ${res.status}`;
+  const payload = await res.json().catch(() => null) as
+    | { error?: string | { code?: string; message?: string }; code?: string; message?: string }
+    | null;
+
+  const nested = payload && typeof payload.error === "object" && payload.error !== null ? payload.error : null;
+  const code = nested?.code ?? payload?.code ?? "HTTP_ERROR";
+  const message =
+    nested?.message ??
+    (payload && typeof payload.error === "string" ? payload.error : null) ??
+    payload?.message ??
+    fallbackMessage;
+
+  return new ApiError(code, message);
+}

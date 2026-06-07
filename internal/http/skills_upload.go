@@ -209,7 +209,7 @@ func (h *SkillsHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		destPath := filepath.Join(destDir, name)
-		if !strings.HasPrefix(destPath, destDir+string(filepath.Separator)) {
+		if !pathInsideRoot(destPath, destDir) {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {

@@ -468,7 +468,7 @@ func TestRequireAuth_InjectLocaleAndUserID(t *testing.T) {
 
 	r := httptest.NewRequest("GET", "/v1/agents", nil)
 	r.Header.Set("Authorization", "Bearer secret")
-	r.Header.Set("Accept-Language", "vi")
+	r.Header.Set("Accept-Language", "fr")
 	r.Header.Set("X-GoClaw-User-Id", "user123")
 	w := httptest.NewRecorder()
 	handler(w, r)
@@ -476,8 +476,8 @@ func TestRequireAuth_InjectLocaleAndUserID(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if gotLocale != "vi" {
-		t.Errorf("locale = %q, want 'vi'", gotLocale)
+	if gotLocale != "en" {
+		t.Errorf("locale = %q, want 'en'", gotLocale)
 	}
 	if gotUserID != "user123" {
 		t.Errorf("userID = %q, want 'user123'", gotUserID)

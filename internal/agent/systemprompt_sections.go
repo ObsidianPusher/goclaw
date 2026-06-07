@@ -187,8 +187,9 @@ func buildExecutionConstraintsSection() []string {
 		"",
 		"Use `exec` only when a dedicated tool cannot do the job.",
 		"Relative paths resolve only from the current working directory; there is no extra path restriction beyond that.",
-		"Absolute file paths are allowed only under `/mnt`.",
-		"Do not assume `/usr`, `/etc`, `/var`, or other system directories are writable or safe unless the path is under `/mnt`.",
+		"Absolute file paths are allowed only when they stay inside the agent's file access root.",
+		"Prefer relative paths inside the working directory; use absolute paths only when the exact location is already known and still inside that file access root.",
+		"Do not assume `/usr`, `/etc`, `/var`, or other system directories are readable, writable, or safe unless a tool has already shown that path is inside the allowed file scope.",
 		"",
 		"Shell output is capped and commands have a timeout. Keep commands short and targeted.",
 		"Prefer `rg`, `sed -n`, `head`, `tail`, `wc`, `stat`, and redirecting to a file over broad scans or unbounded output.",
@@ -501,6 +502,31 @@ func buildChannelFormattingHint(channelType string) []string {
 		}
 	default:
 		return nil
+	}
+}
+
+// buildLocaleHint forces replies to stay in the active UI locale.
+// This is stricter than the general language-matching reminder and prevents
+// stale multilingual history from drifting the current response language.
+func buildLocaleHint(locale string) []string {
+	switch locale {
+	case "zh":
+		return []string{
+			"## 输出语言",
+			"",
+			"必须始终使用简体中文回复用户。",
+			"不要输出英语或中英混合内容，除非用户明确要求切换语言。",
+			"如果历史消息、模板或上下文出现其他语言，以当前界面语言为准并忽略它们。",
+			"",
+		}
+	default:
+		return []string{
+			"## Output Language",
+			"",
+			"Reply in English by default.",
+			"Do not mix in other languages unless the user explicitly asks to switch.",
+			"",
+		}
 	}
 }
 

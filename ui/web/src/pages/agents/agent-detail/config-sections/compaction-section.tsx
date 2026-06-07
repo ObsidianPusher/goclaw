@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { CompactionConfig } from "@/types/agent";
@@ -12,6 +14,8 @@ interface CompactionSectionProps {
 export function CompactionSection({ value, onChange }: CompactionSectionProps) {
   const { t } = useTranslation("agents");
   const s = "configSections.compaction";
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   return (
     <section className="space-y-3">
       <div>
@@ -19,18 +23,7 @@ export function CompactionSection({ value, onChange }: CompactionSectionProps) {
         <p className="text-xs text-muted-foreground">{t(`${s}.description`)}</p>
       </div>
       <div className="rounded-lg border p-3 space-y-4 sm:p-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <InfoLabel tip={t(`${s}.maxHistoryShareTip`)}>{t(`${s}.maxHistoryShare`)}</InfoLabel>
-          <Input
-            type="number"
-            step="0.05"
-            placeholder="0.85"
-            value={value.maxHistoryShare ?? ""}
-            onChange={(e) => onChange({ ...value, maxHistoryShare: numOrUndef(e.target.value) })}
-          />
-        </div>
-        <div className="space-y-2">
+        <div className="max-w-sm space-y-2">
           <InfoLabel tip={t(`${s}.keepLastMessagesTip`)}>{t(`${s}.keepLastMessages`)}</InfoLabel>
           <Input
             type="number"
@@ -39,16 +32,39 @@ export function CompactionSection({ value, onChange }: CompactionSectionProps) {
             onChange={(e) => onChange({ ...value, keepLastMessages: numOrUndef(e.target.value) })}
           />
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <Switch
-          checked={value.memoryFlush?.enabled ?? true}
-          onCheckedChange={(v) =>
-            onChange({ ...value, memoryFlush: { ...value.memoryFlush, enabled: v } })
-          }
-        />
-        <InfoLabel tip={t(`${s}.memoryFlushTip`)}>{t(`${s}.memoryFlush`)}</InfoLabel>
-      </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAdvanced(!showAdvanced)}
+          className="flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <span>{t(`${s}.advanced`, "高级设置")}</span>
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
+        </button>
+
+        {showAdvanced && (
+          <div className="space-y-4 rounded-md border border-dashed p-3">
+            <div className="max-w-sm space-y-2">
+              <InfoLabel tip={t(`${s}.maxHistoryShareTip`)}>{t(`${s}.maxHistoryShare`)}</InfoLabel>
+              <Input
+                type="number"
+                step="0.05"
+                placeholder="0.85"
+                value={value.maxHistoryShare ?? ""}
+                onChange={(e) => onChange({ ...value, maxHistoryShare: numOrUndef(e.target.value) })}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={value.memoryFlush?.enabled ?? true}
+                onCheckedChange={(v) =>
+                  onChange({ ...value, memoryFlush: { ...value.memoryFlush, enabled: v } })
+                }
+              />
+              <InfoLabel tip={t(`${s}.memoryFlushTip`)}>{t(`${s}.memoryFlush`)}</InfoLabel>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

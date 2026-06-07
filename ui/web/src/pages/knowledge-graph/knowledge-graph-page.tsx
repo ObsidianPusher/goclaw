@@ -10,7 +10,11 @@ import { formatUserLabel } from "@/lib/format-user-label";
 import { useKGStats } from "@/pages/memory/hooks/use-knowledge-graph";
 import { KGEntitiesTab } from "@/pages/memory/knowledge-graph/kg-entities-tab";
 
-export function KnowledgeGraphPage() {
+interface KnowledgeGraphPageProps {
+  embedded?: boolean;
+}
+
+export function KnowledgeGraphPage({ embedded = false }: KnowledgeGraphPageProps) {
   const { t } = useTranslation("memory");
   const { t: to } = useTranslation("overview");
   const { agents } = useAgents();
@@ -30,7 +34,7 @@ export function KnowledgeGraphPage() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [userIds, resolve]);
 
-  return (
+  const content = (
     <div className="flex h-full flex-col p-4 sm:p-6">
       {/* Header + filters in one row */}
       <div className="flex flex-wrap items-center gap-3">
@@ -101,4 +105,8 @@ export function KnowledgeGraphPage() {
       </div>
     </div>
   );
+
+  if (embedded) return <div className="rounded-lg border">{content}</div>;
+
+  return content;
 }

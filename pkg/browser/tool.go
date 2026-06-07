@@ -48,7 +48,14 @@ Act kinds: click, type, press, hover, wait, evaluate
 - wait: Wait for condition (request: {kind:"wait", timeMs:1000} or {kind:"wait", text:"loaded"})
 - evaluate: Run JavaScript (request: {kind:"evaluate", fn:"document.title"})
 
-Workflow: start → open URL → snapshot (get refs) → act (use refs) → snapshot again`
+Workflow: start → open URL → snapshot (get refs) → act (use refs) → snapshot again
+
+Wait supports:
+- {kind:"wait", timeMs:1000}
+- {kind:"wait", text:"loaded"}
+- {kind:"wait", textGone:"Loading..."}
+- {kind:"wait", url:"https://example.com/dashboard"}
+- {kind:"wait", fn:"document.readyState === 'complete'"}`
 }
 
 func (t *BrowserTool) Parameters() map[string]any {
@@ -121,6 +128,14 @@ func (t *BrowserTool) Parameters() map[string]any {
 						"type":        "string",
 						"description": "JavaScript to evaluate",
 					},
+					"textGone": map[string]any{
+						"type":        "string",
+						"description": "Text that should disappear before continuing",
+					},
+					"url": map[string]any{
+						"type":        "string",
+						"description": "URL or URL fragment to wait for",
+					},
 					"timeMs": map[string]any{
 						"type":        "number",
 						"description": "Wait time in milliseconds",
@@ -153,7 +168,7 @@ func (t *BrowserTool) Execute(ctx context.Context, args map[string]any) *tools.R
 
 	// Apply per-action timeout for heavy operations
 	switch action {
-	case "open", "navigate", "snapshot", "screenshot", "act":
+	case "open", "navigate", "snapshot", "screenshot", "act", "wait":
 		timeout := t.manager.ActionTimeout()
 		if ms, ok := args["timeoutMs"].(float64); ok && ms > 0 {
 			timeout = time.Duration(ms) * time.Millisecond

@@ -64,7 +64,7 @@ func TestThinkStage_NoToolCalls_ReturnsBreakLoop(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestThinkStage_WithToolCalls_ReturnsContinue(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestThinkStage_Truncation_FirstRetry_AppendsContinueMessage(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestThinkStage_Truncation_ThirdRetry_ReturnsAbortRun(t *testing.T) {
 	// simulate 2 prior retries
 	state.Think.TruncRetries = 2
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestThinkStage_TruncationReset_OnSuccess(t *testing.T) {
 	state := defaultState()
 	state.Think.TruncRetries = 2 // had retries before this success
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -215,8 +215,8 @@ func TestThinkStage_UsageAccumulation(t *testing.T) {
 	state := defaultState()
 
 	// call twice
-	_ = stage.Execute(context.Background(), state)
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if state.Think.TotalUsage.PromptTokens != 20 {
 		t.Errorf("PromptTokens = %d, want 20", state.Think.TotalUsage.PromptTokens)
@@ -242,7 +242,7 @@ func TestThinkStage_Nudge70_FiresOnce(t *testing.T) {
 	// iteration 7 out of 10 = 70%
 	state.Iteration = 7
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -255,7 +255,7 @@ func TestThinkStage_Nudge70_FiresOnce(t *testing.T) {
 
 	// second call at same iteration — nudge should NOT fire again
 	pendingBefore := len(state.Messages.Pending())
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	// pending grew by 1 (only the assistant message), not 2
 	pendingAfter := len(state.Messages.Pending())
 	if pendingAfter-pendingBefore > 1 {
@@ -276,7 +276,7 @@ func TestThinkStage_Nudge90_FiresOnce(t *testing.T) {
 	// iteration 9 out of 10 = 90%
 	state.Iteration = 9
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestThinkStage_Nudge70_NotBeforeThreshold(t *testing.T) {
 	state := defaultState()
 	state.Iteration = 5 // 50%, below threshold
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestThinkStage_CallLLMNil_ReturnsError(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error when CallLLM is nil")
 	}
@@ -331,7 +331,7 @@ func TestThinkStage_LLMError_Propagates(t *testing.T) {
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error from LLM, got nil")
 	}
@@ -369,7 +369,7 @@ func TestThinkStage_ContextOverflow_TriggersCompaction(t *testing.T) {
 	state.Messages.SetHistory([]providers.Message{{Role: "user", Content: "test"}})
 
 	// First call: overflow → compact → retry
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("first Execute() should trigger retry, got error: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestThinkStage_ContextOverflow_FailsAfterOneRetry(t *testing.T) {
 	state := defaultState()
 	state.Think.OverflowRetries = 1 // Already retried once
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Error("expected error after second overflow")
 	}
@@ -426,7 +426,7 @@ func TestThinkStage_ContextOverflow_NoCompactCallback_FailsGracefully(t *testing
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Error("expected error when no compaction available")
 	}
@@ -447,7 +447,7 @@ func TestThinkStage_ContextOverflow_CompactionFails_ReturnsOriginalError(t *test
 	stage := NewThinkStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Error("expected error when compaction fails")
 	}
@@ -480,7 +480,7 @@ func TestPruneStage_UnderBudget_NoOp(t *testing.T) {
 		{Role: "user", Content: "hello"},
 	})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestPruneStage_Over70Percent_CallsPruneMessages(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestPruneStage_Over100Percent_CallsCompact(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -612,7 +612,7 @@ func TestPruneStage_StillOverAfterCompaction_ReturnsAbortRun(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -633,7 +633,7 @@ func TestPruneStage_ZeroBudget_NoOp(t *testing.T) {
 	stage := NewPruneStage(deps, nil)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -675,7 +675,7 @@ func TestPruneStage_EffectiveContextWindow_OverridesConfig(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if pruneCallCount != 0 {
@@ -785,7 +785,7 @@ func TestPruneStage_ReserveTokens_BuffersBudget(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if pruneCallCount != 1 {
@@ -821,7 +821,7 @@ func TestPruneStage_MaxHistoryShare_CapsBudget(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if pruneCallCount != 1 {
@@ -857,7 +857,7 @@ func TestPruneStage_EffectiveContextWindow_ZeroFallsBackToConfig(t *testing.T) {
 	}
 	state.Messages.SetHistory(history)
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if pruneCallCount == 0 {
@@ -881,7 +881,7 @@ func TestToolStage_NoToolCalls_NoOp(t *testing.T) {
 	// no LastResponse or empty ToolCalls
 	state.Think.LastResponse = &providers.ChatResponse{FinishReason: "stop"}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -908,7 +908,7 @@ func TestToolStage_SingleTool_ExecutesSequentially(t *testing.T) {
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "read_file"}},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -943,7 +943,7 @@ func TestToolStage_MultipleTools_Sequential_MessagesInOrder(t *testing.T) {
 		},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1005,7 +1005,7 @@ func TestToolStage_MultipleTools_ParallelPath_InvokesRawAndProcessForEach(t *tes
 		},
 	}
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 
@@ -1040,7 +1040,7 @@ func TestToolStage_LoopKilled_ReturnsBreakLoop(t *testing.T) {
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "tool_a"}},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1064,7 +1064,7 @@ func TestToolStage_ToolBudgetExceeded_ReturnsBreakLoop(t *testing.T) {
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "tool_a"}},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1091,7 +1091,7 @@ func TestToolStage_CheckReadOnly_ShouldBreak_ReturnsBreakLoop(t *testing.T) {
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "read_file"}},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1120,7 +1120,7 @@ func TestToolStage_ExecuteToolCallNil_ReturnsError(t *testing.T) {
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "tool_a"}},
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error when ExecuteToolCall is nil")
 	}
@@ -1133,7 +1133,7 @@ func TestToolStage_NilLastResponse_NoOp(t *testing.T) {
 	state := defaultState()
 	// LastResponse is nil
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1157,7 +1157,7 @@ func TestObserveStage_DrainInjectCh_AddsToPending(t *testing.T) {
 	state := defaultState()
 	state.Think.LastResponse = &providers.ChatResponse{FinishReason: "stop"}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1181,7 +1181,7 @@ func TestObserveStage_FinalContent_SetWhenNoToolCalls(t *testing.T) {
 		FinishReason: "stop",
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1206,7 +1206,7 @@ func TestObserveStage_FinalContent_NotSetWhenToolCalls(t *testing.T) {
 		FinishReason: "tool_calls",
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1226,14 +1226,14 @@ func TestObserveStage_BlockReplies_IncrementedOnlyWithToolCalls(t *testing.T) {
 		Content:   "reply 1",
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "tool_a"}},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	// second tool iteration response (has tool calls → should count)
 	state.Think.LastResponse = &providers.ChatResponse{
 		Content:   "reply 2",
 		ToolCalls: []providers.ToolCall{{ID: "2", Name: "tool_b"}},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if state.Observe.BlockReplies != 2 {
 		t.Errorf("BlockReplies = %d, want 2", state.Observe.BlockReplies)
@@ -1257,7 +1257,7 @@ func TestObserveStage_FinalAnswer_NoToolCalls_BlockRepliesNotIncremented(t *test
 		FinishReason: "stop",
 		ToolCalls:    nil,
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if state.Observe.BlockReplies != 0 {
 		t.Errorf("BlockReplies = %d, want 0 for final answer without tool calls", state.Observe.BlockReplies)
@@ -1278,7 +1278,7 @@ func TestObserveStage_NilResponse_NoOp(t *testing.T) {
 	state := defaultState()
 	// LastResponse stays nil
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1295,7 +1295,7 @@ func TestObserveStage_EmptyContent_BlockRepliesNotIncremented(t *testing.T) {
 	state.Think.LastResponse = &providers.ChatResponse{Content: "", FinishReason: "tool_calls",
 		ToolCalls: []providers.ToolCall{{ID: "1", Name: "tool"}}}
 
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if state.Observe.BlockReplies != 0 {
 		t.Errorf("BlockReplies = %d, want 0 when content empty", state.Observe.BlockReplies)
@@ -1320,7 +1320,7 @@ func TestObserveStage_ImageAccumulation_SingleIterImageOnly(t *testing.T) {
 			{MimeType: "image/png", Data: "imgA"},
 		},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if got := len(state.Observe.AssistantImages); got != 1 {
 		t.Fatalf("AssistantImages len = %d, want 1", got)
 	}
@@ -1345,7 +1345,7 @@ func TestObserveStage_ImageAccumulation_ImagePlusToolCall(t *testing.T) {
 			{MimeType: "image/png", Data: "imgMid"},
 		},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if got := len(state.Observe.AssistantImages); got != 1 {
 		t.Fatalf("AssistantImages len = %d, want 1 (image must survive tool_calls path)", got)
 	}
@@ -1366,14 +1366,14 @@ func TestObserveStage_ImageAccumulation_MidLoopImagePreservedAcrossIterations(t 
 		ToolCalls:    []providers.ToolCall{{ID: "1", Name: "search"}},
 		Images:       []providers.ImageContent{{MimeType: "image/png", Data: "iter1img"}},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	// Iter 2: text-only final response — no Images.
 	state.Think.LastResponse = &providers.ChatResponse{
 		FinishReason: "stop",
 		Content:      "Done.",
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if got := len(state.Observe.AssistantImages); got != 1 {
 		t.Fatalf("AssistantImages len = %d, want 1 (iter-1 image must survive)", got)
@@ -1398,14 +1398,14 @@ func TestObserveStage_ImageAccumulation_MultipleImagesAcrossIterations(t *testin
 			{MimeType: "image/png", Data: "B"},
 		},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	// Iter 2: one image standalone.
 	state.Think.LastResponse = &providers.ChatResponse{
 		FinishReason: "stop",
 		Images:       []providers.ImageContent{{MimeType: "image/png", Data: "C"}},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if got := len(state.Observe.AssistantImages); got != 3 {
 		t.Fatalf("AssistantImages len = %d, want 3", got)
@@ -1430,7 +1430,7 @@ func TestObserveStage_ImageAccumulation_PartialFramesFiltered(t *testing.T) {
 			{MimeType: "image/png", Data: "partial2", Partial: true},
 		},
 	}
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if got := len(state.Observe.AssistantImages); got != 1 {
 		t.Fatalf("AssistantImages len = %d, want 1 (partials filtered)", got)
 	}
@@ -1445,7 +1445,7 @@ func TestObserveStage_ImageAccumulation_NilResponseSafe(t *testing.T) {
 	stage := NewObserveStage(&PipelineDeps{})
 	state := defaultState()
 	state.Think.LastResponse = nil
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if state.Observe.AssistantImages != nil {
 		t.Errorf("AssistantImages = %v, want nil", state.Observe.AssistantImages)
 	}
@@ -1468,7 +1468,7 @@ func TestCheckpointStage_SkipsIteration0(t *testing.T) {
 	state.Iteration = 0
 	state.Messages.AppendPending(providers.Message{Role: "user", Content: "test"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1492,7 +1492,7 @@ func TestCheckpointStage_FlushesAtInterval(t *testing.T) {
 	state.Iteration = 5 // 5 % 5 == 0 → flush
 	state.Messages.AppendPending(providers.Message{Role: "user", Content: "checkpoint-msg"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1520,7 +1520,7 @@ func TestCheckpointStage_NonFatalOnFlushError(t *testing.T) {
 	state.Iteration = 5
 	state.Messages.AppendPending(providers.Message{Role: "user", Content: "msg"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	// error must be swallowed (non-fatal)
 	if err != nil {
 		t.Errorf("Execute() should swallow flush error, got: %v", err)
@@ -1542,7 +1542,7 @@ func TestCheckpointStage_DefaultInterval5(t *testing.T) {
 	state.Iteration = 5
 	state.Messages.AppendPending(providers.Message{Role: "user", Content: "msg"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1566,7 +1566,7 @@ func TestCheckpointStage_SkipsNonIntervalIteration(t *testing.T) {
 	state.Iteration = 3 // not divisible by 5
 	state.Messages.AppendPending(providers.Message{Role: "user", Content: "msg"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1589,7 +1589,7 @@ func TestFinalizeStage_SanitizesContent(t *testing.T) {
 	state := defaultState()
 	state.Observe.FinalContent = "raw content"
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1609,7 +1609,7 @@ func TestFinalizeStage_DeduplicatesMediaByPath(t *testing.T) {
 		{Path: "/tmp/a.png", ContentType: "image/png"}, // duplicate
 	}
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1650,7 +1650,7 @@ func TestFinalizeStage_PersistsFromObserveAccumulator(t *testing.T) {
 	state.Think.LastResponse = &providers.ChatResponse{FinishReason: "stop", Content: "Done."}
 	state.Observe.FinalContent = "Done."
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if len(persistedImages) != 1 {
@@ -1679,7 +1679,7 @@ func TestFinalizeStage_NoPersistWhenAccumulatorEmpty(t *testing.T) {
 	state := defaultState()
 	state.Think.LastResponse = &providers.ChatResponse{FinishReason: "stop", Content: "hi"}
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if persistCalled {
@@ -1709,7 +1709,7 @@ func TestFinalizeStage_PopulatesFileSizes(t *testing.T) {
 		{Path: f.Name(), ContentType: "application/octet-stream", Size: 0},
 	}
 
-	err = stage.Execute(context.Background(), state)
+	_, err = stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1728,7 +1728,7 @@ func TestFinalizeStage_PopulatesFileSizes_SkipsNonexistent(t *testing.T) {
 	}
 
 	// should not error out on missing file
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1750,7 +1750,7 @@ func TestContextStage_ResolveWorkspace(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1769,7 +1769,7 @@ func TestContextStage_ResolveWorkspaceError(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error from ResolveWorkspace, got nil")
 	}
@@ -1787,7 +1787,7 @@ func TestContextStage_LoadContextFiles(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1812,7 +1812,7 @@ func TestContextStage_BuildMessages(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1836,7 +1836,7 @@ func TestContextStage_BuildMessages_ErrorPropagates(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error from BuildMessages, got nil")
 	}
@@ -1853,7 +1853,7 @@ func TestContextStage_ComputeOverhead(t *testing.T) {
 	// put a system message so the counter has something to count
 	state.Messages.SetSystem(providers.Message{Role: "system", Content: "sys"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1879,7 +1879,7 @@ func TestContextStage_ComputeOverhead_AfterAutoInject(t *testing.T) {
 	state := defaultState()
 	state.Input.Message = "hello"
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1903,7 +1903,7 @@ func TestContextStage_EnrichMedia(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1922,7 +1922,7 @@ func TestContextStage_EnrichMedia_ErrorPropagates(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err == nil {
 		t.Fatal("expected error from EnrichMedia, got nil")
 	}
@@ -1942,7 +1942,7 @@ func TestContextStage_InjectReminders(t *testing.T) {
 		{Role: "user", Content: "existing"},
 	})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1962,7 +1962,7 @@ func TestContextStage_AllNilCallbacks(t *testing.T) {
 	stage := NewContextStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1982,7 +1982,7 @@ func TestMemoryFlushStage_CallsCallback(t *testing.T) {
 	stage := NewMemoryFlushStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -1998,7 +1998,7 @@ func TestMemoryFlushStage_NilCallback(t *testing.T) {
 	stage := NewMemoryFlushStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -2015,7 +2015,7 @@ func TestMemoryFlushStage_ErrorNonFatal(t *testing.T) {
 	stage := NewMemoryFlushStage(deps)
 	state := defaultState()
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	// must NOT propagate the error
 	if err != nil {
 		t.Errorf("Execute() should swallow flush error, got: %v", err)
@@ -2036,7 +2036,7 @@ func TestFinalizeStage_FlushesRemainingPending(t *testing.T) {
 	state.Observe.FinalContent = "hello"
 	state.Messages.AppendPending(providers.Message{Role: "assistant", Content: "tool result"})
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -2065,7 +2065,7 @@ func TestFinalizeStage_CallsBootstrapCleanup_WhenHadBootstrap(t *testing.T) {
 	state := defaultState()
 	state.Context.HadBootstrap = true
 
-	err := stage.Execute(context.Background(), state)
+	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -2087,7 +2087,7 @@ func TestFinalizeStage_SkipsBootstrapCleanup_WhenNoBootstrap(t *testing.T) {
 	state := defaultState()
 	state.Context.HadBootstrap = false
 
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if cleanupCalled {
 		t.Error("BootstrapCleanup should NOT be called when HadBootstrap=false")
 	}
@@ -2112,7 +2112,7 @@ func TestFinalizeStage_PopulatesFileSizes_SkipsAlreadySet(t *testing.T) {
 		{Path: f.Name(), ContentType: "image/png", Size: 999},
 	}
 
-	err = stage.Execute(context.Background(), state)
+	_, err = stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
@@ -2135,7 +2135,7 @@ func TestFinalizeStage_MaybeSummarize_Called(t *testing.T) {
 	stage := NewFinalizeStage(deps)
 	state := defaultState()
 
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 	if !summarizeCalled {
 		t.Error("MaybeSummarize should be called in finalize")
 	}
@@ -2158,8 +2158,8 @@ func TestStagesChained_ThinkThenObserve_FinalContentSet(t *testing.T) {
 	observe := NewObserveStage(deps)
 	state := defaultState()
 
-	_ = think.Execute(context.Background(), state)
-	_ = observe.Execute(context.Background(), state)
+	_, _ = think.Execute(context.Background(), state)
+	_, _ = observe.Execute(context.Background(), state)
 
 	if state.Observe.FinalContent != "chain result" {
 		t.Errorf("FinalContent = %q, want chain result", state.Observe.FinalContent)
@@ -2182,7 +2182,7 @@ func TestFinalizeStage_DeduplicatesMedia_WithRealFile(t *testing.T) {
 		{Path: path, ContentType: "image/png"}, // dup
 	}
 
-	_ = stage.Execute(context.Background(), state)
+	_, _ = stage.Execute(context.Background(), state)
 
 	if len(state.Tool.MediaResults) != 1 {
 		t.Errorf("MediaResults = %d after dedup, want 1", len(state.Tool.MediaResults))
@@ -2246,7 +2246,7 @@ func TestPruneStage_CacheTtlGate_SkipsWithinTTL(t *testing.T) {
 	state := defaultState()
 	state.Messages.SetHistory(makePruneHistory(50)) // 50*100=5000 tokens; soft=6300, hard=9000; below hard
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if atomic.LoadInt32(&pruneCalled) != 0 {
@@ -2275,7 +2275,7 @@ func TestPruneStage_CacheTtlGate_PrunesAfterTTL(t *testing.T) {
 	state := defaultState()
 	state.Messages.SetHistory(makePruneHistory(100)) // 100*100=10000; above soft threshold
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if atomic.LoadInt32(&pruneCalled) == 0 {
@@ -2306,7 +2306,7 @@ func TestPruneStage_CacheTtlGate_NoCacheSupport_Prunes(t *testing.T) {
 	state := defaultState()
 	state.Messages.SetHistory(makePruneHistory(100))
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if atomic.LoadInt32(&pruneCalled) == 0 {
@@ -2333,7 +2333,7 @@ func TestPruneStage_CacheTtlGate_MarkTouchedOnlyOnMutation(t *testing.T) {
 	state := defaultState()
 	state.Messages.SetHistory(makePruneHistory(100))
 
-	if err := stage.Execute(context.Background(), state); err != nil {
+	if _, err := stage.Execute(context.Background(), state); err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
 	if atomic.LoadInt32(&touchCalled) != 0 {

@@ -12,8 +12,10 @@ import (
 )
 
 // scheduleArchive removes a task after the archive TTL.
-func (sm *SubagentManager) scheduleArchive(taskID string, after time.Duration) {
-	time.Sleep(after)
+func (sm *SubagentManager) scheduleArchive(ctx context.Context, taskID string, after time.Duration) {
+	if err := waitWithContext(ctx, after); err != nil {
+		return
+	}
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if t, ok := sm.tasks[taskID]; ok && t.Status != TaskStatusRunning {
@@ -141,8 +143,10 @@ func (sm *SubagentManager) Steer(
 	sm.cancelTaskLocked(t)
 	sm.mu.Unlock()
 
-	// Brief settle period (matching TS 500ms settle)
-	time.Sleep(500 * time.Millisecond)
+	// Brief settle period (matching TS 500ms settle), but allow cancellation.
+	if err := waitWithContext(ctx, 500*time.Millisecond); err != nil {
+		return "", err
+	}
 
 	// Truncate message to 4000 chars (matching TS MAX_STEER_MESSAGE_LENGTH)
 	if len(newMessage) > 4000 {
@@ -157,6 +161,21 @@ func (sm *SubagentManager) Steer(
 	}
 
 	return fmt.Sprintf("Steered subagent %q → new task spawned. %s", taskID, msg), nil
+}
+
+func waitWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // WaitForChildren blocks until all running tasks for parentID complete or timeout.

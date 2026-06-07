@@ -24,6 +24,7 @@
     "builtinTools": "Built-in Tools",
     "mcpServers": "MCP Servers",
     "memory": "Memory",
+    "knowledge": "Knowledge",
     "vault": "Vault",
     "knowledgeGraph": "Knowledge Graph",
     "traces": "Traces",
@@ -43,6 +44,9 @@
     "apiDocs": "API Docs",
     "packages": "Packages",
     "tenants": "Tenants",
-    "backupRestore": "Backup & Restore"
+    "backupRestore": "Backup & Restore",
+    "operations": "Operations",
+    "operationsDesc": "Centralize low-frequency admin workflows like import/export and backup/restore.",
+    "knowledgeDesc": "Manage memory, vault documents, and knowledge graph from one place."
   }
 }

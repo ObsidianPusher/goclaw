@@ -15,14 +15,18 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
+type errorEnvelope struct {
+	Error ErrorResponse `json:"error"`
+}
+
 // writeError writes a structured error response with code + i18n message.
 // code should be a protocol.Err* constant (e.g., protocol.ErrInvalidRequest).
 // msg should already be i18n-translated via i18n.T().
 func writeError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]ErrorResponse{
-		"error": {Code: code, Message: msg},
+	_ = json.NewEncoder(w).Encode(errorEnvelope{
+		Error: ErrorResponse{Code: code, Message: msg},
 	})
 }
 
@@ -42,5 +46,5 @@ func bindJSON(w http.ResponseWriter, r *http.Request, locale string, dest any) b
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
 }

@@ -37,7 +37,7 @@ func (rs *RefStore) Store(targetID string, refs map[string]RoleRef) {
 
 	// Add to end (most recently used)
 	rs.order = append(rs.order, targetID)
-	rs.entries[targetID] = refs
+	rs.entries[targetID] = cloneRoleRefs(refs)
 
 	// Evict oldest if over capacity
 	for len(rs.order) > rs.maxSize {
@@ -96,4 +96,15 @@ func (rs *RefStore) removeFromOrder(targetID string) {
 			return
 		}
 	}
+}
+
+func cloneRoleRefs(src map[string]RoleRef) map[string]RoleRef {
+	if len(src) == 0 {
+		return map[string]RoleRef{}
+	}
+	dst := make(map[string]RoleRef, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
 }

@@ -25,6 +25,24 @@ func writeStorageTestFile(t *testing.T, path, content string) {
 	}
 }
 
+func TestPathInsideRootRejectsPrefixCollision(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "base")
+	colliding := base + "2"
+
+	if !pathInsideRoot(base, base) {
+		t.Fatal("expected root path to be allowed")
+	}
+	if !pathInsideRoot(filepath.Join(base, "file.txt"), base) {
+		t.Fatal("expected nested path to be allowed")
+	}
+	if pathInsideRoot(colliding, base) {
+		t.Fatalf("expected %q to be rejected as prefix collision with %q", colliding, base)
+	}
+	if pathInsideRoot(filepath.Join(colliding, "file.txt"), base) {
+		t.Fatalf("expected nested prefix path %q to be rejected against %q", filepath.Join(colliding, "file.txt"), base)
+	}
+}
+
 func TestStorageListHidesTenantRootForMaster(t *testing.T) {
 	baseDir := t.TempDir()
 	writeStorageTestFile(t, filepath.Join(baseDir, "master.txt"), "master")

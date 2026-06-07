@@ -80,7 +80,7 @@ func (h *SkillsHandler) handleListVersions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	filePath, _, currentVersion, _, ok := h.skills.GetSkillFilePath(r.Context(), id)
+	filePath, slug, currentVersion, isSystem, ok := h.skills.GetSkillFilePath(r.Context(), id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": i18n.T(locale, i18n.MsgNotFound, "skill", id.String())})
 		return
@@ -96,6 +96,12 @@ func (h *SkillsHandler) handleListVersions(w http.ResponseWriter, r *http.Reques
 	}
 
 	entries, err := os.ReadDir(slugDir)
+	if err != nil && isSystem && h.bundledDir != "" {
+		bundledDir := filepath.Join(h.bundledDir, slug)
+		if _, statErr := os.Stat(bundledDir); statErr == nil {
+			entries, err = os.ReadDir(bundledDir)
+		}
+	}
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"versions": []int{currentVersion},
@@ -158,6 +164,12 @@ func (h *SkillsHandler) handleListFiles(w http.ResponseWriter, r *http.Request) 
 	}
 
 	versionDir := filepath.Join(slugDir, strconv.Itoa(version))
+	if _, err := os.Stat(versionDir); err != nil && isSystem && h.bundledDir != "" {
+		bundledVersionDir := filepath.Join(h.bundledDir, slug, strconv.Itoa(version))
+		if _, bundledErr := os.Stat(bundledVersionDir); bundledErr == nil {
+			versionDir = bundledVersionDir
+		}
+	}
 	if _, err := os.Stat(versionDir); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": i18n.T(locale, i18n.MsgVersionNotFound)})
 		return

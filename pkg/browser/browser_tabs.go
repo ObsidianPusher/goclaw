@@ -25,25 +25,20 @@ func (m *Manager) ListTabs(ctx context.Context) ([]TabInfo, error) {
 		return nil, err
 	}
 
-	pages, err := b.Pages()
+	pages, err := m.refreshPagesLocked()
 	if err != nil {
-		if m.remoteURL != "" {
-			if reconnErr := m.reconnectLocked(); reconnErr != nil {
-				return nil, fmt.Errorf("list pages: %w (reconnect also failed: %v)", err, reconnErr)
-			}
-			m.logger.Info("auto-reconnected to remote Chrome")
-			// Re-acquire tenant browser after reconnect (incognito contexts were reset)
-			b, err = m.tenantBrowserLocked(tenantID)
-			if err != nil {
-				return nil, err
-			}
-			pages, err = b.Pages()
-			if err != nil {
-				return nil, fmt.Errorf("list pages after reconnect: %w", err)
-			}
-		} else {
-			return nil, fmt.Errorf("list pages: %w", err)
-		}
+		return nil, err
+	}
+
+	// Re-acquire tenant browser after reconnect (incognito contexts were reset).
+	b, err = m.tenantBrowserLocked(tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	pages, err = b.Pages()
+	if err != nil {
+		return nil, fmt.Errorf("list pages: %w", err)
 	}
 
 	tabs := make([]TabInfo, 0, len(pages))

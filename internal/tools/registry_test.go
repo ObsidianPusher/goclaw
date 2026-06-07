@@ -9,12 +9,16 @@ import (
 // mockTool is a minimal tool for testing the registry.
 type mockTool struct {
 	name   string
+	params map[string]any
 	execFn func(ctx context.Context, args map[string]any) *Result
 }
 
 func (m *mockTool) Name() string        { return m.name }
 func (m *mockTool) Description() string { return "mock tool" }
 func (m *mockTool) Parameters() map[string]any {
+	if m.params != nil {
+		return m.params
+	}
 	return map[string]any{"type": "object", "properties": map[string]any{}}
 }
 func (m *mockTool) Execute(ctx context.Context, args map[string]any) *Result {
@@ -69,6 +73,123 @@ func TestRegistry_ExecuteUnknownTool(t *testing.T) {
 	result := reg.Execute(context.Background(), "missing", nil)
 	if !result.IsError {
 		t.Error("expected error result for unknown tool")
+	}
+}
+
+func TestRegistry_ExecuteWithContext_EmptyArgsHintsRequiredFields(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&mockTool{
+		name:   "required_tool",
+		params: map[string]any{"required": []string{"path", "content"}},
+	})
+
+	result := reg.Execute(context.Background(), "required_tool", map[string]any{})
+	if !result.IsError {
+		t.Fatal("expected error result for empty args")
+	}
+	if !strings.Contains(result.ForLLM, "Tool call had empty arguments") {
+		t.Fatalf("expected empty args hint, got: %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "path, content") {
+		t.Fatalf("expected required fields in hint, got: %s", result.ForLLM)
+	}
+}
+
+func TestRegistry_ExecuteWithContext_MissingRequiredArgs(t *testing.T) {
+	reg := NewRegistry()
+	called := false
+	reg.Register(&mockTool{
+		name:   "required_tool",
+		params: map[string]any{"required": []string{"path", "content"}},
+		execFn: func(ctx context.Context, args map[string]any) *Result {
+			called = true
+			return NewResult("ok")
+		},
+	})
+
+	result := reg.Execute(context.Background(), "required_tool", map[string]any{"path": "a.txt", "content": " "})
+	if !result.IsError {
+		t.Fatal("expected error result for missing required args")
+	}
+	if called {
+		t.Fatal("tool should not execute when required args are missing")
+	}
+	if !strings.Contains(result.ForLLM, "missing required tool arguments: content") {
+		t.Fatalf("unexpected error message: %s", result.ForLLM)
+	}
+}
+
+func TestRegistry_ProviderDefsCacheInvalidatesOnAliasAndDisable(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&mockTool{
+		name:   "tool_a",
+		params: map[string]any{"type": "object", "required": []string{"path"}},
+	})
+
+	defs := reg.ProviderDefs()
+	if len(defs) != 1 {
+		t.Fatalf("expected 1 def, got %d", len(defs))
+	}
+
+	reg.RegisterAlias("alias_a", "tool_a")
+	defs = reg.ProviderDefs()
+	if len(defs) != 2 {
+		t.Fatalf("expected 2 defs after alias, got %d", len(defs))
+	}
+
+	reg.Disable("tool_a")
+	defs = reg.ProviderDefs()
+	if len(defs) != 0 {
+		t.Fatalf("expected defs to disappear after disable, got %d", len(defs))
+	}
+}
+
+func TestRegistry_ListCacheInvalidatesOnMutations(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&mockTool{name: "tool_b"})
+
+	names := reg.List()
+	if len(names) != 1 || names[0] != "tool_b" {
+		t.Fatalf("unexpected initial list: %#v", names)
+	}
+
+	reg.Register(&mockTool{name: "tool_a"})
+	names = reg.List()
+	if len(names) != 2 || names[0] != "tool_a" || names[1] != "tool_b" {
+		t.Fatalf("unexpected list after register: %#v", names)
+	}
+
+	reg.Disable("tool_a")
+	names = reg.List()
+	if len(names) != 1 || names[0] != "tool_b" {
+		t.Fatalf("unexpected list after disable: %#v", names)
+	}
+}
+
+func TestRegistry_ExecuteWithContext_CondensesOversizedForLLM(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&mockTool{
+		name: "large_output",
+		execFn: func(ctx context.Context, args map[string]any) *Result {
+			return &Result{
+				ForLLM:  strings.Repeat("tool output line ", 400),
+				ForUser: "user copy",
+			}
+		},
+	})
+
+	result := reg.Execute(context.Background(), "large_output", nil)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if len([]rune(result.ForLLM)) >= len([]rune(strings.Repeat("tool output line ", 400))) {
+		t.Fatalf("expected condensed output, got len=%d", len([]rune(result.ForLLM)))
+	}
+	if !strings.Contains(result.ForLLM, "tool output condensed for model context") {
+		t.Fatalf("expected condensation marker, got: %s", result.ForLLM)
+	}
+	if result.ForUser != "user copy" {
+		t.Fatalf("ForUser should remain intact, got %q", result.ForUser)
 	}
 }
 

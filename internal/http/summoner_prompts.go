@@ -34,7 +34,7 @@ func (s *AgentSummoner) buildSoulPrompt(description string) string {
 
 	sb.WriteString(`IMPORTANT RULES:
 
-1. Language: Write ALL content in the SAME LANGUAGE as the <description>. If description is in Vietnamese, write in Vietnamese. If in English, write in English. BUT keep ALL headings and section titles in English exactly as in the templates.
+1. Language: Write ALL content in the SAME LANGUAGE as the <description>. If description is in Chinese, write in Chinese. If in English, write in English. BUT keep ALL headings and section titles in English exactly as in the templates.
 
 2. SOUL.md section guide — each section has a specific purpose:
    - "## Core Truths" — universal personality traits. KEEP the general advice. Do NOT inject agent-specific references here.
@@ -174,7 +174,7 @@ func (s *AgentSummoner) buildCreatePrompt(description string) string {
 
 	sb.WriteString(`IMPORTANT RULES:
 
-1. Language: Write ALL content in the SAME LANGUAGE as the <description>. If description is in Vietnamese, write in Vietnamese. If in English, write in English. BUT keep ALL headings and section titles in English exactly as in the templates.
+1. Language: Write ALL content in the SAME LANGUAGE as the <description>. If description is in Chinese, write in Chinese. If in English, write in English. BUT keep ALL headings and section titles in English exactly as in the templates.
 
 2. SOUL.md section guide — each section has a specific purpose:
    - "## Core Truths" — universal personality traits. KEEP the general advice. Do NOT inject agent-specific references here.

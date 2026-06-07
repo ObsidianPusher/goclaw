@@ -9,18 +9,18 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
 )
 
-// buildVietnameseMsgs constructs n alternating user/assistant messages with
-// Vietnamese UTF-8 content. Each message is ~viRunes runes to hit a realistic
+// buildUnicodeMsgs constructs n alternating user/assistant messages with
+// multilingual UTF-8 content. Each message is ~msgRunes runes to hit a realistic
 // total token budget (~100k input tokens for 600 messages).
-func buildVietnameseMsgs(n, viRunes int) []providers.Message {
-	// ~viRunes-rune Vietnamese segment (3-byte UTF-8 per diacritic char).
+func buildUnicodeMsgs(n, msgRunes int) []providers.Message {
+	// ~msgRunes-rune multilingual segment (3-byte UTF-8 per non-ASCII char).
 	segment := strings.Repeat(
-		"Xin chào! Đây là nội dung kiểm tra với ký tự tiếng Việt đặc biệt: ắ ặ ầ ẩ ậ ề ể ệ ọ ộ. ",
-		(viRunes/80)+1,
+		"Hello! 这是用于回归测试的多语言内容，包含中文和标点。 ",
+		(msgRunes/40)+1,
 	)
 	runes := []rune(segment)
-	if len(runes) > viRunes {
-		segment = string(runes[:viRunes])
+	if len(runes) > msgRunes {
+		segment = string(runes[:msgRunes])
 	}
 
 	msgs := make([]providers.Message, n)
@@ -34,17 +34,17 @@ func buildVietnameseMsgs(n, viRunes int) []providers.Message {
 	return msgs
 }
 
-// TestLoopCompact_Integration_DynamicMaxTokens_VietnameseFixture verifies the
+// TestLoopCompact_Integration_DynamicMaxTokens_UnicodeFixture verifies the
 // end-to-end composition of Phase 03 (FallbackCounter) + Phase 04 (dynamicSummaryMax):
 //
-//  1. Loop with real FallbackCounter estimates ~100k input tokens from 600 Vietnamese messages.
+//  1. Loop with real FallbackCounter estimates ~100k input tokens from 600 multilingual messages.
 //  2. compactMessagesInPlace passes max_tokens in [2000, 8192] to the provider.
 //  3. The formula dynamicSummaryMax(in) = in/25 holds: for ~100k input → ~4000 output budget.
 //
 // Tolerance: FallbackCounter uses rune/3 heuristic so exact input count varies;
 // we assert >= 2000 && <= 8192 rather than == 4000.
-func TestLoopCompact_Integration_DynamicMaxTokens_VietnameseFixture(t *testing.T) {
-	cap := &capturingProvider{response: "Tóm tắt cuộc trò chuyện: Đã thảo luận về nhiều chủ đề."}
+func TestLoopCompact_Integration_DynamicMaxTokens_UnicodeFixture(t *testing.T) {
+	cap := &capturingProvider{response: "Summary: discussed several topics in a multilingual conversation."}
 
 	loop := &Loop{
 		provider:     cap,
@@ -55,7 +55,7 @@ func TestLoopCompact_Integration_DynamicMaxTokens_VietnameseFixture(t *testing.T
 	// 600 messages × ~500 runes each ≈ 300k runes ÷ 3 ≈ 100k tokens total.
 	// keepCount defaults to 4; splitIdx = 600-4 = 596 msgs to summarise.
 	// FallbackCounter on 596 msgs × ~500 runes ÷ 3 ≈ ~99k tokens → dynamicSummaryMax(99000) = 3960 (floor 1024).
-	msgs := buildVietnameseMsgs(600, 500)
+	msgs := buildUnicodeMsgs(600, 500)
 
 	result := loop.compactMessagesInPlace(context.Background(), msgs)
 	if result == nil {

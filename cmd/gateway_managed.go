@@ -373,7 +373,7 @@ func wireExtras(
 				return tools.DelegateResult{}, err
 			}
 			cr := orchestration.CaptureFromRunResult(result, 0)
-			return tools.DelegateResult{Content: cr.Content, Media: cr.Media}, nil
+			return tools.DelegateResult{Content: cr.Content, Media: cr.Media, Status: cr.Status}, nil
 		}
 		delegateTool := tools.NewDelegateTool(stores.AgentLinks, stores.Agents, domainBus, delegateRunFn)
 		delegateTool.SetMsgBus(msgBus)

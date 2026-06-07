@@ -69,7 +69,7 @@ describe('SttProviderForm (desktop)', () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
     renderForm(onSave, vi.fn(), {
       providers: ['elevenlabs'],
-      elevenlabs: { api_key: 'xi-test', default_language: 'vi' },
+      elevenlabs: { api_key: 'xi-test', default_language: 'zh' },
       proxy: { url: '', api_key: '', tenant_id: '' },
       whatsapp_enabled: false,
     })

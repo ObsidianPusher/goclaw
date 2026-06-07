@@ -24,8 +24,8 @@ const AgentsPage = lazyWithRetry(() =>
 const AgentCodexPoolPage = lazyWithRetry(() =>
   import("@/pages/agents/agent-detail/agent-codex-pool-page").then((m) => ({ default: m.AgentCodexPoolPage })),
 );
-const ImportExportPage = lazyWithRetry(() =>
-  import("@/pages/import-export/import-export-page").then((m) => ({ default: m.ImportExportPage })),
+const OperationsPage = lazyWithRetry(() =>
+  import("@/pages/operations/operations-page").then((m) => ({ default: m.OperationsPage })),
 );
 const SessionsPage = lazyWithRetry(() =>
   import("@/pages/sessions/sessions-page").then((m) => ({ default: m.SessionsPage })),
@@ -72,14 +72,8 @@ const SetupPage = lazyWithRetry(() =>
 const PendingMessagesPage = lazyWithRetry(() =>
   import("@/pages/pending-messages/pending-messages-page").then((m) => ({ default: m.PendingMessagesPage })),
 );
-const MemoryPage = lazyWithRetry(() =>
-  import("@/pages/memory/memory-page").then((m) => ({ default: m.MemoryPage })),
-);
-const VaultPage = lazyWithRetry(() =>
-  import("@/pages/vault/vault-page").then((m) => ({ default: m.VaultPage })),
-);
-const KnowledgeGraphPage = lazyWithRetry(() =>
-  import("@/pages/knowledge-graph/knowledge-graph-page").then((m) => ({ default: m.KnowledgeGraphPage })),
+const KnowledgePage = lazyWithRetry(() =>
+  import("@/pages/knowledge/knowledge-page").then((m) => ({ default: m.KnowledgePage })),
 );
 const ContactsPage = lazyWithRetry(() =>
   import("@/pages/contacts/contacts-page").then((m) => ({ default: m.ContactsPage })),
@@ -101,9 +95,6 @@ const TenantsAdminPage = lazyWithRetry(() =>
 );
 const TenantDetailPage = lazyWithRetry(() =>
   import("@/pages/tenants-admin/tenant-detail-page").then((m) => ({ default: m.TenantDetailPage })),
-);
-const BackupRestorePage = lazyWithRetry(() =>
-  import("@/pages/backup-restore/backup-restore-page").then((m) => ({ default: m.BackupRestorePage })),
 );
 const TenantSelectorPage = lazyWithRetry(() =>
   import("@/pages/login/tenant-selector").then((m) => ({ default: m.TenantSelectorPage })),
@@ -151,8 +142,9 @@ export function AppRoutes() {
           <Route path={ROUTES.OVERVIEW} element={<OverviewPage />} />
           <Route path={ROUTES.CHAT_PATTERN} element={<ChatPage />} />
           <Route path={ROUTES.AGENTS} element={<AgentsPage key="list" />} />
-          <Route path={ROUTES.IMPORT_EXPORT} element={<RequireAdmin><ImportExportPage /></RequireAdmin>} />
-          <Route path={ROUTES.BACKUP_RESTORE} element={<RequireAdmin><BackupRestorePage /></RequireAdmin>} />
+          <Route path={ROUTES.OPERATIONS} element={<RequireAdmin><OperationsPage /></RequireAdmin>} />
+          <Route path={ROUTES.IMPORT_EXPORT} element={<RequireAdmin><Navigate to={`${ROUTES.OPERATIONS}?tab=import-export`} replace /></RequireAdmin>} />
+          <Route path={ROUTES.BACKUP_RESTORE} element={<RequireAdmin><Navigate to={`${ROUTES.OPERATIONS}?tab=backup-restore`} replace /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_CODEX_POOL} element={<RequireAdmin><AgentCodexPoolPage /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_DETAIL} element={<AgentsPage key="detail" />} />
           <Route path={ROUTES.SESSIONS} element={<SessionsPage key="list" />} />
@@ -185,9 +177,10 @@ export function AppRoutes() {
           <Route path={ROUTES.CONTACTS} element={<ContactsPage />} />
           <Route path={ROUTES.APPROVALS} element={<ApprovalsPage />} />
           <Route path={ROUTES.PENDING_MESSAGES} element={<PendingMessagesPage />} />
-          <Route path={ROUTES.MEMORY} element={<MemoryPage />} />
-          <Route path={ROUTES.VAULT} element={<VaultPage />} />
-          <Route path={ROUTES.KNOWLEDGE_GRAPH} element={<KnowledgeGraphPage />} />
+          <Route path={ROUTES.KNOWLEDGE} element={<KnowledgePage />} />
+          <Route path={ROUTES.MEMORY} element={<Navigate to={`${ROUTES.KNOWLEDGE}?tab=memory`} replace />} />
+          <Route path={ROUTES.VAULT} element={<Navigate to={`${ROUTES.KNOWLEDGE}?tab=vault`} replace />} />
+          <Route path={ROUTES.KNOWLEDGE_GRAPH} element={<Navigate to={`${ROUTES.KNOWLEDGE}?tab=graph`} replace />} />
         </Route>
 
         {/* Catch-all → overview */}

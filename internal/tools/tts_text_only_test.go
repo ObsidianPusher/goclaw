@@ -31,7 +31,7 @@ func TestTtsTool_TextOnlyErrorMappedToLocale(t *testing.T) {
 		wantSubstr string
 	}{
 		{locale: "en", wantSubstr: i18n.T("en", i18n.MsgTtsGeminiTextOnly)},
-		{locale: "vi", wantSubstr: i18n.T("vi", i18n.MsgTtsGeminiTextOnly)},
+		{locale: "zh", wantSubstr: i18n.T("zh", i18n.MsgTtsGeminiTextOnly)},
 	} {
 		t.Run("locale="+tc.locale, func(t *testing.T) {
 			mgr := audio.NewManager(audio.ManagerConfig{Primary: "gemini"})

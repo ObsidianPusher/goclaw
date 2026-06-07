@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { getInitialLanguage } from '../lib/constants'
 
 export type AppView = 'chat' | 'settings'
 export type SettingsTab = 'appearance' | 'providers' | 'agents' | 'channels' | 'mcp' | 'skills' | 'tools' | 'traces' | 'storage' | 'about'
@@ -33,7 +34,7 @@ export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
       theme: 'light',
-      locale: 'vi',
+      locale: getInitialLanguage(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       sidebarOpen: true,
       sidebarWidth: 260,

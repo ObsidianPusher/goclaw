@@ -196,6 +196,10 @@ func (l *Loop) makeInjectReminders(req *RunRequest) func(ctx context.Context, in
 
 func (l *Loop) makeBuildFilteredTools(req *RunRequest) func(state *pipeline.RunState) ([]providers.ToolDefinition, error) {
 	return func(state *pipeline.RunState) ([]providers.ToolDefinition, error) {
+		if state.Think.CachedToolDefs != nil && state.Think.CachedToolDefsIteration == state.Iteration {
+			return append([]providers.ToolDefinition(nil), state.Think.CachedToolDefs...), nil
+		}
+
 		// Load per-user MCP tools (Notion, etc.) into registry before filtering.
 		// Servers with require_user_credentials are deferred at startup and
 		// connected per-request here with the actual user's credentials.
@@ -216,7 +220,9 @@ func (l *Loop) makeBuildFilteredTools(req *RunRequest) func(state *pipeline.RunS
 				state.Messages.AppendPending(msg)
 			}
 		}
-		return toolDefs, nil
+		state.Think.CachedToolDefs = append([]providers.ToolDefinition(nil), toolDefs...)
+		state.Think.CachedToolDefsIteration = state.Iteration
+		return append([]providers.ToolDefinition(nil), toolDefs...), nil
 	}
 }
 

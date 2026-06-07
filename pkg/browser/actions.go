@@ -3,6 +3,8 @@ package browser
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -40,17 +42,23 @@ func (m *Manager) Type(ctx context.Context, targetID, ref, text string, opts Typ
 	}
 
 	// Focus the element first
-	_ = el.Click(proto.InputMouseButtonLeft, 1)
+	if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
+		return fmt.Errorf("focus element: %w", err)
+	}
 	time.Sleep(50 * time.Millisecond)
 
 	if opts.Slowly {
 		// Type character by character with delay
 		for _, ch := range text {
-			el.MustInput(string(ch))
+			if err := el.Input(string(ch)); err != nil {
+				return fmt.Errorf("type input: %w", err)
+			}
 			time.Sleep(50 * time.Millisecond)
 		}
 	} else {
-		el.MustInput(text)
+		if err := el.Input(text); err != nil {
+			return fmt.Errorf("type input: %w", err)
+		}
 	}
 
 	if opts.Submit {
@@ -87,6 +95,12 @@ func (m *Manager) Hover(ctx context.Context, targetID, ref string) error {
 
 // Wait waits for a condition on a page.
 func (m *Manager) Wait(ctx context.Context, targetID string, opts WaitOpts) error {
+	if _, ok := ctx.Deadline(); !ok && m.actionTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, m.actionTimeout)
+		defer cancel()
+	}
+
 	tenantID := tenantIDFromCtx(ctx)
 	m.mu.Lock()
 	page, err := m.getPageForTenant(targetID, tenantID)
@@ -107,40 +121,22 @@ func (m *Manager) Wait(ctx context.Context, targetID string, opts WaitOpts) erro
 
 	// Wait for text to appear
 	if opts.Text != "" {
-		return rod.Try(func() {
-			page.Timeout(30 * time.Second).MustElementR("*", opts.Text)
-		})
+		return waitForText(ctx, page, opts.Text)
 	}
 
 	// Wait for text to disappear
 	if opts.TextGone != "" {
-		timeout := time.After(30 * time.Second)
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-timeout:
-				return fmt.Errorf("timeout waiting for text %q to disappear", opts.TextGone)
-			case <-ticker.C:
-				has, _, _ := page.Has("*")
-				if !has {
-					return nil
-				}
-				el, err := page.ElementR("*", opts.TextGone)
-				if err != nil || el == nil {
-					return nil
-				}
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
+		return waitForTextGone(ctx, page, opts.TextGone)
 	}
 
 	// Wait for URL
 	if opts.URL != "" {
-		wait := page.WaitNavigation(proto.PageLifecycleEventNameLoad)
-		wait()
-		return nil
+		return waitForURL(ctx, page, opts.URL)
+	}
+
+	// Wait for a JavaScript predicate to become truthy.
+	if opts.Fn != "" {
+		return waitForJS(ctx, page, opts.Fn)
 	}
 
 	// Default: wait for page to stabilize
@@ -203,5 +199,69 @@ func mapKey(key string) input.Key {
 			return input.Key(key[0])
 		}
 		return input.Enter
+	}
+}
+
+func waitForText(ctx context.Context, page *rod.Page, text string) error {
+	pattern := regexp.QuoteMeta(text)
+	return waitUntil(ctx, 250*time.Millisecond, func() (bool, error) {
+		el, err := page.ElementR("*", pattern)
+		if err != nil || el == nil {
+			return false, nil
+		}
+		return true, nil
+	})
+}
+
+func waitForTextGone(ctx context.Context, page *rod.Page, text string) error {
+	pattern := regexp.QuoteMeta(text)
+	return waitUntil(ctx, 250*time.Millisecond, func() (bool, error) {
+		el, err := page.ElementR("*", pattern)
+		if err != nil || el == nil {
+			return true, nil
+		}
+		return false, nil
+	})
+}
+
+func waitForURL(ctx context.Context, page *rod.Page, want string) error {
+	return waitUntil(ctx, 250*time.Millisecond, func() (bool, error) {
+		info, err := page.Info()
+		if err != nil || info == nil {
+			return false, nil
+		}
+		current := info.URL
+		return current == want || strings.Contains(current, want), nil
+	})
+}
+
+func waitForJS(ctx context.Context, page *rod.Page, js string) error {
+	return waitUntil(ctx, 250*time.Millisecond, func() (bool, error) {
+		res, err := page.Eval(js)
+		if err != nil || res == nil {
+			return false, nil
+		}
+		return res.Value.Bool(), nil
+	})
+}
+
+func waitUntil(ctx context.Context, interval time.Duration, condition func() (bool, error)) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		ok, err := condition()
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
 	}
 }

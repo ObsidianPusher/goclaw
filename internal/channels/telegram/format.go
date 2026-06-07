@@ -375,7 +375,7 @@ func renderRow(cells []string, colWidths []int) string {
 // displayWidth returns the display width of a string, accounting for
 // East Asian wide characters (CJK), emoji, and other double-width glyphs.
 // Uses go-runewidth which implements Unicode East Asian Width properly,
-// unlike the naive utf8.RuneLen() approach which misclassifies Vietnamese
+// unlike the naive utf8.RuneLen() approach which misclassifies non-ASCII
 // diacritics (3-byte UTF-8 but single-width) as double-width.
 func displayWidth(s string) int {
 	return runewidth.StringWidth(s)

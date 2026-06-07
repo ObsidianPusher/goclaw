@@ -18,7 +18,7 @@ var defaultErrorMarkers = []string{
 	"tool error",
 	"service unavailable",
 	"technical issue",
-	// Vietnamese
+	// Non-ASCII
 	"vấn đề kỹ thuật",
 	"lỗi hệ thống",
 	"vấn đề hệ thống",

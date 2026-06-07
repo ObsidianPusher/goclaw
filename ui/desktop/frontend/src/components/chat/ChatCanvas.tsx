@@ -1,19 +1,24 @@
-import { useEffect, useRef, useCallback, useMemo } from 'react'
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChat } from '../../hooks/use-chat'
 import { useAgents } from '../../hooks/use-agents'
 import { ChatTopBar } from './ChatTopBar'
 import { MessageBubble } from './MessageBubble'
 import { ActivityIndicator } from './ActivityIndicator'
+import { ConfirmDialog } from '../common/ConfirmDialog'
 import { InputBar, type AttachedFile } from './InputBar'
 
 export function ChatCanvas() {
-  const { t } = useTranslation('common')
-  const { messages, isRunning, activity, sendMessage, abort } = useChat()
+  const { t: commonT } = useTranslation('common')
+  const { t: desktopT } = useTranslation('desktop')
+  const { messages, isRunning, activity, sendMessage, abort, deleteMessageThread } = useChat()
   const { selectedAgent } = useAgents()
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollAreaRef = useRef<HTMLDivElement>(null)
   const userScrolledUp = useRef(false)
+  const [draftText, setDraftText] = useState<string | undefined>(undefined)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string } | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
 
   // Find last assistant message ID for streaming cursor
   const lastAssistantId = useMemo(() => {
@@ -39,8 +44,30 @@ export function ChatCanvas() {
   const handleSend = useCallback((text: string, files?: AttachedFile[]) => {
     if (!selectedAgent) return
     userScrolledUp.current = false
+    setDraftText(undefined)
     sendMessage(text, selectedAgent.id, files)
   }, [selectedAgent, sendMessage])
+
+  const handleEditPrompt = useCallback((text: string) => {
+    setDraftText(text)
+    userScrolledUp.current = false
+    scrollAreaRef.current?.scrollTo({ top: scrollAreaRef.current.scrollHeight, behavior: 'smooth' })
+  }, [])
+
+  const handleDeletePrompt = useCallback((message: { id: string; content: string }) => {
+    setDeleteTarget({ id: message.id })
+  }, [])
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteTarget) return
+    setDeleteLoading(true)
+    try {
+      await deleteMessageThread(deleteTarget.id)
+      setDeleteTarget(null)
+    } finally {
+      setDeleteLoading(false)
+    }
+  }, [deleteMessageThread, deleteTarget])
 
   const handleStop = useCallback(() => {
     abort()
@@ -64,7 +91,7 @@ export function ChatCanvas() {
             {!selectedAgent && (
               <div className="flex flex-col items-center justify-center py-20">
                 <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin mb-3" />
-                <p className="text-sm text-text-muted">{t('loading')}</p>
+                <p className="text-sm text-text-muted">{commonT('loading')}</p>
               </div>
             )}
             {selectedAgent && !hasMessages && <EmptyState agentName={selectedAgent.name} onSuggestion={handleSend} />}
@@ -74,6 +101,8 @@ export function ChatCanvas() {
                 key={msg.id}
                 message={msg}
                 isStreaming={isRunning && msg.id === lastAssistantId}
+                onEditPrompt={(m) => handleEditPrompt(m.content)}
+                onDeletePrompt={handleDeletePrompt}
               />
             ))}
 
@@ -91,9 +120,22 @@ export function ChatCanvas() {
           onStop={handleStop}
           disabled={!selectedAgent}
           isRunning={isRunning}
-          placeholder={selectedAgent ? t('sendMessage') : t('selectAgent')}
+          placeholder={selectedAgent ? commonT('sendMessage') : commonT('selectAgent')}
+          draftText={draftText}
+          onDraftConsumed={() => setDraftText(undefined)}
         />
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}
+        title={desktopT('chat.deleteQuestion')}
+        description={desktopT('chat.deleteQuestionDescription')}
+        confirmLabel={commonT('delete')}
+        variant="destructive"
+        onConfirm={handleConfirmDelete}
+        loading={deleteLoading}
+      />
     </div>
   )
 }

@@ -48,9 +48,8 @@ func parseTTL(s string) time.Duration {
 }
 
 // Execute checks history tokens against budget, prunes/compacts as needed.
-func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
+func (s *PruneStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	s.result = Continue
-
 	// Compute budget using the effective context window for this run's model.
 	// ContextStage resolves EffectiveContextWindow once per run via ModelRegistry;
 	// if zero (unknown model, registry not wired) fall back to the pipeline-wide
@@ -73,7 +72,7 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
 		budget = shareBudget
 	}
 	if budget <= 0 {
-		return nil // no history budget, nothing to prune
+		return Continue, nil // no history budget, nothing to prune
 	}
 	state.Prune.HistoryBudget = budget
 
@@ -84,7 +83,7 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
 
 	softThreshold := budget * 70 / 100
 	if historyTokens <= softThreshold {
-		return nil // under budget, no action needed
+		return Continue, nil // under budget, no action needed
 	}
 
 	sessionKey := state.Input.SessionKey
@@ -101,7 +100,7 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
 				touch := s.deps.GetCacheTouch(sessionKey)
 				if !touch.IsZero() && time.Since(touch) < ttl {
 					if historyTokens <= budget {
-						return nil // cache still live, below hard budget — preserve prefix
+						return Continue, nil // cache still live, below hard budget — preserve prefix
 					}
 					// Over hard budget despite live cache — safety valve: skip soft prune,
 					// fall through to compaction only.
@@ -179,24 +178,24 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
 	}
 
 	if historyTokens <= budget {
-		return nil // under budget after soft prune
+		return Continue, nil // under budget after soft prune
 	}
 
 	// Phase 2: compaction — flush memories first, then compact
 	if !state.Compact.MemoryFlushedThisCycle && s.memoryFlush != nil {
-		if err := s.memoryFlush.Execute(ctx, state); err != nil {
+		if _, err := s.memoryFlush.Execute(ctx, state); err != nil {
 			slog.Warn("prune: memory flush error", "err", err)
 		}
 		state.Compact.MemoryFlushedThisCycle = true
 	}
 
 	if s.deps.CompactMessages == nil {
-		return nil // no compaction available
+		return Continue, nil // no compaction available
 	}
 
 	compacted, err := s.deps.CompactMessages(ctx, state.Messages.History(), state.Model)
 	if err != nil {
-		return fmt.Errorf("compact messages: %w", err)
+		return AbortRun, fmt.Errorf("compact messages: %w", err)
 	}
 	state.Messages.ReplaceHistory(compacted)
 	if s.deps.PersistHistorySnapshot != nil && sessionKey != "" {
@@ -215,9 +214,10 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) error {
 	if historyTokens > budget {
 		slog.Warn("still over budget after compaction", "tokens", historyTokens, "budget", budget)
 		s.result = AbortRun
+		return AbortRun, nil
 	}
 
-	return nil
+	return Continue, nil
 }
 
 // countHistory counts history + pending tokens via TokenCounter.

@@ -9,6 +9,43 @@ import (
 	"testing"
 )
 
+func TestNormalizeRef(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "e1", want: "e1"},
+		{raw: "@e2", want: "e2"},
+		{raw: "ref=e3", want: "e3"},
+		{raw: "  e4  ", want: "e4"},
+		{raw: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		if got := NormalizeRef(tt.raw); got != tt.want {
+			t.Fatalf("NormalizeRef(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestRefStoreCopiesStoredRefs(t *testing.T) {
+	rs := NewRefStore()
+	input := map[string]RoleRef{
+		"e1": {Role: "button", Name: "Submit", Nth: 0, BackendNodeID: 1},
+	}
+
+	rs.Store("tab-1", input)
+	input["e1"] = RoleRef{Role: "link", Name: "Changed", Nth: 9, BackendNodeID: 9}
+
+	got, ok := rs.Resolve("tab-1", "e1")
+	if !ok {
+		t.Fatal("Resolve returned false for stored ref")
+	}
+	if got.Role != "button" || got.Name != "Submit" || got.BackendNodeID != 1 {
+		t.Fatalf("stored ref was mutated through caller map: %+v", got)
+	}
+}
+
 // --- resolveToIPv4 ---
 
 func TestResolveToIPv4_IPLiteral(t *testing.T) {

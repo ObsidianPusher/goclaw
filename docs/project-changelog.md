@@ -22,7 +22,7 @@ Implementation is evidence-backed against the native ChatGPT Responses API event
 
 **i18n**
 
-- 1 UI key (`imageGenDownloadName`) in `ui/web/src/i18n/locales/{en,vi,zh}/chat.json` — download filename for generated images.
+- 1 UI key (`imageGenDownloadName`) in `ui/web/src/i18n/locales/{en,zh}/chat.json` — download filename for generated images.
 
 **Tests**
 
@@ -73,7 +73,7 @@ Implementation is evidence-backed against the native ChatGPT Responses API event
 
 **i18n**
 
-- New key `MsgTtsGeminiTextOnly` in EN/VI/ZH catalogs for HTTP 422 + agent-tool ForLLM mapping.
+- New key `MsgTtsGeminiTextOnly` in EN/ZH catalogs for HTTP 422 + agent-tool ForLLM mapping.
 
 **Code**
 
@@ -124,9 +124,9 @@ Implementation is evidence-backed against the native ChatGPT Responses API event
 
 **i18n**
 
-- Backend sentinel error keys (`MsgTtsGeminiInvalidVoice`, `MsgTtsGeminiInvalidModel`, `MsgTtsGeminiSpeakerLimit`, `MsgTtsParamOutOfRange`, `MsgTtsParamDependsOn`, `MsgTtsMiniMaxVoicesFailed`) in all 3 catalogs (EN/VI/ZH).
+- Backend sentinel error keys (`MsgTtsGeminiInvalidVoice`, `MsgTtsGeminiInvalidModel`, `MsgTtsGeminiSpeakerLimit`, `MsgTtsParamOutOfRange`, `MsgTtsParamDependsOn`, `MsgTtsMiniMaxVoicesFailed`) in both catalogs (EN/ZH).
 - HTTP 422 responses for Gemini sentinel errors now use `i18n.T(locale, key, args...)` — locale from `Accept-Language` header.
-- ~80 param `label`/`help` keys across web + desktop locale files (EN/VI/ZH); parity enforced by `ui/web/src/__tests__/i18n-tts-key-parity.test.ts`.
+- ~80 param `label`/`help` keys across web + desktop locale files (EN/ZH); parity enforced by `ui/web/src/__tests__/i18n-tts-key-parity.test.ts`.
 
 **Security**
 

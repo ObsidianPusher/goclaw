@@ -166,7 +166,6 @@ var minimaxParams = []audio.ParamSchema{
 			{Value: "Turkish", Label: "Turkish"},
 			{Value: "Dutch", Label: "Dutch"},
 			{Value: "Ukrainian", Label: "Ukrainian"},
-			{Value: "Vietnamese", Label: "Vietnamese"},
 			{Value: "Indonesian", Label: "Indonesian"},
 			{Value: "Italian", Label: "Italian"},
 			{Value: "Korean", Label: "Korean"},

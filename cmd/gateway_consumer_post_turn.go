@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
@@ -159,23 +160,22 @@ func resolveTeamTaskOutcome(
 		_ = deps.TeamStore.RenewTaskLock(ctx, meta.TaskID, meta.TeamID)
 		slog.Info("post-turn: task submitted for review", "task_id", meta.TaskID)
 
-	case outcome.Result != nil && outcome.Result.LoopKilled:
-		// Loop detector killed the run → auto-fail instead of auto-complete.
-		// The agent was terminated (not stuck in_progress) — mark as failed
-		// so the leader sees clear failure signal and can retry directly.
+	case outcome.Result != nil && (runstatus.IsFailure(outcome.Result.Status) || outcome.Result.LoopKilled):
+		// Terminal failed/timed_out runs should auto-fail instead of auto-complete.
+		// LoopKilled is kept as a compatibility fallback until all call sites rely on Status.
 		failMsg := outcome.Result.Content
 		if failMsg == "" {
-			failMsg = "Agent run terminated by loop detector"
+			failMsg = "Agent run ended in terminal failure state"
 		}
 		if err := deps.TeamStore.FailTask(ctx, meta.TaskID, meta.TeamID, failMsg); err != nil {
-			slog.Warn("auto-fail: FailTask error (loop kill)", "task_id", meta.TaskID, "error", err)
+			slog.Warn("auto-fail: FailTask error", "task_id", meta.TaskID, "status", outcome.Result.Status, "error", err)
 		} else {
 			bus.BroadcastForTenant(deps.MsgBus, protocol.EventTeamTaskFailed, store.TenantIDFromContext(ctx), tools.BuildTaskEventPayload(
 				meta.TeamID.String(), meta.TaskID.String(),
 				store.TeamTaskStatusFailed,
-				"system", "loop_detector",
+				"system", string(outcome.Result.Status),
 				tools.WithTaskInfo(taskNumber, taskSubject),
-				tools.WithReason("loop_detector_kill"),
+				tools.WithReason(string(outcome.Result.Status)),
 				tools.WithChannel(taskChannel),
 				tools.WithChatID(taskChatID),
 				tools.WithPeerKind(taskPeerKind),
@@ -183,8 +183,8 @@ func resolveTeamTaskOutcome(
 				tools.WithTimestamp(now),
 			))
 		}
-		slog.Warn("post-turn: loop detector killed member run",
-			"task_id", meta.TaskID, "agent", toAgent)
+		slog.Warn("post-turn: member run failed",
+			"task_id", meta.TaskID, "agent", toAgent, "status", outcome.Result.Status)
 
 	default:
 		// Agent turn ended without terminal action — auto-complete.

@@ -32,6 +32,7 @@ func consumeInboundMessages(ctx context.Context, msgBus *bus.MessageBus, agents 
 	// Inbound message deduplication (matching TS src/infra/dedupe.ts + inbound-dedupe.ts).
 	// TTL=20min, max=5000 entries — prevents webhook retries / double-taps from duplicating agent runs.
 	dedupe := bus.NewDedupeCache(20*time.Minute, 5000)
+	finalDeliveryGuard := bus.NewDedupeCache(30*time.Minute, 10000)
 
 	// Per-session announce serialization: prevents concurrent announce runs from
 	// reading stale session history. Without this, Announce #2 can start while
@@ -57,6 +58,7 @@ func consumeInboundMessages(ctx context.Context, msgBus *bus.MessageBus, agents 
 		PostTurn:         postTurn,
 		QuotaChecker:     quotaChecker,
 		ContactCollector: contactCollector,
+		FinalDeliveries:  finalDeliveryGuard,
 		SubagentMgr:      subagentMgr,
 		GetAnnounceMu:    getAnnounceMu,
 	}

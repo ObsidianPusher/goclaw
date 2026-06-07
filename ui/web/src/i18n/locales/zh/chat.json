@@ -1,12 +1,14 @@
 {
   "contextUsage": {
-    "tooltip": "{{used}} / {{max}} tokens ({{percent}}%) · 压缩 {{compactions}} 次 · 最近：{{lastCompact}}",
+    "tooltip": "当前上下文：{{used}} / {{max}} tokens ({{percent}}%) · 压缩 {{compactions}} 次 · 最近：{{lastCompact}}",
     "never": "无"
   },
   "empty": {
     "description": "发送消息开始与Agent对话。",
     "title": "开始对话"
   },
+  "deleteQuestion": "删除提问",
+  "deleteQuestionDescription": "确认删除这条提问及其对应回复？",
   "forwardedFrom": "转发自",
   "media": {
     "animation": "动画",

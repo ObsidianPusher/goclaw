@@ -231,7 +231,7 @@ func resolveFilePath(rawPath, workspace string) (string, bool) {
 
 	if workspace != "" && looksLikeWorkspaceRelativePath(cleaned) {
 		joined := filepath.Clean(filepath.Join(workspace, strings.TrimPrefix(cleaned, string(filepath.Separator))))
-		if !isWithinRoot(joined, workspace) {
+		if !pathInsideRoot(joined, workspace) {
 			return "", false
 		}
 		return joined, true
@@ -244,7 +244,7 @@ func resolveFilePath(rawPath, workspace string) (string, bool) {
 		return "", false
 	}
 	joined := filepath.Clean(filepath.Join(workspace, cleaned))
-	if !isWithinRoot(joined, workspace) {
+	if !pathInsideRoot(joined, workspace) {
 		return "", false
 	}
 	return joined, true
@@ -262,16 +262,6 @@ func canonicalFileURLPath(absPath string) string {
 		return "/v1/files/" + filepath.ToSlash(clean)
 	}
 	return "/v1/files/" + strings.TrimPrefix(filepath.ToSlash(clean), "/")
-}
-
-func isWithinRoot(path, root string) bool {
-	if path == "" || root == "" {
-		return false
-	}
-	sep := string(filepath.Separator)
-	rootClean := filepath.Clean(root)
-	pathClean := filepath.Clean(path)
-	return pathClean == rootClean || strings.HasPrefix(pathClean, rootClean+sep)
 }
 
 func isWindowsDrivePath(path string) bool {

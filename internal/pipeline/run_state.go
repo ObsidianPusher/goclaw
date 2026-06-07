@@ -5,6 +5,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/workspace"
 )
 
@@ -37,6 +38,7 @@ type RunState struct {
 	Iteration int
 	RunID     string
 	ExitCode  StageResult
+	Status    runstatus.Status
 }
 
 // NewRunState creates a RunState with identity fields set.
@@ -66,6 +68,28 @@ func (rs *RunState) BuildResult() *RunResult {
 		Deliverables:   rs.Tool.Deliverables,
 		BlockReplies:   rs.Observe.BlockReplies,
 		LastBlockReply: rs.Observe.LastBlockReply,
+		Status:         rs.resolveStatus(),
+	}
+}
+
+func (rs *RunState) resolveStatus() runstatus.Status {
+	if rs.Status != "" {
+		return rs.Status
+	}
+	switch {
+	case rs.Tool.LoopKilled:
+		return runstatus.Failed
+	case rs.Observe.FinalContent == "" && len(rs.Tool.MediaResults) == 0:
+		return runstatus.Blocked
+	case rs.Observe.BlockReplies > 0 &&
+		rs.Observe.FinalContent != "" &&
+		rs.Observe.FinalContent == rs.Observe.LastBlockReply &&
+		len(rs.Tool.MediaResults) == 0:
+		return runstatus.Blocked
+	case rs.ExitCode == AbortRun:
+		return runstatus.Failed
+	default:
+		return runstatus.Completed
 	}
 }
 

@@ -45,7 +45,11 @@ func (h *AgentsHandler) handleExportPreview(w http.ResponseWriter, r *http.Reque
 	if ag.Workspace != "" {
 		wsPath := config.ExpandHome(ag.Workspace)
 		if info, statErr := os.Stat(wsPath); statErr == nil && info.IsDir() {
-			filepath.WalkDir(wsPath, func(_ string, d fs.DirEntry, _ error) error { //nolint:errcheck
+			if walkErr := filepath.WalkDir(wsPath, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					slog.Warn("agents.export.preview walk error", "path", path, "error", err)
+					return nil
+				}
 				if d.IsDir() || strings.HasPrefix(d.Name(), ".") || d.Type()&fs.ModeSymlink != 0 {
 					return nil
 				}
@@ -53,7 +57,9 @@ func (h *AgentsHandler) handleExportPreview(w http.ResponseWriter, r *http.Reque
 					workspaceFiles++
 				}
 				return nil
-			})
+			}); walkErr != nil {
+				slog.Warn("agents.export.preview workspace walk failed", "path", wsPath, "error", walkErr)
+			}
 		}
 	}
 

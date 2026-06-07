@@ -75,14 +75,14 @@ func TestBuildRecallQuery_TrimsWhitespace(t *testing.T) {
 }
 
 // TestBuildRecallQuery_UnicodeSafeTailClip verifies rune-safe truncation for
-// Vietnamese / Chinese input. Byte-wise slicing would produce invalid UTF-8 at
+// Chinese / mixed input. Byte-wise slicing would produce invalid UTF-8 at
 // multi-byte rune boundaries — embedding models on that garbage return lower
 // quality matches, defeating Phase 9's whole point.
 func TestBuildRecallQuery_UnicodeSafeTailClip(t *testing.T) {
-	// 500 Vietnamese tiếng Việt runes (each char = 2-3 bytes)
-	viChar := "ế" // 3 bytes in UTF-8
-	ctx := strings.Repeat(viChar, 500)
-	msg := "câu hỏi"
+	// 500 Chinese runes (each char = 3 bytes)
+	zhChar := "界" // 3 bytes in UTF-8
+	ctx := strings.Repeat(zhChar, 500)
+	msg := "question"
 	got := buildRecallQuery(msg, ctx)
 	// The result must contain valid UTF-8 — no half-runes at the clip boundary.
 	// If the clip cut a rune, the resulting string would contain 0xEF 0xBF 0xBD
@@ -90,9 +90,9 @@ func TestBuildRecallQuery_UnicodeSafeTailClip(t *testing.T) {
 	if !strings.Contains(got, msg) {
 		t.Errorf("message missing from result, got %q", got)
 	}
-	// Must still contain the Vietnamese marker char
-	if !strings.Contains(got, viChar) {
-		t.Errorf("vietnamese context missing, got %q", got)
+	// Must still contain the marker char
+	if !strings.Contains(got, zhChar) {
+		t.Errorf("context marker missing, got %q", got)
 	}
 	// Every rune must be valid (conversion round-trip)
 	for _, r := range got {

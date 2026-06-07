@@ -14,15 +14,39 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
+// refreshPagesLocked returns the current page list, reconnecting once for remote Chrome if needed.
+// Must be called with m.mu held.
+func (m *Manager) refreshPagesLocked() ([]*rod.Page, error) {
+	if m.browser == nil {
+		return nil, fmt.Errorf("browser not running")
+	}
+
+	pages, err := m.browser.Pages()
+	if err == nil {
+		return pages, nil
+	}
+
+	if m.remoteURL == "" {
+		return nil, fmt.Errorf("list pages: %w", err)
+	}
+
+	if reconnErr := m.reconnectLocked(); reconnErr != nil {
+		return nil, fmt.Errorf("list pages: %w (reconnect also failed: %v)", err, reconnErr)
+	}
+	m.logger.Info("auto-reconnected to remote Chrome")
+
+	pages, err = m.browser.Pages()
+	if err != nil {
+		return nil, fmt.Errorf("list pages after reconnect: %w", err)
+	}
+	return pages, nil
+}
+
 // reconnectLocked re-establishes the CDP connection to a remote Chrome.
 // Must be called with m.mu held. Only works when remoteURL is set.
 func (m *Manager) reconnectLocked() error {
 	m.closeTenantContextsLocked()
-	m.browser = nil
-	m.pages = make(map[string]*rod.Page)
-	m.console = make(map[string][]ConsoleMessage)
-	m.pageTenants = make(map[string]string)
-	m.pageLastUsed = make(map[string]time.Time)
+	m.resetBrowserStateLocked()
 	m.refs = NewRefStore()
 
 	controlURL, err := resolveRemoteCDP(m.remoteURL)
@@ -54,21 +78,9 @@ func (m *Manager) getPage(targetID string) (*rod.Page, error) {
 	}
 
 	// Refresh page list from browser
-	pages, err := m.browser.Pages()
+	pages, err := m.refreshPagesLocked()
 	if err != nil {
-		// Connection dead — try auto-reconnect for remote Chrome
-		if m.remoteURL != "" {
-			if reconnErr := m.reconnectLocked(); reconnErr != nil {
-				return nil, fmt.Errorf("list pages: %w (reconnect also failed: %v)", err, reconnErr)
-			}
-			m.logger.Info("auto-reconnected to remote Chrome")
-			pages, err = m.browser.Pages()
-			if err != nil {
-				return nil, fmt.Errorf("list pages after reconnect: %w", err)
-			}
-		} else {
-			return nil, fmt.Errorf("list pages: %w", err)
-		}
+		return nil, err
 	}
 
 	// Update cache

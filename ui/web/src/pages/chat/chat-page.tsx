@@ -12,6 +12,7 @@ import { ChatInput, type AttachedFile } from "@/components/chat/chat-input";
 import { ChatTopBar } from "@/components/chat/chat-top-bar";
 import { DropZone } from "@/components/chat/drop-zone";
 import { AgentPickerPrompt } from "@/components/chat/agent-picker-prompt";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useChatSessions } from "./hooks/use-chat-sessions";
 import { useChatMessages } from "./hooks/use-chat-messages";
 import { useChatSend } from "./hooks/use-chat-send";
@@ -19,6 +20,7 @@ import { isOwnSession, parseSessionKey } from "@/lib/session-key";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { Events } from "@/api/protocol";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
+import type { ChatMessage } from "@/types/chat";
 
 export function ChatPage() {
   const { t } = useTranslation(["chat", "sidebar"]);
@@ -33,6 +35,9 @@ export function ChatPage() {
 
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [files, setFiles] = useState<AttachedFile[]>([]);
+  const [draftMessage, setDraftMessage] = useState<string | undefined>(undefined);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string } | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // sessionKey derived from URL — single source of truth, no separate state
   const sessionKey = urlSessionKey ?? "";
@@ -83,6 +88,7 @@ export function ChatPage() {
     sessionUsage,
     expectRun,
     addLocalMessage,
+    deleteMessageThread,
   } = useChatMessages(sessionKey, agentId);
 
   const refreshTimersRef = useRef<number[]>([]);
@@ -185,6 +191,7 @@ export function ChatPage() {
         navigate(`/chat/${encodeURIComponent(key)}`, { replace: true });
       }
       send(message, key, sendFiles);
+      setDraftMessage(undefined);
       setScrollTrigger((n) => n + 1);
     },
     [sessionKey, send, buildNewSessionKey, navigate],
@@ -193,6 +200,27 @@ export function ChatPage() {
   const handleDropFiles = useCallback((dropped: File[]) => {
     setFiles((prev) => [...prev, ...dropped.map((f) => ({ file: f }))]);
   }, []);
+
+  const handleEditPrompt = useCallback((message: { content: string }) => {
+    setDraftMessage(message.content);
+    setFiles([]);
+  }, []);
+
+  const handleDeletePrompt = useCallback((message: ChatMessage) => {
+    if (!message.id) return;
+    setDeleteTarget({ id: message.id });
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteTarget) return;
+    setDeleteLoading(true);
+    try {
+      await deleteMessageThread(deleteTarget.id);
+      setDeleteTarget(null);
+    } finally {
+      setDeleteLoading(false);
+    }
+  }, [deleteMessageThread, deleteTarget]);
 
   const handleAbort = useCallback(() => {
     abort(sessionKey);
@@ -318,10 +346,12 @@ export function ChatPage() {
                     isRunning={isRunning}
                     isBusy={isBusy}
                     loading={messagesLoading}
-                    scrollTrigger={scrollTrigger}
-                  />
-                </div>
-              </DropZone>
+                  scrollTrigger={scrollTrigger}
+                  onEditPrompt={handleEditPrompt}
+                  onDeletePrompt={handleDeletePrompt}
+                />
+              </div>
+            </DropZone>
 
               {!isOwn ? (
                 <div className="border-t border-border/60 bg-background/70 px-2.5 py-2.5 sm:px-3 sm:py-3">
@@ -344,12 +374,25 @@ export function ChatPage() {
                   disabled={!connected}
                   files={files}
                   onFilesChange={setFiles}
+                  draftMessage={draftMessage}
+                  onDraftConsumed={() => setDraftMessage(undefined)}
                 />
               )}
             </div>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+        title={t("deleteQuestion")}
+        description={t("deleteQuestionDescription")}
+        confirmLabel={t("delete")}
+        variant="destructive"
+        onConfirm={handleConfirmDelete}
+        loading={deleteLoading}
+      />
 
     </div>
   );

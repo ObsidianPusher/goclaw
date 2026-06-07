@@ -86,6 +86,21 @@ export function useAgentDetail(agentId: string | undefined) {
     [agentId, http, invalidate],
   );
 
+  const patchOtherConfig = useCallback(
+    async (merge: Record<string, unknown>, remove: string[] = []) => {
+      if (!agentId) return;
+      try {
+        await http.patch(`/v1/agents/${agentId}/other-config`, { merge, remove });
+        await invalidate();
+        toast.success(i18n.t("agents:toast.updated"));
+      } catch (err) {
+        toast.error(i18n.t("agents:toast.updateFailed"), userFriendlyError(err));
+        throw err;
+      }
+    },
+    [agentId, http, invalidate],
+  );
+
   const getFile = useCallback(
     async (name: string): Promise<BootstrapFile | null> => {
       if (!agent || !ws.isConnected) return null;
@@ -136,5 +151,5 @@ export function useAgentDetail(agentId: string | undefined) {
     queryClient.invalidateQueries({ queryKey: queryKeys.agents.all });
   }, [agentId, http, queryClient]);
 
-  return { agent, files, loading, updateAgent, getFile, setFile, regenerateAgent, resummonAgent, deleteAgent, refresh: invalidate };
+  return { agent, files, loading, updateAgent, patchOtherConfig, getFile, setFile, regenerateAgent, resummonAgent, deleteAgent, refresh: invalidate };
 }

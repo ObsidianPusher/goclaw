@@ -11,14 +11,14 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// buildVietnameseFixtureMessages constructs n synthetic messages with Vietnamese UTF-8
+// buildUnicodeFixtureMessages constructs n synthetic messages with multilingual UTF-8
 // content (~300 runes each) to exercise the multi-byte heuristic path.
 // Returns messages as a []map[string]string suitable for JSON encoding if needed,
 // but here we use the in-memory store API directly.
-func buildVietnameseMessages(n int) []string {
-	// ~300-rune Vietnamese segment (uses 3-byte UTF-8 chars for diacritics).
+func buildUnicodeMessages(n int) []string {
+	// ~300-rune multilingual segment (uses 3-byte UTF-8 chars for non-ASCII content).
 	segment := strings.Repeat(
-		"Xin chào! Đây là nội dung kiểm tra với ký tự tiếng Việt đặc biệt: ắ ặ ầ ẩ ầ ậ ề ể ễ ệ. ",
+		"Hello! 这是用于回归测试的多语言内容，包含中文和标点。 ",
 		10,
 	)
 	runes := []rune(segment)
@@ -37,7 +37,7 @@ func buildVietnameseMessages(n int) []string {
 // then evicts cache and verifies GetLastPromptTokens still restores calibration data from DB.
 //
 // This is an end-to-end integration test for Phase 02 (metadata persistence) using a
-// Vietnamese UTF-8 fixture to match trace-019dab16 characteristics.
+// multilingual UTF-8 fixture to match trace-019dab16 characteristics.
 func TestSessionDisplayTokens_Integration_SQLite(t *testing.T) {
 	db := openTestDB(t)
 	if err := EnsureSchema(db); err != nil {
@@ -54,7 +54,7 @@ func TestSessionDisplayTokens_Integration_SQLite(t *testing.T) {
 
 	// Persist a compacted session footprint but also store a stale high-watermark
 	// last_prompt_tokens value to verify ListPagedRich no longer shows stale usage.
-	msgs := buildVietnameseMessages(3)
+	msgs := buildUnicodeMessages(3)
 	sessionJSON := `[` +
 		`{"role":"user","content":"` + msgs[0] + `"},` +
 		`{"role":"assistant","content":"` + msgs[1] + `"},` +

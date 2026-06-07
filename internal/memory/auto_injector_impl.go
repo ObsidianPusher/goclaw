@@ -3,9 +3,12 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -13,14 +16,28 @@ import (
 
 // pgAutoInjector implements AutoInjector backed by the unified memory search chain.
 type pgAutoInjector struct {
-	memStore     store.MemoryStore
+	memStore      store.MemoryStore
 	episodicStore store.EpisodicStore
-	metricsStore store.EvolutionMetricsStore // nil = metrics disabled
+	metricsStore  store.EvolutionMetricsStore // nil = metrics disabled
+	cacheMu       sync.Mutex
+	cache         map[string]cachedInjectResult
 }
+
+type cachedInjectResult struct {
+	result   InjectResult
+	cachedAt time.Time
+}
+
+const autoInjectCacheTTL = 20 * time.Second
 
 // NewAutoInjector creates an AutoInjector backed by unified memory search.
 func NewAutoInjector(ms store.MemoryStore, es store.EpisodicStore, metrics store.EvolutionMetricsStore) AutoInjector {
-	return &pgAutoInjector{memStore: ms, episodicStore: es, metricsStore: metrics}
+	return &pgAutoInjector{
+		memStore:      ms,
+		episodicStore: es,
+		metricsStore:  metrics,
+		cache:         make(map[string]cachedInjectResult),
+	}
 }
 
 // Inject searches unified memory results and formats a prompt section.
@@ -40,6 +57,10 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 	if threshold <= 0 {
 		threshold = 0.3
 	}
+	maxTokens := params.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 200
+	}
 
 	// Phase 9: context-aware recall. When the caller supplied RecentContext,
 	// build a richer search query that captures conversational intent. Without
@@ -47,6 +68,10 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 	// topic under discussion. With it, the query embedding captures the
 	// follow-up semantics and returns materially better matches.
 	searchQuery := buildRecallQuery(params.UserMessage, params.RecentContext)
+	cacheKey := buildAutoInjectCacheKey(params, searchQuery, maxEntries, maxTokens, threshold)
+	if cached, ok := a.getCachedInjectResult(cacheKey); ok {
+		return cached, nil
+	}
 
 	results, err := UnifiedSearch(
 		ctx,
@@ -70,7 +95,9 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 
 	// Build prompt section from L0 abstracts
 	var sb strings.Builder
-	sb.WriteString("## Memory Context\n\nRelevant memories from past sessions (use memory_search for details):\n")
+	header := "## Memory Context\n\nRelevant memories from past sessions (use memory_search for details):\n"
+	sb.WriteString(header)
+	usedTokens := approxTokenCount(header)
 
 	injected := 0
 	var topScore float64
@@ -81,10 +108,21 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 		if r.Snippet == "" {
 			continue
 		}
-		sb.WriteString("- ")
-		sb.WriteString(r.Snippet)
-		sb.WriteString("\n")
+		linePrefix := "- "
+		lineSuffix := "\n"
+		remaining := maxTokens - usedTokens - approxTokenCount(linePrefix) - approxTokenCount(lineSuffix)
+		if remaining <= 0 {
+			break
+		}
+		snippet := clipTextToApproxTokens(strings.TrimSpace(r.Snippet), remaining)
+		if snippet == "" {
+			break
+		}
+		sb.WriteString(linePrefix)
+		sb.WriteString(snippet)
+		sb.WriteString(lineSuffix)
 		injected++
+		usedTokens += approxTokenCount(linePrefix) + approxTokenCount(snippet) + approxTokenCount(lineSuffix)
 		if r.Score > topScore {
 			topScore = r.Score
 		}
@@ -100,6 +138,7 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 		Injected:   injected,
 		TopScore:   topScore,
 	}
+	a.setCachedInjectResult(cacheKey, result)
 
 	// Record retrieval metric non-blocking (best-effort).
 	a.recordRetrievalMetric(params, result)
@@ -140,4 +179,99 @@ func (a *pgAutoInjector) recordRetrievalMetric(params InjectParams, result *Inje
 			slog.Debug("evolution.metric.auto_inject_failed", "error", err)
 		}
 	}()
+}
+
+func clipTextToApproxTokens(text string, maxTokens int) string {
+	text = strings.TrimSpace(text)
+	if text == "" || maxTokens <= 0 {
+		return ""
+	}
+	if approxTokenCount(text) <= maxTokens {
+		return text
+	}
+	runes := []rune(text)
+	lo, hi := 0, len(runes)
+	best := ""
+	for lo < hi {
+		mid := (lo + hi) / 2
+		candidate := strings.TrimSpace(string(runes[:mid]))
+		if candidate == "" {
+			lo = mid + 1
+			continue
+		}
+		withEllipsis := candidate + "..."
+		if approxTokenCount(withEllipsis) <= maxTokens {
+			best = withEllipsis
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return best
+}
+
+func approxTokenCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	asciiRunes := 0
+	otherRunes := 0
+	for _, r := range text {
+		switch {
+		case unicode.IsSpace(r):
+		case r <= unicode.MaxASCII:
+			asciiRunes++
+		default:
+			otherRunes++
+		}
+	}
+	tokens := otherRunes + (asciiRunes+3)/4
+	if tokens == 0 {
+		return 1
+	}
+	return tokens
+}
+
+func buildAutoInjectCacheKey(params InjectParams, searchQuery string, maxEntries, maxTokens int, threshold float64) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%.4f",
+		params.AgentID,
+		params.UserID,
+		searchQuery,
+		maxEntries,
+		maxTokens,
+		threshold,
+	)
+}
+
+func (a *pgAutoInjector) getCachedInjectResult(key string) (*InjectResult, bool) {
+	a.cacheMu.Lock()
+	defer a.cacheMu.Unlock()
+	entry, ok := a.cache[key]
+	if !ok {
+		return nil, false
+	}
+	if time.Since(entry.cachedAt) > autoInjectCacheTTL {
+		delete(a.cache, key)
+		return nil, false
+	}
+	result := entry.result
+	return &result, true
+}
+
+func (a *pgAutoInjector) setCachedInjectResult(key string, result *InjectResult) {
+	if result == nil {
+		return
+	}
+	a.cacheMu.Lock()
+	defer a.cacheMu.Unlock()
+	now := time.Now()
+	for k, v := range a.cache {
+		if now.Sub(v.cachedAt) > autoInjectCacheTTL {
+			delete(a.cache, k)
+		}
+	}
+	a.cache[key] = cachedInjectResult{
+		result:   *result,
+		cachedAt: now,
+	}
 }

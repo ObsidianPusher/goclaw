@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/workspace"
 )
 
@@ -13,32 +14,26 @@ import (
 
 type mockStage struct {
 	name    string
-	execFn  func(ctx context.Context, state *RunState) error
+	execFn  func(ctx context.Context, state *RunState) (StageResult, error)
 	result  StageResult
 	execCnt int
 }
 
 func (m *mockStage) Name() string { return m.name }
-func (m *mockStage) Execute(ctx context.Context, state *RunState) error {
+func (m *mockStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	m.execCnt++
 	if m.execFn != nil {
 		return m.execFn(ctx, state)
 	}
-	return nil
-}
-func (m *mockStage) Result() StageResult { return m.result }
-
-// stageWithResult wraps mockStage so it also implements StageWithResult.
-type stageWithResult struct {
-	*mockStage
+	return m.result, nil
 }
 
 func newMockStageNoResult(name string) *mockStage {
 	return &mockStage{name: name, result: Continue}
 }
 
-func newMockStageWithResult(name string, r StageResult) *stageWithResult {
-	return &stageWithResult{&mockStage{name: name, result: r}}
+func newMockStageWithResult(name string, r StageResult) *mockStage {
+	return &mockStage{name: name, result: r}
 }
 
 // buildMinimalRunState returns a RunState with minimal required fields set.
@@ -165,8 +160,8 @@ func TestPipeline_AbortRunExitsIteration(t *testing.T) {
 func TestPipeline_FinalizeRunsAfterError(t *testing.T) {
 	t.Parallel()
 	errStage := newMockStageNoResult("err")
-	errStage.execFn = func(_ context.Context, _ *RunState) error {
-		return errors.New("boom")
+	errStage.execFn = func(_ context.Context, _ *RunState) (StageResult, error) {
+		return Continue, errors.New("boom")
 	}
 	finalize := newMockStageNoResult("finalize")
 
@@ -194,12 +189,12 @@ func TestPipeline_CtxCancellationSetsAbortRun(t *testing.T) {
 
 	callCount := 0
 	iter := newMockStageNoResult("iter")
-	iter.execFn = func(_ context.Context, _ *RunState) error {
+	iter.execFn = func(_ context.Context, _ *RunState) (StageResult, error) {
 		callCount++
 		if callCount == 2 {
 			cancel() // cancel mid-loop
 		}
-		return nil
+		return Continue, nil
 	}
 
 	finalize := newMockStageNoResult("finalize")
@@ -249,8 +244,8 @@ func TestPipeline_MaxIterationsBoundsLoop(t *testing.T) {
 func TestPipeline_SetupErrorStopsEarly(t *testing.T) {
 	t.Parallel()
 	setup := newMockStageNoResult("setup")
-	setup.execFn = func(_ context.Context, _ *RunState) error {
-		return errors.New("setup failed")
+	setup.execFn = func(_ context.Context, _ *RunState) (StageResult, error) {
+		return Continue, errors.New("setup failed")
 	}
 	iter := newMockStageNoResult("iter")
 
@@ -328,9 +323,9 @@ func TestPipeline_IterationCounterIncrements(t *testing.T) {
 	t.Parallel()
 	var iterations []int
 	iter := newMockStageNoResult("iter")
-	iter.execFn = func(_ context.Context, state *RunState) error {
+	iter.execFn = func(_ context.Context, state *RunState) (StageResult, error) {
 		iterations = append(iterations, state.Iteration)
-		return nil
+		return Continue, nil
 	}
 
 	p := NewPipeline(
@@ -358,8 +353,8 @@ func TestPipeline_IterationCounterIncrements(t *testing.T) {
 func TestPipeline_FinalizeErrorIsLogged_NotFatal(t *testing.T) {
 	t.Parallel()
 	finalize := newMockStageNoResult("finalize")
-	finalize.execFn = func(_ context.Context, _ *RunState) error {
-		return errors.New("finalize exploded")
+	finalize.execFn = func(_ context.Context, _ *RunState) (StageResult, error) {
+		return Continue, errors.New("finalize exploded")
 	}
 
 	p := NewPipeline(
@@ -431,5 +426,8 @@ func TestRunState_BuildResult_AllFields(t *testing.T) {
 	}
 	if r.LastBlockReply != "last" {
 		t.Errorf("LastBlockReply = %q", r.LastBlockReply)
+	}
+	if r.Status != runstatus.Failed {
+		t.Errorf("Status = %q, want %q", r.Status, runstatus.Failed)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 type validationSystemConfigStore struct {
@@ -291,7 +292,39 @@ func TestTTSConfigSave_WriteFailuresReturnError(t *testing.T) {
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d: %s", rr.Code, rr.Body.String())
 	}
-	if rr.Body.String() == "{\"ok\":true}\n" {
-		t.Fatalf("unexpected success body: %q", rr.Body.String())
+	var body errorEnvelope
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if body.Error.Code != protocol.ErrInternal {
+		t.Fatalf("want error code %q, got %q", protocol.ErrInternal, body.Error.Code)
+	}
+	if body.Error.Message == "" {
+		t.Fatal("want non-empty error message")
+	}
+}
+
+func TestTTSConfigGet_InvalidParamsBlobReturnsStructuredError(t *testing.T) {
+	setupTestToken(t, "")
+
+	sc := &validationSystemConfigStore{data: map[string]string{
+		"tts.openai.params": "{invalid",
+	}}
+	cs := &validationSecretsStore{data: map[string]string{}}
+	mux := newValidationTTSConfigMux(sc, cs)
+
+	req := httptest.NewRequest("GET", "/v1/tts/config", nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var body errorEnvelope
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if body.Error.Code != protocol.ErrInternal {
+		t.Fatalf("want error code %q, got %q", protocol.ErrInternal, body.Error.Code)
 	}
 }

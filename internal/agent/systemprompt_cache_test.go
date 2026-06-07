@@ -83,6 +83,24 @@ func TestCacheBoundaryBeforeTime(t *testing.T) {
 	}
 }
 
+// TestLocaleHintInChinese verifies the active locale is rendered into the
+// system prompt and enforces Chinese-only output.
+func TestLocaleHintInChinese(t *testing.T) {
+	prompt := BuildSystemPrompt(SystemPromptConfig{
+		Mode:   PromptFull,
+		Locale: "zh",
+	})
+	if !strings.Contains(prompt, "## 输出语言") {
+		t.Fatal("missing locale section for zh")
+	}
+	if !strings.Contains(prompt, "必须始终使用简体中文回复用户") {
+		t.Fatal("missing hard Chinese-only instruction")
+	}
+	if !strings.Contains(prompt, "不要输出英语或中英混合内容") {
+		t.Fatal("missing anti-drift instruction")
+	}
+}
+
 // TestCacheBoundaryConstantConsistency ensures agent and providers packages
 // use the same boundary marker string (H1: prevents silent drift).
 func TestCacheBoundaryConstantConsistency(t *testing.T) {
@@ -173,4 +191,40 @@ func TestStableFilesAboveBoundary(t *testing.T) {
 	if !strings.Contains(parts[1], "user profile here") {
 		t.Error("USER.md should be below cache boundary")
 	}
+}
+
+func TestPromptCacheStablePrefixIgnoresDynamicOverlay(t *testing.T) {
+	cfg1 := SystemPromptConfig{
+		Mode:        PromptFull,
+		ToolNames:   []string{"exec", "read_file"},
+		ExtraPrompt: "first extra",
+		ContextFiles: []bootstrap.ContextFile{
+			{Path: "AGENTS.md", Content: "agent rules here"},
+			{Path: "USER.md", Content: "user profile one"},
+		},
+	}
+	cfg2 := cfg1
+	cfg2.ExtraPrompt = "second extra"
+	cfg2.ContextFiles = []bootstrap.ContextFile{
+		{Path: "AGENTS.md", Content: "agent rules here"},
+		{Path: "USER.md", Content: "user profile two"},
+	}
+
+	stable1, dynamic1 := splitPromptByBoundary(BuildSystemPrompt(cfg1))
+	stable2, dynamic2 := splitPromptByBoundary(BuildSystemPrompt(cfg2))
+
+	if stable1 != stable2 {
+		t.Fatal("stable prefix should be identical when only dynamic overlay changes")
+	}
+	if dynamic1 == dynamic2 {
+		t.Fatal("dynamic suffix should differ when dynamic overlay changes")
+	}
+}
+
+func splitPromptByBoundary(prompt string) (stable, dynamic string) {
+	parts := strings.SplitN(prompt, CacheBoundaryMarker, 2)
+	if len(parts) != 2 {
+		return prompt, ""
+	}
+	return parts[0], parts[1]
 }

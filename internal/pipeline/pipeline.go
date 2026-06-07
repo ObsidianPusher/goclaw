@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 )
 
 // Pipeline orchestrates stage execution for a single agent run.
@@ -55,7 +57,7 @@ func (p *Pipeline) Run(ctx context.Context, state *RunState) (*RunResult, error)
 
 	// 1. Setup (once)
 	for _, stage := range p.setup {
-		if err := stage.Execute(ctx, state); err != nil {
+		if _, err := stage.Execute(ctx, state); err != nil {
 			return nil, fmt.Errorf("setup %s: %w", stage.Name(), err)
 		}
 	}
@@ -70,40 +72,38 @@ func (p *Pipeline) Run(ctx context.Context, state *RunState) (*RunResult, error)
 	// AbortRun: exit inner loop immediately (unrecoverable, e.g. over budget after compaction).
 	for state.Iteration = 0; state.Iteration < p.Deps.Config.MaxIterations; state.Iteration++ {
 		for _, stage := range p.iteration {
-			if err := stage.Execute(ctx, state); err != nil {
+			result, err := stage.Execute(ctx, state)
+			if err != nil {
 				return nil, fmt.Errorf("iter %d %s: %w", state.Iteration, stage.Name(), err)
 			}
+			if result != Continue {
+				state.ExitCode = result
+			}
 			// AbortRun exits inner loop immediately — skip remaining stages.
-			if swr, ok := stage.(StageWithResult); ok && swr.Result() == AbortRun {
-				state.ExitCode = AbortRun
+			if result == AbortRun {
 				break
 			}
 		}
 
-		// Check exit after all stages (or after AbortRun broke early).
-		if state.ExitCode == AbortRun {
-			break
-		}
-		for _, stage := range p.iteration {
-			if swr, ok := stage.(StageWithResult); ok && swr.Result() == BreakLoop {
-				state.ExitCode = BreakLoop
-				break
-			}
-		}
-		if state.ExitCode == BreakLoop {
+		if state.ExitCode == AbortRun || state.ExitCode == BreakLoop {
 			break
 		}
 		if ctx.Err() != nil {
 			state.ExitCode = AbortRun
+			state.Status = runstatus.FromContextErr(ctx.Err())
 			break
 		}
+	}
+
+	if state.Status == "" {
+		state.Status = state.resolveStatus()
 	}
 
 	// 3. Finalize (once, errors logged not fatal).
 	// Use background context so finalize stages can persist state even after cancellation.
 	finalizeCtx := context.WithoutCancel(ctx)
 	for _, stage := range p.finalize {
-		if err := stage.Execute(finalizeCtx, state); err != nil {
+		if _, err := stage.Execute(finalizeCtx, state); err != nil {
 			slog.Warn("finalize stage error", "stage", stage.Name(), "err", err)
 		}
 	}

@@ -194,3 +194,16 @@ func TestLoadInstance_FastStartPreservesCallerContext(t *testing.T) {
 		t.Fatal("parent cancel did not propagate to Start ctx")
 	}
 }
+
+func TestPauseWithContextHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	start := time.Now()
+	if err := pauseWithContext(ctx, time.Second); err == nil {
+		t.Fatal("expected cancellation error, got nil")
+	}
+	if elapsed := time.Since(start); elapsed > 50*time.Millisecond {
+		t.Fatalf("pauseWithContext returned too slowly after cancellation: %s", elapsed)
+	}
+}

@@ -15,10 +15,10 @@ import (
 type WriteFileTool struct {
 	workspace       string
 	restrict        bool
-	allowedPrefixes []string                    // extra allowed path prefixes (cross-drive on Windows)
-	deniedPrefixes  []string                    // path prefixes to deny access to (e.g. .goclaw)
-	contextFileIntc *ContextFileInterceptor     // nil = no virtual FS routing
-	memIntc         *MemoryInterceptor          // nil = no memory routing
+	allowedPrefixes []string                // extra allowed path prefixes (cross-drive on Windows)
+	deniedPrefixes  []string                // path prefixes to deny access to (e.g. .goclaw)
+	contextFileIntc *ContextFileInterceptor // nil = no virtual FS routing
+	memIntc         *MemoryInterceptor      // nil = no memory routing
 	webdavResolver  func(context.Context) []webdavmount.MountInfo
 	permStore       store.ConfigPermissionStore // nil = no group write restriction
 	workspaceIntc   *WorkspaceInterceptor       // nil = no team workspace validation
@@ -76,7 +76,7 @@ func (t *WriteFileTool) SetSandboxKey(key string) {}
 func (t *WriteFileTool) Name() string { return "write_file" }
 func (t *WriteFileTool) Description() string {
 	return "Write content to a file, creating directories as needed. " +
-		"Relative paths resolve from the working directory; absolute paths must stay under /mnt. " +
+		"Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root. " +
 		"IMPORTANT: content longer than ~12000 characters may be truncated by the API. " +
 		"For large files, use the edit tool to build the file in sections, or split into multiple write_file calls with append=true."
 }
@@ -86,7 +86,7 @@ func (t *WriteFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay under /mnt.",
+				"description": "File path. Relative paths resolve from the working directory; absolute paths must stay inside the agent's file access root.",
 			},
 			"content": map[string]any{
 				"type":        "string",

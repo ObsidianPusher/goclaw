@@ -6,6 +6,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/stores/use-toast-store";
 import i18next from "i18next";
 import { userFriendlyError } from "@/lib/error-utils";
+import { ApiError, parseApiError } from "@/api/errors";
 
 export interface TtsProviderConfig {
   api_key?: string;
@@ -90,7 +91,7 @@ export function useTtsConfig() {
         headers: http.getAuthHeaders(),
       });
       if (!res.ok) {
-        throw new Error(`Failed to load TTS config (${res.status})`);
+        throw await parseApiError(res);
       }
       const data = await res.json();
       return { ...DEFAULT_TTS, ...data } as TtsConfig;
@@ -116,8 +117,7 @@ export function useTtsConfig() {
           body: JSON.stringify(updates),
         });
         if (!res.ok) {
-          const text = await res.text().catch(() => "");
-          throw new Error(text || `Failed to save TTS config (${res.status})`);
+          throw await parseApiError(res);
         }
         await invalidate();
         toast.success(i18next.t("config:toast.saved"));
@@ -143,8 +143,7 @@ export function useTtsConfig() {
         body: JSON.stringify(params),
       });
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(text || `Synthesis failed (${res.status})`);
+        throw await parseApiError(res);
       }
       return res.blob();
     },
@@ -159,9 +158,12 @@ export function useTtsConfig() {
         headers: { "Content-Type": "application/json", ...http.getAuthHeaders() },
         body: JSON.stringify(params),
       });
-      const data = (await res.json()) as TestConnectionResult;
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `Test failed (${res.status})`);
+      if (!res.ok) {
+        throw await parseApiError(res);
+      }
+      const data = (await res.json().catch(() => null)) as TestConnectionResult | null;
+      if (!data?.success) {
+        throw new ApiError("HTTP_ERROR", data?.error || `Test failed (${res.status})`);
       }
       return data;
     },

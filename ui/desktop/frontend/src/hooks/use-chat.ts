@@ -29,6 +29,7 @@ export function useChat() {
   sessionKeyRef.current = activeSessionKey
   const loadedSessionRef = useRef<string | null>(null)
   const currentRunIdRef = useRef<string | null>(null)
+  const suppressNextFinalizationRef = useRef(false)
 
   const chunkBatcher = useStreamBatcher(
     useCallback((text: string) => appendChunk(text), [appendChunk]),
@@ -36,6 +37,40 @@ export function useChat() {
   const thinkingBatcher = useStreamBatcher(
     useCallback((text: string) => appendThinking(text), [appendThinking]),
   )
+
+  const clearTransientRunState = useCallback(() => {
+    chunkBatcher.flush()
+    thinkingBatcher.flush()
+    currentRunIdRef.current = null
+    useChatActivityStore.getState().cancelRun()
+  }, [chunkBatcher, thinkingBatcher])
+
+  const deleteMessageThread = useCallback(async (messageId: string) => {
+    const sk = sessionKeyRef.current
+    if (!sk) return false
+
+    const nextMessages = [...useChatMessageStore.getState().messages]
+    const start = nextMessages.findIndex((msg) => msg.id === messageId && msg.role === 'user')
+    if (start < 0) return false
+
+    let end = start + 1
+    while (end < nextMessages.length && nextMessages[end]?.role !== 'user') {
+      end += 1
+    }
+    const deleteToEnd = end >= nextMessages.length
+    const pruned = [...nextMessages.slice(0, start), ...nextMessages.slice(end)]
+
+    setMessages(pruned)
+    setSessionMessages(sk, pruned)
+
+    if (deleteToEnd) {
+      suppressNextFinalizationRef.current = true
+      clearTransientRunState()
+      await chatService.abort(sk).catch(() => {})
+    }
+
+    return true
+  }, [clearTransientRunState, setMessages, setSessionMessages])
 
   // Subscribe to agent events from WS
   useEffect(() => {
@@ -48,6 +83,7 @@ export function useChat() {
 
       switch (event.type) {
         case 'run.started':
+          suppressNextFinalizationRef.current = false
           currentRunIdRef.current = event.runId
           addAssistantMessage(event.runId)
           startRun(event.runId)
@@ -75,6 +111,11 @@ export function useChat() {
           setActivity({ phase: (p.phase as string) ?? 'thinking', tool: p.tool as string | undefined, iteration: p.iteration as number | undefined })
           break
         case 'run.completed': {
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false
+            clearTransientRunState()
+            break
+          }
           chunkBatcher.flush()
           thinkingBatcher.flush()
           const usage = p.usage as Record<string, number> | undefined
@@ -89,6 +130,11 @@ export function useChat() {
           break
         }
         case 'run.failed':
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false
+            clearTransientRunState()
+            break
+          }
           chunkBatcher.flush()
           thinkingBatcher.flush()
           appendErrorToLastMessage((p.error as string) ?? 'Unknown error')
@@ -96,6 +142,11 @@ export function useChat() {
           currentRunIdRef.current = null
           break
         case 'run.cancelled':
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false
+            clearTransientRunState()
+            break
+          }
           chunkBatcher.flush()
           thinkingBatcher.flush()
           useChatActivityStore.getState().cancelRun()
@@ -203,5 +254,5 @@ export function useChat() {
     setSessionMessages(activeSessionKey, messages)
   }, [activeSessionKey, messages, setSessionMessages])
 
-  return { messages, isRunning, activity, sendMessage, loadHistory, abort }
+  return { messages, isRunning, activity, sendMessage, loadHistory, abort, deleteMessageThread }
 }

@@ -32,6 +32,7 @@ func (h *AgentsHandler) exportWorkspaceFilesWithPrefix(ctx context.Context, tw *
 
 	walkErr := filepath.WalkDir(wsPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
+			slog.Warn("export: unable to read workspace entry", "path", path, "error", err)
 			return nil // skip unreadable entries
 		}
 		if ctx.Err() != nil {
@@ -50,6 +51,7 @@ func (h *AgentsHandler) exportWorkspaceFilesWithPrefix(ctx context.Context, tw *
 
 		fi, err := d.Info()
 		if err != nil {
+			slog.Warn("export: failed to stat workspace entry", "path", path, "error", err)
 			return nil
 		}
 		if fi.Size() > maxWorkspaceFileSize {
@@ -59,6 +61,7 @@ func (h *AgentsHandler) exportWorkspaceFilesWithPrefix(ctx context.Context, tw *
 
 		rel, err := filepath.Rel(wsPath, path)
 		if err != nil {
+			slog.Warn("export: failed to resolve workspace relative path", "path", path, "root", wsPath, "error", err)
 			return nil
 		}
 
@@ -84,6 +87,9 @@ func (h *AgentsHandler) exportWorkspaceFilesWithPrefix(ctx context.Context, tw *
 	if progressFn != nil {
 		progressFn(ProgressEvent{Phase: "workspace", Status: "done", Current: count, Total: count})
 	}
+	if walkErr != nil && ctx.Err() == nil {
+		slog.Warn("export: workspace walk ended with error", "path", wsPath, "error", walkErr)
+	}
 	return count, totalBytes, walkErr
 }
 
@@ -94,9 +100,6 @@ func extractWorkspaceFiles(baseDir string, files map[string][]byte, overwrite bo
 	if err := os.MkdirAll(baseDir, 0755); err != nil {
 		return 0, fmt.Errorf("create workspace dir: %w", err)
 	}
-
-	// Ensure baseDir ends with separator for prefix check
-	baseDirClean := filepath.Clean(baseDir) + string(filepath.Separator)
 
 	var count int
 	for rel, data := range files {
@@ -110,7 +113,7 @@ func extractWorkspaceFiles(baseDir string, files map[string][]byte, overwrite bo
 
 		target := filepath.Join(baseDir, clean)
 		// Verify target stays inside baseDir after path resolution
-		if !strings.HasPrefix(filepath.Clean(target)+string(filepath.Separator), baseDirClean) {
+		if !pathInsideRoot(target, baseDir) {
 			continue
 		}
 

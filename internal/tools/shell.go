@@ -124,7 +124,7 @@ func (t *ExecTool) Parameters() map[string]any {
 			},
 			"working_dir": map[string]any{
 				"type":        "string",
-				"description": "Working directory for the command. Relative paths resolve from this directory; absolute paths must stay under /mnt.",
+				"description": "Working directory for the command. Relative paths resolve from this directory; absolute paths must stay inside the agent's file access root.",
 			},
 		},
 		"required": []string{"command"},
@@ -245,6 +245,7 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 	}
 
 	// Host execution only. Command execution no longer routes through sandbox.
+	command = rewriteExecInterpreterWorkspaceScriptPath(command, cwd, ToolTeamWorkspaceFromCtx(ctx))
 	return t.executeOnHost(ctx, command, cwd)
 }
 

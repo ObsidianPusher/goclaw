@@ -17,27 +17,24 @@ import (
 //
 // Characterization: pins PRE-fix heuristic behavior. Change asserted value when Phase 02 lands.
 //
-// The fixture uses Vietnamese UTF-8 text to expose the byte-over-rune overshoot:
+// The fixture uses multilingual UTF-8 text to expose the byte-over-rune overshoot:
 // multi-byte chars inflate length() beyond character count, so estimated tokens
 // are higher than a rune-based or actual-tiktoken count would produce.
 func TestSessionListPagedRich_EstimatedTokensHeuristic_UTF8(t *testing.T) {
-	// Build a messages JSON array with ~2000 bytes of Vietnamese UTF-8 content.
-	// Vietnamese uses 3-byte UTF-8 sequences for many chars, so a small string
+	// Build a messages JSON array with ~2000 bytes of multilingual UTF-8 content.
+	// Non-ASCII content uses multi-byte UTF-8 sequences, so a small string
 	// produces a large byte count relative to character count.
-	vietnameseText := "Xin chào! Đây là một đoạn văn bản tiếng Việt dùng để kiểm tra độ chính xác của ước tính số token. " +
-		"Ngôn ngữ Việt Nam sử dụng nhiều ký tự đặc biệt với dấu thanh và dấu phụ, " +
-		"điều này làm cho mỗi ký tự chiếm nhiều byte hơn trong mã hóa UTF-8. " +
-		"Bộ ký tự này bao gồm các nguyên âm có dấu như: ắ, ặ, ầ, ẩ, ẫ, ậ, ề, ể, ễ, ệ, ỉ, ị, " +
-		"ọ, ỏ, ố, ồ, ổ, ỗ, ộ, ớ, ờ, ở, ỡ, ợ, ụ, ủ, ứ, ừ, ử, ữ, ự, ỳ, ỷ, ỹ, ỵ. " +
-		"Mỗi ký tự như vậy chiếm 3 byte trong UTF-8, so với chỉ 1 byte cho ký tự ASCII."
+	multilingualText := "Hello! 这是一个用于检查 token 估算准确性的多语言文本。 " +
+		"中文字符和标点在 UTF-8 中占用多个字节，这会影响基于字节长度的估算。 " +
+		"该文本混合了英文、中文和标点，用于暴露字节与 rune 的差异。"
 
 	type msg struct {
 		Role    string `json:"role"`
 		Content string `json:"content"`
 	}
 	messages := []msg{
-		{Role: "user", Content: vietnameseText},
-		{Role: "assistant", Content: vietnameseText},
+		{Role: "user", Content: multilingualText},
+		{Role: "assistant", Content: multilingualText},
 	}
 	msgsJSON, err := json.Marshal(messages)
 	if err != nil {

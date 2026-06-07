@@ -1,10 +1,12 @@
 package orchestration
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/agent"
+	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	plpkg "github.com/nextlevelbuilder/goclaw/internal/pipeline"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
@@ -79,5 +81,23 @@ func TestCaptureFromPipelineResult_WithData(t *testing.T) {
 	}
 	if len(c.Media) != 1 || c.Media[0].MimeType != "audio/mpeg" {
 		t.Errorf("media = %v", c.Media)
+	}
+}
+
+func TestChildResultSummary(t *testing.T) {
+	c := ChildResult{
+		Content: strings.Repeat("result ", 300),
+		Media:   []bus.MediaFile{{Path: "/tmp/a.png"}},
+		Status:  "completed",
+	}
+	summary := c.Summary()
+	if !strings.Contains(summary, "status=completed") {
+		t.Fatalf("missing status: %q", summary)
+	}
+	if !strings.Contains(summary, "media=1 file(s)") {
+		t.Fatalf("missing media count: %q", summary)
+	}
+	if len([]rune(summary)) > 1400 {
+		t.Fatalf("summary too long: %d", len([]rune(summary)))
 	}
 }

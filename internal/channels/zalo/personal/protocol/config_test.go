@@ -239,7 +239,7 @@ func TestSameSite_MarshalUnmarshal(t *testing.T) {
 }
 
 func TestCredentials_JSON_Roundtrip(t *testing.T) {
-	lang := "vi"
+	lang := "zh"
 	cred := Credentials{
 		IMEI:      "test-imei-123",
 		UserAgent: "Mozilla/5.0",
@@ -262,7 +262,7 @@ func TestCredentials_JSON_Roundtrip(t *testing.T) {
 	if got.IMEI != cred.IMEI || got.UserAgent != cred.UserAgent {
 		t.Error("IMEI/UserAgent mismatch")
 	}
-	if got.Language == nil || *got.Language != "vi" {
+	if got.Language == nil || *got.Language != "zh" {
 		t.Error("Language mismatch")
 	}
 	if got.Cookie == nil || len(got.Cookie.GetCookies()) != 1 {

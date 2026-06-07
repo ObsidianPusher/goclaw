@@ -22,6 +22,8 @@ interface ChatThreadProps {
   isBusy: boolean;
   loading?: boolean;
   scrollTrigger?: number;
+  onEditPrompt?: (message: ChatMessage) => void;
+  onDeletePrompt?: (message: ChatMessage) => void;
 }
 
 /** Check if a message is tool-only (no user-visible text content) */
@@ -73,7 +75,7 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
 
 export const ChatThread = memo(function ChatThread({
   messages, streamText, thinkingText, toolStream, blockReplies,
-  activity, isRunning, isBusy, loading, scrollTrigger = 0,
+  activity, isRunning, isBusy, loading, scrollTrigger = 0, onEditPrompt, onDeletePrompt,
 }: ChatThreadProps) {
   const { t } = useTranslation("chat");
   const { ref, onScroll } = useAutoScroll<HTMLDivElement>(
@@ -153,7 +155,14 @@ export const ChatThread = memo(function ChatThread({
               case "notification":
                 return <SystemNotification key={`notif-${item.idx}`} message={item.msg} />;
               case "message":
-                return <MessageBubble key={`msg-${item.idx}`} message={item.msg} />;
+                return (
+                  <MessageBubble
+                    key={`msg-${item.idx}`}
+                    message={item.msg}
+                    onEditPrompt={onEditPrompt}
+                    onDeletePrompt={onDeletePrompt}
+                  />
+                );
               case "merged-tools":
                 return <MergedToolGroup key={`tools-${item.idx}`} msgs={item.msgs} />;
             }

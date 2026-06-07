@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useLayoutEffect, type KeyboardEvent } from "react";
+import { useState, useRef, useCallback, useLayoutEffect, useEffect, type KeyboardEvent, type ClipboardEvent, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Send, Square, Paperclip, X, Mic } from "lucide-react";
 import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
@@ -18,6 +18,9 @@ interface ChatInputProps {
   disabled?: boolean;
   files: AttachedFile[];
   onFilesChange: (files: AttachedFile[]) => void;
+  draftMessage?: string;
+  onDraftConsumed?: () => void;
+  onDraftChange?: (value: string) => void;
 }
 
 export function ChatInput({
@@ -27,14 +30,28 @@ export function ChatInput({
   disabled,
   files,
   onFilesChange,
+  draftMessage,
+  onDraftConsumed,
+  onDraftChange,
 }: ChatInputProps) {
   const { t } = useTranslation("common");
   const isMobile = useIsTablet();
   const [value, setValue] = useState("");
+  const filesRef = useRef(files);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const voiceRecorder = useVoiceRecorder();
   const composingRef = useRef(false);
+
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+
+  useEffect(() => {
+    if (draftMessage === undefined) return;
+    setValue(draftMessage);
+    onDraftConsumed?.();
+  }, [draftMessage, onDraftConsumed]);
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -47,26 +64,27 @@ export function ChatInput({
       const blob = await voiceRecorder.stopRecording();
       if (blob) {
         const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
-        onFilesChange([...files, { file }]);
+        onFilesChange([...filesRef.current, { file }]);
       }
     } else {
       await voiceRecorder.startRecording();
     }
-  }, [voiceRecorder, files, onFilesChange]);
+  }, [voiceRecorder, onFilesChange]);
 
   const handleCancelRecording = useCallback(() => {
     voiceRecorder.cancelRecording();
   }, [voiceRecorder]);
 
   const handleSend = useCallback(() => {
-    if ((!value.trim() && files.length === 0) || disabled) return;
-    onSend(value, files.length > 0 ? files : undefined);
+    const currentFiles = filesRef.current;
+    if ((!value.trim() && currentFiles.length === 0) || disabled) return;
+    onSend(value, currentFiles.length > 0 ? currentFiles : undefined);
     setValue("");
     onFilesChange([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [value, files, onSend, onFilesChange, disabled]);
+  }, [value, onSend, onFilesChange, disabled]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -96,21 +114,44 @@ export function ChatInput({
     handleInput();
   }, [value, handleInput]);
 
-  const handleFileSelect = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files;
-    if (!selected) return;
-    const newFiles: AttachedFile[] = Array.from(selected).map((f) => ({ file: f }));
-    onFilesChange([...files, ...newFiles]);
-    e.target.value = "";
-  }, [files, onFilesChange]);
+    const selected = Array.from(e.currentTarget.files ?? []);
+    if (selected.length === 0) return;
+    const newFiles: AttachedFile[] = selected.map((f) => ({ file: f }));
+    onFilesChange([...filesRef.current, ...newFiles]);
+    e.currentTarget.value = "";
+  }, [onFilesChange]);
 
   const removeFile = useCallback((index: number) => {
-    onFilesChange(files.filter((_, i) => i !== index));
-  }, [files, onFilesChange]);
+    onFilesChange(filesRef.current.filter((_, i) => i !== index));
+  }, [onFilesChange]);
+
+  const handleClipboardPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const clipboardFiles = Array.from(e.clipboardData.files ?? []);
+    const itemFiles: File[] = [];
+    for (const item of Array.from(e.clipboardData.items ?? [])) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) itemFiles.push(file);
+    }
+    const pastedFiles = clipboardFiles.length > 0 ? clipboardFiles : itemFiles;
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      onFilesChange([...filesRef.current, ...pastedFiles.map((file) => ({ file }))]);
+      return;
+    }
+  }, [onFilesChange]);
+
+  const handlePaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    handleClipboardPaste(e);
+  }, [handleClipboardPaste]);
+
+  const handleDrop = useCallback((e: DragEvent<HTMLTextAreaElement>) => {
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length === 0) return;
+    e.preventDefault();
+    onFilesChange([...filesRef.current, ...dropped.map((file) => ({ file }))]);
+  }, [onFilesChange]);
 
   const hasContent = value.trim().length > 0 || files.length > 0;
   const placeholder = isMobile ? t("sendMessageMobile") : t("sendMessage");
@@ -122,9 +163,13 @@ export function ChatInput({
     >
       <input
         ref={fileInputRef}
+        id="chat-attach-input"
         type="file"
         multiple
         onChange={handleFileChange}
+        onClick={(e) => {
+          e.currentTarget.value = "";
+        }}
         className="hidden"
       />
 
@@ -152,15 +197,16 @@ export function ChatInput({
         <div className="rounded-[1.35rem] border border-border/70 bg-card/96 p-1.5 shadow-[0_16px_48px_-28px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-colors focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 sm:rounded-[1.6rem] sm:p-2 lg:rounded-[1.75rem] lg:px-2.5 lg:py-2.5">
           <div className="flex min-w-0 items-end gap-1.5 lg:gap-2">
             {/* Attach button inside input */}
-            <button
-              type="button"
-              onClick={handleFileSelect}
-              disabled={disabled || isBusy || voiceRecorder.isRecording}
+            <label
+              htmlFor="chat-attach-input"
+              className={[
+                "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+                disabled || isBusy || voiceRecorder.isRecording ? "pointer-events-none cursor-not-allowed opacity-40" : "cursor-pointer",
+              ].join(" ")}
               title={t("attachFile")}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Paperclip className="h-4.5 w-4.5" />
-            </button>
+            </label>
 
             {/* Voice record button - hidden when recording */}
             {!voiceRecorder.isRecording && (
@@ -199,7 +245,10 @@ export function ChatInput({
               <textarea
                 ref={textareaRef}
                 value={value}
-                onChange={(e) => setValue(e.target.value)}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  onDraftChange?.(e.target.value);
+                }}
                 onKeyDown={handleKeyDown}
                 onCompositionStart={() => {
                   composingRef.current = true;
@@ -209,6 +258,8 @@ export function ChatInput({
                   composingRef.current = false;
                 }}
                 onInput={handleInput}
+                onPaste={handlePaste}
+                onDrop={handleDrop}
                 placeholder={placeholder}
                 disabled={disabled}
                 rows={1}

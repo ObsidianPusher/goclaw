@@ -20,6 +20,7 @@ type Registry struct {
 	metadata    map[string]ToolMetadata // per-tool capability metadata
 	aliases     map[string]string       // alias name → canonical tool name
 	disabled    map[string]bool         // tools disabled via admin UI (kept in registry, excluded from List)
+	specs       map[string]compiledToolSpec
 	mu          sync.RWMutex
 	rateLimiter *ToolRateLimiter // nil = no rate limiting
 	scrubbing   bool             // scrub credentials from output (default true)
@@ -32,6 +33,15 @@ type Registry struct {
 	// deferredActivator is called when a tool is not in the registry but may be
 	// a deferred MCP tool. Returns true if the tool was successfully activated.
 	deferredActivator func(name string) bool
+
+	listCache         []string
+	providerDefsCache []providers.ToolDefinition
+}
+
+type compiledToolSpec struct {
+	params      map[string]any
+	required    []string
+	providerDef providers.ToolDefinition
 }
 
 func NewRegistry() *Registry {
@@ -40,6 +50,7 @@ func NewRegistry() *Registry {
 		metadata:   make(map[string]ToolMetadata),
 		aliases:    make(map[string]string),
 		disabled:   make(map[string]bool),
+		specs:      make(map[string]compiledToolSpec),
 		toolGroups: make(map[string][]string),
 		scrubbing:  true, // enabled by default
 	}
@@ -84,7 +95,10 @@ func (r *Registry) SetScrubbing(enabled bool) {
 func (r *Registry) Register(tool Tool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.tools[tool.Name()] = tool
+	name := tool.Name()
+	r.tools[name] = tool
+	r.specs[name] = compileToolSpec(tool)
+	r.invalidateCachesLocked()
 }
 
 // RegisterWithMetadata adds a tool with explicit capability metadata.
@@ -93,8 +107,10 @@ func (r *Registry) RegisterWithMetadata(tool Tool, meta ToolMetadata) {
 	defer r.mu.Unlock()
 	name := tool.Name()
 	r.tools[name] = tool
+	r.specs[name] = compileToolSpec(tool)
 	meta.Name = name
 	r.metadata[name] = meta
+	r.invalidateCachesLocked()
 }
 
 // GetMetadata returns capability metadata for a tool.
@@ -118,6 +134,7 @@ func (r *Registry) RegisterAlias(alias, canonical string) {
 		return
 	}
 	r.aliases[alias] = canonical
+	r.invalidateCachesLocked()
 }
 
 // Aliases returns a copy of the alias map.
@@ -160,6 +177,10 @@ func (r *Registry) Unregister(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.tools, name)
+	delete(r.specs, name)
+	delete(r.metadata, name)
+	delete(r.disabled, name)
+	r.invalidateCachesLocked()
 }
 
 // Execute runs a tool by name with the given arguments.
@@ -181,6 +202,7 @@ func (r *Registry) ExecuteWithContext(ctx context.Context, name string, args map
 	if !ok {
 		return ErrorResult("unknown tool: " + name)
 	}
+	spec := r.specs[tool.Name()]
 
 	// Inject per-call values into context (immutable — safe for concurrent use)
 	if channel != "" {
@@ -210,15 +232,16 @@ func (r *Registry) ExecuteWithContext(ctx context.Context, name string, args map
 	// or dropping arguments when output is too large (e.g. DashScope with long content).
 	// Give the model an actionable hint instead of a confusing "X is required" error.
 	if len(args) == 0 {
-		if params := tool.Parameters(); params != nil {
-			if req, ok := params["required"].([]string); ok && len(req) > 0 {
-				return ErrorResult(fmt.Sprintf(
-					"Tool call had empty arguments (required: %s). "+
-						"This usually means your previous response was too long for the API to include tool parameters. "+
-						"Try again with shorter content — split into smaller parts if needed.",
-					strings.Join(req, ", ")))
-			}
+		if len(spec.required) > 0 {
+			return ErrorResult(fmt.Sprintf(
+				"Tool call had empty arguments (required: %s). "+
+					"This usually means your previous response was too long for the API to include tool parameters. "+
+					"Try again with shorter content — split into smaller parts if needed.",
+				strings.Join(spec.required, ", ")))
 		}
+	}
+	if missing := missingRequiredArgs(spec.required, args); len(missing) > 0 {
+		return ErrorResult(fmt.Sprintf("missing required tool arguments: %s", strings.Join(missing, ", ")))
 	}
 
 	start := time.Now()
@@ -234,6 +257,7 @@ func (r *Registry) ExecuteWithContext(ctx context.Context, name string, args map
 			result.ForUser = ScrubCredentials(result.ForUser)
 		}
 	}
+	result.CondenseForLLM()
 
 	slog.Debug("tool executed",
 		"tool", name,
@@ -243,6 +267,75 @@ func (r *Registry) ExecuteWithContext(ctx context.Context, name string, args map
 	)
 
 	return result
+}
+
+func compileToolSpec(tool Tool) compiledToolSpec {
+	params := tool.Parameters()
+	return compiledToolSpec{
+		params:      params,
+		required:    requiredParamNames(params),
+		providerDef: ToProviderDef(tool),
+	}
+}
+
+func requiredParamNames(params map[string]any) []string {
+	if params == nil {
+		return nil
+	}
+	raw, ok := params["required"]
+	if !ok {
+		return nil
+	}
+	switch req := raw.(type) {
+	case []string:
+		out := make([]string, 0, len(req))
+		for _, name := range req {
+			name = strings.TrimSpace(name)
+			if name != "" {
+				out = append(out, name)
+			}
+		}
+		return out
+	case []any:
+		out := make([]string, 0, len(req))
+		for _, item := range req {
+			name, ok := item.(string)
+			if !ok {
+				continue
+			}
+			name = strings.TrimSpace(name)
+			if name != "" {
+				out = append(out, name)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func missingRequiredArgs(required []string, args map[string]any) []string {
+	if len(required) == 0 {
+		return nil
+	}
+	missing := make([]string, 0, len(required))
+	for _, name := range required {
+		value, ok := args[name]
+		if !ok || isMissingToolArgValue(value) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+func isMissingToolArgValue(value any) bool {
+	if value == nil {
+		return true
+	}
+	if s, ok := value.(string); ok {
+		return strings.TrimSpace(s) == ""
+	}
+	return false
 }
 
 // safeExecute runs tool.Execute with panic recovery. A panicking tool returns
@@ -259,7 +352,11 @@ func safeExecute(tool Tool, ctx context.Context, args map[string]any) (result *R
 // Results are sorted by tool name for deterministic ordering (prompt caching).
 func (r *Registry) ProviderDefs() []providers.ToolDefinition {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.providerDefsCache != nil {
+		cached := cloneProviderDefs(r.providerDefsCache)
+		r.mu.RUnlock()
+		return cached
+	}
 
 	// Sort canonical tool names for deterministic ordering.
 	sortedNames := make([]string, 0, len(r.tools))
@@ -272,7 +369,7 @@ func (r *Registry) ProviderDefs() []providers.ToolDefinition {
 
 	defs := make([]providers.ToolDefinition, 0, len(sortedNames)+len(r.aliases))
 	for _, name := range sortedNames {
-		defs = append(defs, ToProviderDef(r.tools[name]))
+		defs = append(defs, r.specs[name].providerDef)
 	}
 
 	// Sort alias names for deterministic ordering.
@@ -296,11 +393,19 @@ func (r *Registry) ProviderDefs() []providers.ToolDefinition {
 			Function: &providers.ToolFunctionSchema{
 				Name:        alias,
 				Description: tool.Description(),
-				Parameters:  tool.Parameters(),
+				Parameters:  r.specs[canonical].params,
 			},
 		})
 	}
-	return defs
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	if r.providerDefsCache == nil {
+		r.providerDefsCache = cloneProviderDefs(defs)
+	}
+	cached := cloneProviderDefs(r.providerDefsCache)
+	r.mu.Unlock()
+	return cached
 }
 
 // List returns all registered canonical tool names (excludes aliases).
@@ -308,7 +413,11 @@ func (r *Registry) ProviderDefs() []providers.ToolDefinition {
 // for LLM prompt caching (Anthropic/OpenAI cache by exact prefix match).
 func (r *Registry) List() []string {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.listCache != nil {
+		cached := append([]string(nil), r.listCache...)
+		r.mu.RUnlock()
+		return cached
+	}
 	names := make([]string, 0, len(r.tools))
 	for name := range r.tools {
 		if !r.disabled[name] {
@@ -316,7 +425,15 @@ func (r *Registry) List() []string {
 		}
 	}
 	slices.Sort(names)
-	return names
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	if r.listCache == nil {
+		r.listCache = append([]string(nil), names...)
+	}
+	cached := append([]string(nil), r.listCache...)
+	r.mu.Unlock()
+	return cached
 }
 
 // Disable marks a tool as disabled (excluded from List and policy evaluation)
@@ -325,6 +442,7 @@ func (r *Registry) Disable(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.disabled[name] = true
+	r.invalidateCachesLocked()
 }
 
 // Enable re-enables a previously disabled tool.
@@ -332,6 +450,7 @@ func (r *Registry) Enable(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.disabled, name)
+	r.invalidateCachesLocked()
 }
 
 // Count returns the number of registered tools.
@@ -355,6 +474,7 @@ func (r *Registry) Clone() *Registry {
 		metadata:    make(map[string]ToolMetadata, len(r.metadata)),
 		aliases:     make(map[string]string, len(r.aliases)),
 		disabled:    make(map[string]bool, len(r.disabled)),
+		specs:       make(map[string]compiledToolSpec, len(r.specs)),
 		toolGroups:  make(map[string][]string, len(r.toolGroups)),
 		rateLimiter: r.rateLimiter,
 		scrubbing:   r.scrubbing,
@@ -363,6 +483,9 @@ func (r *Registry) Clone() *Registry {
 	maps.Copy(clone.metadata, r.metadata)
 	maps.Copy(clone.aliases, r.aliases)
 	maps.Copy(clone.disabled, r.disabled)
+	maps.Copy(clone.specs, r.specs)
+	clone.listCache = append([]string(nil), r.listCache...)
+	clone.providerDefsCache = cloneProviderDefs(r.providerDefsCache)
 	// Deep-copy toolGroups (each slice must be copied)
 	for name, members := range r.toolGroups {
 		clone.toolGroups[name] = append([]string(nil), members...)
@@ -461,4 +584,28 @@ func (r *Registry) MatchDenySpec(name string, spec []string) bool {
 		}
 	}
 	return false
+}
+
+func (r *Registry) invalidateCachesLocked() {
+	r.listCache = nil
+	r.providerDefsCache = nil
+}
+
+func cloneProviderDefs(defs []providers.ToolDefinition) []providers.ToolDefinition {
+	if defs == nil {
+		return nil
+	}
+	cloned := make([]providers.ToolDefinition, 0, len(defs))
+	for _, def := range defs {
+		if def.Function == nil {
+			cloned = append(cloned, def)
+			continue
+		}
+		fn := *def.Function
+		cloned = append(cloned, providers.ToolDefinition{
+			Type:     def.Type,
+			Function: &fn,
+		})
+	}
+	return cloned
 }

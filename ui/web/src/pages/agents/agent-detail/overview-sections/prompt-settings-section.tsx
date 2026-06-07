@@ -31,10 +31,10 @@ export function getModelOptions(providerId: string): TtsModelOption[] {
 
 interface Props {
   agent: AgentData;
-  onUpdate: (updates: Record<string, unknown>) => Promise<void>;
+  onPatchOtherConfig: (merge: Record<string, unknown>, remove?: string[]) => Promise<void>;
 }
 
-export function PromptSettingsSection({ agent, onUpdate }: Props) {
+export function PromptSettingsSection({ agent, onPatchOtherConfig }: Props) {
   const { t } = useTranslation("agents");
   const { t: tTts } = useTranslation("tts");
   const isOwner = useAuthStore((s) => s.isOwner);
@@ -78,40 +78,29 @@ export function PromptSettingsSection({ agent, onUpdate }: Props) {
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Finding #13 (honest): we spread the last-loaded otherConfig prop as a
-      // base, then overwrite only the fields this section owns. Concurrent-tab
-      // clobber is NOT mitigated — a second tab saving an unrelated field
-      // between our last load and this PUT will lose that update.
-      // Server-side JSON-merge-patch endpoint is the correct v2 fix (deferred;
-      // see plan §Open Questions). Refetch before PUT is intentionally omitted:
-      // it would add latency for a race that is rare in practice for local-first
-      // desktop/single-user deployments.
-      const bag = { ...otherConfig };
+      const merge: Record<string, unknown> = {};
+      const remove: string[] = [];
       if (mode && mode !== "full") {
-        bag.prompt_mode = mode;
+        merge.prompt_mode = mode;
       } else {
-        delete bag.prompt_mode;
+        remove.push("prompt_mode");
       }
-      // Write TTS override only when checkbox enabled and value provided
       if (override && ttsVoiceId) {
-        bag.tts_voice_id = ttsVoiceId;
+        merge.tts_voice_id = ttsVoiceId;
       } else {
-        delete bag.tts_voice_id;
+        remove.push("tts_voice_id");
       }
       if (override && ttsModelId) {
-        bag.tts_model_id = ttsModelId;
+        merge.tts_model_id = ttsModelId;
       } else {
-        delete bag.tts_model_id;
+        remove.push("tts_model_id");
       }
-      // Write tts_params when override is enabled and params are non-empty.
-      // Agent stores GENERIC keys (speed, emotion, style) — the bidirectional
-      // adapter in TtsOverrideBlock handles native↔generic conversion at load/save.
       if (override && Object.keys(ttsParams).length > 0) {
-        bag.tts_params = ttsParams;
+        merge.tts_params = ttsParams;
       } else {
-        delete bag.tts_params;
+        remove.push("tts_params");
       }
-      await onUpdate({ other_config: bag });
+      await onPatchOtherConfig(merge, remove);
       const modeRank: Record<string, number> = { none: 0, minimal: 1, task: 2, full: 3 };
       if ((modeRank[mode] ?? 3) > (modeRank[savedMode] ?? 3)) {
         toast.info(

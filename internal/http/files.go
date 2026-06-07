@@ -189,7 +189,11 @@ func isPathInside(child, parent string) bool {
 	if childClean == parentClean {
 		return true
 	}
-	return strings.HasPrefix(childClean, parentClean+string(filepath.Separator))
+	rel, err := filepath.Rel(parentClean, childClean)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && rel != "" && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (h *FilesHandler) handleServe(w http.ResponseWriter, r *http.Request) {

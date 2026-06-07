@@ -17,7 +17,7 @@ func NewObserveStage(deps *PipelineDeps) *ObserveStage {
 func (s *ObserveStage) Name() string { return "observe" }
 
 // Execute drains injected messages, accumulates final content + block replies.
-func (s *ObserveStage) Execute(_ context.Context, state *RunState) error {
+func (s *ObserveStage) Execute(_ context.Context, state *RunState) (StageResult, error) {
 	// 1. Drain InjectCh (non-blocking) — messages from tool side effects, subagent results
 	if s.deps.DrainInjectCh != nil {
 		for _, msg := range s.deps.DrainInjectCh() {
@@ -27,7 +27,7 @@ func (s *ObserveStage) Execute(_ context.Context, state *RunState) error {
 
 	resp := state.Think.LastResponse
 	if resp == nil {
-		return nil
+		return Continue, nil
 	}
 
 	// 2. Track block replies — only count tool-iteration responses where
@@ -64,5 +64,5 @@ func (s *ObserveStage) Execute(_ context.Context, state *RunState) error {
 		resp.Images = nil
 	}
 
-	return nil
+	return Continue, nil
 }

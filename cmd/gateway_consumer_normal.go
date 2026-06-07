@@ -14,6 +14,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/channels"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/telegram/voiceguard"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
 	"github.com/nextlevelbuilder/goclaw/internal/sessions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -306,7 +307,7 @@ func processNormalMessage(
 				if len(aborted) > 0 {
 					slog.Info("inbound: cancelled runs via intent classify",
 						"session", sessionKey, "aborted", aborted)
-					deps.MsgBus.PublishOutbound(bus.OutboundMessage{
+					publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, "intent-cancel:"+sessionKey, "intent_cancel", bus.OutboundMessage{
 						Channel:  msg.Channel,
 						ChatID:   msg.ChatID,
 						Content:  i18n.T(locale, i18n.MsgCancelledReply),
@@ -432,7 +433,7 @@ func processNormalMessage(
 			// publish empty outbound to clean up thinking/typing indicators.
 			if errors.Is(outcome.Err, context.Canceled) {
 				slog.Info("inbound: run cancelled", "channel", channel, "session", session)
-				deps.MsgBus.PublishOutbound(bus.OutboundMessage{
+				publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, rID, "cancelled", bus.OutboundMessage{
 					Channel:  channel,
 					ChatID:   chatID,
 					Content:  "",
@@ -452,7 +453,7 @@ func processNormalMessage(
 					errContent = ""
 				}
 			}
-			deps.MsgBus.PublishOutbound(bus.OutboundMessage{
+			publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, rID, "error", bus.OutboundMessage{
 				Channel:  channel,
 				ChatID:   chatID,
 				Content:  errContent,
@@ -465,13 +466,14 @@ func processNormalMessage(
 
 		// Suppress empty/NO_REPLY responses (matching TS normalize-reply.ts).
 		// Still publish an empty outbound so channels can clean up placeholder/thinking indicators.
-		if outcome.Result.Content == "" || agent.IsSilentReply(outcome.Result.Content) {
+		if outcome.Result.Status == runstatus.Blocked || outcome.Result.Content == "" || agent.IsSilentReply(outcome.Result.Content) {
 			slog.Info("inbound: suppressed silent/empty reply",
 				"channel", channel,
 				"chat_id", chatID,
 				"session", session,
+				"status", outcome.Result.Status,
 			)
-			deps.MsgBus.PublishOutbound(bus.OutboundMessage{
+			publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, rID, "blocked", bus.OutboundMessage{
 				Channel:  channel,
 				ChatID:   chatID,
 				Content:  "",
@@ -488,7 +490,7 @@ func processNormalMessage(
 		if blockReplyEnabled && outcome.Result.BlockReplies > 0 && outcome.Result.Content == outcome.Result.LastBlockReply && len(outcome.Result.Media) == 0 {
 			slog.Debug("inbound: dedup final message (matches last block reply)",
 				"channel", channel, "run_id", rID)
-			deps.MsgBus.PublishOutbound(bus.OutboundMessage{
+			publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, rID, "dedup_final", bus.OutboundMessage{
 				Channel:  channel,
 				ChatID:   chatID,
 				Content:  "",
@@ -521,7 +523,7 @@ func processNormalMessage(
 
 		appendMediaToOutbound(&outMsg, outcome.Result.Media)
 
-		deps.MsgBus.PublishOutbound(outMsg)
+		publishRunTerminalOnce(deps.MsgBus, deps.FinalDeliveries, rID, "reply", outMsg)
 
 		// Auto-set followup when lead agent replies on a real channel with in_progress tasks.
 		if deps.TeamStore != nil && channel != tools.ChannelSystem && channel != tools.ChannelTeammate && channel != tools.ChannelDashboard {

@@ -79,6 +79,25 @@ func topLevelPath(rel string) string {
 	return rel
 }
 
+// pathInsideRoot reports whether path is equal to root or strictly nested under root.
+// It compares cleaned paths using filepath.Rel so prefix collisions like /tmp/base
+// and /tmp/base2 cannot bypass the check.
+func pathInsideRoot(path, root string) bool {
+	if path == "" || root == "" {
+		return false
+	}
+	pathClean := filepath.Clean(path)
+	rootClean := filepath.Clean(root)
+	if pathClean == rootClean {
+		return true
+	}
+	rel, err := filepath.Rel(rootClean, pathClean)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && rel != "" && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func isProtectedPath(rel string) bool {
 	top := topLevelPath(rel)
 	for _, d := range protectedDirs {
@@ -130,7 +149,7 @@ func (h *StorageHandler) handleList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rootDir = filepath.Join(base, filepath.Clean(subPath))
-		if !strings.HasPrefix(rootDir, base) {
+		if !pathInsideRoot(rootDir, base) {
 			slog.Warn("security.storage_escape", "resolved", rootDir, "root", base)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 			return
@@ -333,7 +352,7 @@ func (h *StorageHandler) handleRead(w http.ResponseWriter, r *http.Request) {
 
 	readBase := h.tenantBaseDir(r)
 	absPath := filepath.Join(readBase, filepath.Clean(relPath))
-	if !strings.HasPrefix(absPath, readBase+string(filepath.Separator)) {
+	if !pathInsideRoot(absPath, readBase) {
 		slog.Warn("security.storage_escape", "resolved", absPath, "root", readBase)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
@@ -401,7 +420,7 @@ func (h *StorageHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	delBase := h.tenantBaseDir(r)
 	absPath := filepath.Join(delBase, filepath.Clean(relPath))
-	if !strings.HasPrefix(absPath, delBase+string(filepath.Separator)) {
+	if !pathInsideRoot(absPath, delBase) {
 		slog.Warn("security.storage_escape", "resolved", absPath, "root", delBase)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
@@ -487,7 +506,7 @@ func (h *StorageHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	targetDir := base
 	if subPath != "" {
 		targetDir = filepath.Join(base, filepath.Clean(subPath))
-		if !strings.HasPrefix(targetDir, base) {
+		if !pathInsideRoot(targetDir, base) {
 			slog.Warn("security.storage_upload_escape", "resolved", targetDir, "root", base)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 			return
@@ -511,7 +530,7 @@ func (h *StorageHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if realBase == "" {
 		realBase = base
 	}
-	if !strings.HasPrefix(realTarget, realBase) {
+	if !pathInsideRoot(realTarget, realBase) {
 		slog.Warn("security.storage_upload_symlink_escape", "target", realTarget, "base", realBase)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
@@ -579,7 +598,7 @@ func (h *StorageHandler) handleMove(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve and validate source path.
 	srcAbs := filepath.Join(base, filepath.Clean(fromRel))
-	if !strings.HasPrefix(srcAbs, base+string(filepath.Separator)) {
+	if !pathInsideRoot(srcAbs, base) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
 	}
@@ -592,7 +611,7 @@ func (h *StorageHandler) handleMove(w http.ResponseWriter, r *http.Request) {
 	if baseReal == "" {
 		baseReal = base
 	}
-	if !strings.HasPrefix(srcReal, baseReal+string(filepath.Separator)) {
+	if !pathInsideRoot(srcReal, baseReal) {
 		slog.Warn("security.storage_move_src_escape", "resolved", srcReal, "base", baseReal)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
@@ -600,7 +619,7 @@ func (h *StorageHandler) handleMove(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve and validate destination path.
 	destAbs := filepath.Join(base, filepath.Clean(toRel))
-	if !strings.HasPrefix(destAbs, base+string(filepath.Separator)) {
+	if !pathInsideRoot(destAbs, base) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return
 	}
@@ -610,7 +629,7 @@ func (h *StorageHandler) handleMove(w http.ResponseWriter, r *http.Request) {
 	if destDirReal == "" {
 		destDirReal = destDir
 	}
-	if !strings.HasPrefix(destDirReal+string(filepath.Separator), baseReal+string(filepath.Separator)) {
+	if !pathInsideRoot(destDirReal, baseReal) {
 		slog.Warn("security.storage_move_dest_escape", "resolved", destDirReal, "base", baseReal)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 		return

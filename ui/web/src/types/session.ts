@@ -35,6 +35,7 @@ export interface SessionPreview {
 
 /** Message format from Go providers.Message */
 export interface Message {
+  id?: string;
   role: "user" | "assistant" | "tool";
   content: string;
   thinking?: string;

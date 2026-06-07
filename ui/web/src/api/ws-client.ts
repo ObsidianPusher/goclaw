@@ -3,6 +3,19 @@ import type { ErrorShape, EventFrame, ResponseFrame } from "./protocol";
 import { PROTOCOL_VERSION } from "./protocol";
 import { ApiError } from "./errors";
 
+function resolveLocale(): "en" | "zh" {
+  const stored = localStorage.getItem("goclaw:language");
+  if (stored === "en" || stored === "zh") return stored;
+
+  const candidates = [...navigator.languages, navigator.language].filter(Boolean).map((lang) => lang.toLowerCase());
+  for (const lang of candidates) {
+    if (lang.startsWith("zh")) return "zh";
+    if (lang.startsWith("en")) return "en";
+  }
+
+  return "en";
+}
+
 type EventListener = (payload: unknown) => void;
 
 interface PendingRequest {
@@ -220,7 +233,7 @@ export class WsClient {
         token: this.getToken(),
         user_id: this.getUserId(),
         sender_id: this.getSenderID(),
-        locale: localStorage.getItem("goclaw:language") || "en",
+        locale: resolveLocale(),
         tenant_hint: localStorage.getItem("goclaw:tenant_hint") || "",
         tenant_id: localStorage.getItem("goclaw:tenant_id") || "",
         protocolVersion: PROTOCOL_VERSION,

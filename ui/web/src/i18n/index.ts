@@ -38,43 +38,6 @@ import enImportExport from "./locales/en/import-export.json";
 import enV3Capabilities from "./locales/en/v3-capabilities.json";
 import enBackup from "./locales/en/backup.json";
 
-// --- VI namespaces ---
-import viCommon from "./locales/vi/common.json";
-import viSidebar from "./locales/vi/sidebar.json";
-import viTopbar from "./locales/vi/topbar.json";
-import viLogin from "./locales/vi/login.json";
-import viOverview from "./locales/vi/overview.json";
-import viChat from "./locales/vi/chat.json";
-import viAgents from "./locales/vi/agents.json";
-import viSessions from "./locales/vi/sessions.json";
-import viSkills from "./locales/vi/skills.json";
-import viConfig from "./locales/vi/config.json";
-import viChannels from "./locales/vi/channels.json";
-import viProviders from "./locales/vi/providers.json";
-import viTraces from "./locales/vi/traces.json";
-import viEvents from "./locales/vi/events.json";
-import viUsage from "./locales/vi/usage.json";
-import viApprovals from "./locales/vi/approvals.json";
-import viLogs from "./locales/vi/logs.json";
-import viTools from "./locales/vi/tools.json";
-import viMcp from "./locales/vi/mcp.json";
-import viTts from "./locales/vi/tts.json";
-import viSetup from "./locales/vi/setup.json";
-import viMemory from "./locales/vi/memory.json";
-import viVault from "./locales/vi/vault.json";
-import viStorage from "./locales/vi/storage.json";
-import viPendingMessages from "./locales/vi/pending-messages.json";
-import viContacts from "./locales/vi/contacts.json";
-import viActivity from "./locales/vi/activity.json";
-import viApiKeys from "./locales/vi/api-keys.json";
-import viCliCredentials from "./locales/vi/cli-credentials.json";
-import viPackages from "./locales/vi/packages.json";
-import viTenants from "./locales/vi/tenants.json";
-import viSystemSettings from "./locales/vi/system-settings.json";
-import viImportExport from "./locales/vi/import-export.json";
-import viV3Capabilities from "./locales/vi/v3-capabilities.json";
-import viBackup from "./locales/vi/backup.json";
-
 // --- ZH namespaces ---
 import zhCommon from "./locales/zh/common.json";
 import zhSidebar from "./locales/zh/sidebar.json";
@@ -114,13 +77,19 @@ import zhBackup from "./locales/zh/backup.json";
 
 const STORAGE_KEY = "goclaw:language";
 
+function getSystemLanguage(): "en" | "zh" {
+  const candidates = [...navigator.languages, navigator.language].filter(Boolean).map((lang) => lang.toLowerCase());
+  for (const lang of candidates) {
+    if (lang.startsWith("zh")) return "zh";
+    if (lang.startsWith("en")) return "en";
+  }
+  return "en";
+}
+
 function getInitialLanguage(): string {
   const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === "en" || stored === "vi" || stored === "zh") return stored;
-  const lang = navigator.language.toLowerCase();
-  if (lang.startsWith("vi")) return "vi";
-  if (lang.startsWith("zh")) return "zh";
-  return "en";
+  if (stored === "en" || stored === "zh") return stored;
+  return getSystemLanguage();
 }
 
 const ns = [
@@ -153,24 +122,6 @@ i18n.use(initReactI18next).init({
       "import-export": enImportExport,
       "v3-capabilities": enV3Capabilities,
       backup: enBackup,
-    },
-    vi: {
-      common: viCommon, sidebar: viSidebar, topbar: viTopbar, login: viLogin,
-      overview: viOverview, chat: viChat, agents: viAgents,
-      sessions: viSessions, skills: viSkills, config: viConfig,
-      channels: viChannels, providers: viProviders, traces: viTraces,
-      events: viEvents, usage: viUsage,
-      approvals: viApprovals, logs: viLogs, tools: viTools,
-      mcp: viMcp, tts: viTts, setup: viSetup, memory: viMemory, vault: viVault, storage: viStorage,
-      "pending-messages": viPendingMessages,
-      contacts: viContacts, activity: viActivity, "api-keys": viApiKeys,
-      "cli-credentials": viCliCredentials,
-      packages: viPackages,
-      tenants: viTenants,
-      "system-settings": viSystemSettings,
-      "import-export": viImportExport,
-      "v3-capabilities": viV3Capabilities,
-      backup: viBackup,
     },
     zh: {
       common: zhCommon, sidebar: zhSidebar, topbar: zhTopbar, login: zhLogin,

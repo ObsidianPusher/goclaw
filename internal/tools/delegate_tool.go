@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/hooks"
+	"github.com/nextlevelbuilder/goclaw/internal/runstatus"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -19,6 +21,7 @@ import (
 type DelegateResult struct {
 	Content string
 	Media   []bus.MediaFile
+	Status  runstatus.Status
 }
 
 // DelegateRunFunc dispatches a delegation to a target agent.
@@ -28,7 +31,7 @@ type DelegateRunFunc func(ctx context.Context, req DelegateRequest) (DelegateRes
 
 // DelegateRequest describes a delegation dispatch.
 type DelegateRequest struct {
-	FromAgentID uuid.UUID
+	FromAgentID  uuid.UUID
 	FromAgentKey string
 	ToAgentKey   string
 	Task         string
@@ -232,12 +235,15 @@ func (t *DelegateTool) executeSyncMode(ctx context.Context, req DelegateRequest,
 		Content:      truncate(dr.Content, 500),
 		MediaCount:   len(dr.Media),
 	})
+	if dr.Status == "" {
+		dr.Status = runstatus.Completed
+	}
 
 	resultJSON, _ := json.Marshal(map[string]any{
 		"delegation_id": req.DelegationID,
 		"agent":         req.ToAgentKey,
-		"status":        "completed",
-		"content":       dr.Content,
+		"status":        dr.Status,
+		"content":       summarizeDelegationResult(dr),
 	})
 	r := NewResult(string(resultJSON))
 	r.Media = dr.Media
@@ -263,6 +269,9 @@ func (t *DelegateTool) executeAsyncMode(ctx context.Context, req DelegateRequest
 			t.announceToParent(req, fmt.Sprintf("[Delegation to %s failed: %v]", req.ToAgentKey, err), nil)
 			return
 		}
+		if dr.Status == "" {
+			dr.Status = runstatus.Completed
+		}
 		t.emitEvent(bgCtx, eventbus.EventDelegateCompleted, eventbus.DelegateCompletedPayload{
 			DelegationID: req.DelegationID,
 			FromAgent:    req.FromAgentKey,
@@ -270,7 +279,7 @@ func (t *DelegateTool) executeAsyncMode(ctx context.Context, req DelegateRequest
 			Content:      truncate(dr.Content, 500),
 			MediaCount:   len(dr.Media),
 		})
-		t.announceToParent(req, fmt.Sprintf("[Delegation result from %s]\n\n%s", req.ToAgentKey, dr.Content), dr.Media)
+		t.announceToParent(req, summarizeDelegationAnnouncement(req.ToAgentKey, dr), dr.Media)
 	}()
 
 	result, _ := json.Marshal(map[string]any{
@@ -280,6 +289,28 @@ func (t *DelegateTool) executeAsyncMode(ctx context.Context, req DelegateRequest
 		"message":       fmt.Sprintf("Task delegated to %s. You will be notified when complete.", req.ToAgentKey),
 	})
 	return NewResult(string(result))
+}
+
+func summarizeDelegationAnnouncement(agentKey string, dr DelegateResult) string {
+	return fmt.Sprintf("[Delegation result from %s]\n\n%s", agentKey, summarizeDelegationResult(dr))
+}
+
+func summarizeDelegationResult(dr DelegateResult) string {
+	status := dr.Status
+	if status == "" {
+		status = runstatus.Completed
+	}
+	parts := []string{fmt.Sprintf("status=%s", status)}
+	if text := strings.TrimSpace(dr.Content); text != "" {
+		parts = append(parts, fmt.Sprintf("summary=%q", truncate(text, 1200)))
+	}
+	if len(dr.Media) > 0 {
+		parts = append(parts, fmt.Sprintf("media=%d file(s)", len(dr.Media)))
+	}
+	if len(parts) == 1 {
+		parts = append(parts, "summary=\"(no textual output)\"")
+	}
+	return strings.Join(parts, "; ")
 }
 
 // announceToParent delivers the delegate result back to the parent agent's
@@ -342,4 +373,3 @@ func (t *DelegateTool) emitEvent(ctx context.Context, eventType eventbus.EventTy
 		Payload:   payload,
 	})
 }
-

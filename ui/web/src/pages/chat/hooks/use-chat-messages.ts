@@ -51,6 +51,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   const rafPendingRef = useRef(false);
   const rafHandleRef = useRef(0);
   const statusRefreshTimersRef = useRef<number[]>([]);
+  const suppressNextFinalizationRef = useRef(false);
 
   // Add a local message optimistically.
   // `key` is optional: callers that know the target session key (e.g. new-chat
@@ -61,6 +62,69 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       updateSessionMessages(targetKey, (prev) => [...prev, msg]);
     }
   }, [sessionKey, updateSessionMessages]);
+
+  const clearTransientRunState = useCallback(() => {
+    cancelAnimationFrame(rafHandleRef.current);
+    rafPendingRef.current = false;
+    setSessionRunning(sessionKeyRef.current, false);
+    setSessionStream(sessionKeyRef.current, null);
+    setSessionThinking(sessionKeyRef.current, null);
+    setToolStream([]);
+    setActivity(null);
+    setBlockReplies([]);
+    runIdRef.current = null;
+    expectingRunRef.current = false;
+    streamRef.current = "";
+    thinkingRef.current = "";
+    toolStreamRef.current = [];
+    activityRef.current = null;
+    blockRepliesRef.current = [];
+    setSessionUsage(null);
+    for (const timer of statusRefreshTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    statusRefreshTimersRef.current = [];
+  }, [setActivity, setBlockReplies, setSessionRunning, setSessionStream, setSessionThinking]);
+
+  const deleteMessageThread = useCallback(async (messageId: string) => {
+    const targetKey = sessionKeyRef.current;
+    if (!targetKey) return false;
+
+    const currentMessages = useChatMessagesStore.getState().sessions[targetKey]?.messages ?? [];
+    const startIndex = currentMessages.findIndex((msg) => msg.id === messageId && msg.role === "user");
+    if (startIndex < 0) return false;
+
+    let endIndex = startIndex + 1;
+    while (endIndex < currentMessages.length && currentMessages[endIndex]?.role !== "user") {
+      endIndex += 1;
+    }
+    const deleteToEnd = endIndex >= currentMessages.length;
+
+    updateSessionMessages(targetKey, (prev) => {
+      const start = prev.findIndex((msg) => msg.id === messageId && msg.role === "user");
+      if (start < 0) return prev;
+
+      let end = start + 1;
+      while (end < prev.length && prev[end]?.role !== "user") {
+        end += 1;
+      }
+      return [...prev.slice(0, start), ...prev.slice(end)];
+    });
+
+    if (deleteToEnd) {
+      suppressNextFinalizationRef.current = true;
+      clearTransientRunState();
+      if (ws.isConnected) {
+        try {
+          await ws.call(Methods.CHAT_ABORT, { sessionKey: targetKey });
+        } catch {
+          // ignore abort errors; deletion already took effect locally
+        }
+      }
+    }
+
+    return true;
+  }, [clearTransientRunState, updateSessionMessages, ws]);
 
   // When transitioning from empty to a new session key (new-chat send flow),
   // skip the next loadHistory() call. The optimistic user message is already
@@ -181,6 +245,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       // Capture run.started
       if (event.type === "run.started" && event.agentId === agentIdRef.current) {
         if (expectingRunRef.current || event.runKind === "announce") {
+          suppressNextFinalizationRef.current = false;
           runIdRef.current = event.runId;
           expectingRunRef.current = false;
           setSessionRunning(sessionKeyRef.current, true);
@@ -266,6 +331,11 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "run.completed": {
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false;
+            clearTransientRunState();
+            break;
+          }
           cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
           setSessionRunning(sessionKeyRef.current, false);
           runIdRef.current = null;
@@ -293,6 +363,11 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "run.failed": {
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false;
+            clearTransientRunState();
+            break;
+          }
           cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
           setSessionRunning(sessionKeyRef.current, false);
           runIdRef.current = null;
@@ -310,6 +385,11 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "run.cancelled": {
+          if (suppressNextFinalizationRef.current) {
+            suppressNextFinalizationRef.current = false;
+            clearTransientRunState();
+            break;
+          }
           cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
           setSessionRunning(sessionKeyRef.current, false);
           runIdRef.current = null;
@@ -332,7 +412,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
         }
       }
     },
-    [loadHistory, refreshSessionStatus, setSessionRunning, setSessionStream, setSessionThinking, updateSessionMessages],
+    [clearTransientRunState, loadHistory, refreshSessionStatus, setSessionRunning, setSessionStream, setSessionThinking, updateSessionMessages],
   );
 
   useWsEvent(Events.AGENT, handleAgentEvent);
@@ -341,6 +421,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   return {
     messages, streamText, thinkingText, toolStream, isRunning, isBusy,
-    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage,
+    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage, deleteMessageThread,
   };
 }

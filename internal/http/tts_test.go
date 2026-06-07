@@ -282,7 +282,7 @@ func TestSynthesize_EdgeHonorsOpts(t *testing.T) {
 	body := map[string]string{
 		"text":     "xin chào",
 		"provider": "edge",
-		"voice_id": "vi-VN-HoaiMyNeural",
+		"voice_id": "zh-CN-XiaoxiaoNeural",
 	}
 	req := httptest.NewRequest("POST", "/v1/tts/synthesize", ttsBody(t, body))
 	req.Header.Set("Content-Type", "application/json")
@@ -292,9 +292,9 @@ func TestSynthesize_EdgeHonorsOpts(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", rr.Code, rr.Body.String())
 	}
-	if edgeMock.capturedOpts.Voice != "vi-VN-HoaiMyNeural" {
+	if edgeMock.capturedOpts.Voice != "zh-CN-XiaoxiaoNeural" {
 		t.Errorf("capturedOpts.Voice = %q, want %q (voice_id not forwarded to provider)",
-			edgeMock.capturedOpts.Voice, "vi-VN-HoaiMyNeural")
+			edgeMock.capturedOpts.Voice, "zh-CN-XiaoxiaoNeural")
 	}
 }
 
@@ -426,44 +426,9 @@ func TestSynthesize_TextOnlyErrorMappedTo422(t *testing.T) {
 	}
 }
 
-// TestSynthesize_TextOnly_LocaleVI verifies that the VI locale translation
-// is returned when Accept-Language: vi is set.
-func TestSynthesize_TextOnly_LocaleVI(t *testing.T) {
-	setupTestToken(t, "") // dev mode
-
-	mock := &mockTTSProvider{
-		name:      "gemini",
-		stateless: true,
-		err:       fmt.Errorf("wrap: %w", geminiPkg.ErrTextOnlyResponse),
-	}
-	mgr := audio.NewManager(audio.ManagerConfig{Primary: "gemini"})
-	mgr.RegisterProvider(mock)
-	mux := newTTSMux(mgr)
-
-	req := httptest.NewRequest("POST", "/v1/tts/synthesize",
-		ttsBody(t, map[string]any{"text": "hello", "provider": "gemini"}))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept-Language", "vi")
-	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("want 422, got %d: %s", rr.Code, rr.Body.String())
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	got, _ := resp["error"].(string)
-	want := i18n.T("vi", i18n.MsgTtsGeminiTextOnly)
-	if got != want {
-		t.Errorf("want VI error %q, got %q", want, got)
-	}
-}
-
 // TestSynthesize_GeminiInvalidVoice_I18n verifies that 422 responses for
 // Gemini ErrInvalidVoice use i18n.T(locale, ...) — not err.Error() — so
-// VI and ZH callers receive translated messages (M2-b carry-over).
+// EN and ZH callers receive translated messages.
 func TestSynthesize_GeminiInvalidVoice_I18n(t *testing.T) {
 	setupTestToken(t, "") // dev mode — no bearer token required
 
@@ -474,10 +439,6 @@ func TestSynthesize_GeminiInvalidVoice_I18n(t *testing.T) {
 		{
 			locale:   "en",
 			wantBody: i18n.T("en", i18n.MsgTtsGeminiInvalidVoice, "bad-voice"),
-		},
-		{
-			locale:   "vi",
-			wantBody: i18n.T("vi", i18n.MsgTtsGeminiInvalidVoice, "bad-voice"),
 		},
 		{
 			locale:   "zh",

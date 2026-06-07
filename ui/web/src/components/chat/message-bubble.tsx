@@ -1,4 +1,5 @@
-import { Bot, User } from "lucide-react";
+import { Bot, User, Copy, PencilLine, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { MessageContent } from "./message-content";
 import { ThinkingBlock } from "./thinking-block";
@@ -7,13 +8,70 @@ import { BlockReplyBubble } from "./block-reply-bubble";
 import { MediaGallery } from "./media-gallery";
 import { useUiStore } from "@/stores/use-ui-store";
 import { resolveTimezone } from "@/lib/format";
+import { useClipboard } from "@/hooks/use-clipboard";
 import type { ChatMessage } from "@/types/chat";
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  onEditPrompt?: (message: ChatMessage) => void;
+  onDeletePrompt?: (message: ChatMessage) => void;
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+function MessageActions({
+  message,
+  isUser,
+  onEditPrompt,
+  onDeletePrompt,
+}: {
+  message: ChatMessage;
+  isUser: boolean;
+  onEditPrompt?: (message: ChatMessage) => void;
+  onDeletePrompt?: (message: ChatMessage) => void;
+}) {
+  const { t } = useTranslation("common");
+  const { copy } = useClipboard();
+  const hasContent = !!message.content?.trim();
+
+  return (
+    <div className="flex items-center gap-1">
+      {isUser && hasContent && onEditPrompt && (
+        <button
+          type="button"
+          onClick={() => onEditPrompt(message)}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+          title={t("edit")}
+        >
+          <PencilLine className="h-3 w-3" />
+          {t("edit")}
+        </button>
+      )}
+      {hasContent && (
+        <button
+          type="button"
+          onClick={() => copy(message.content)}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+          title={t("copy")}
+        >
+          <Copy className="h-3 w-3" />
+          {t("copy")}
+        </button>
+      )}
+      {isUser && hasContent && onDeletePrompt && (
+        <button
+          type="button"
+          onClick={() => onDeletePrompt(message)}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+          title={t("delete")}
+        >
+          <Trash2 className="h-3 w-3" />
+          {t("delete")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function MessageBubble({ message, onEditPrompt, onDeletePrompt }: MessageBubbleProps) {
   const timezone = useUiStore((s) => s.timezone);
   const isUser = message.role === "user";
   const isTool = message.role === "tool";
@@ -30,7 +88,6 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
   if (isAssistant && !hasContent && !hasToolCalls && !hasToolDetails) return null;
 
-  // Tool-only message (no text content) — render compact without bubble wrapper
   const isToolOnly = isAssistant && !hasContent && !hasThinking && (hasToolDetails || hasToolCalls);
 
   return (
@@ -45,7 +102,6 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       </div>
 
       {isToolOnly ? (
-        /* Compact tool-only card — no bubble wrapper, full width */
         <div className="min-w-0 w-full overflow-hidden rounded-2xl border bg-muted shadow-sm divide-y divide-border sm:flex-1">
           {hasThinking && (
             <div className="px-3 py-2">
@@ -55,9 +111,16 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           {hasToolDetails && message.toolDetails!.map((entry) => (
             <ToolCallCard key={entry.toolCallId} entry={entry} compact />
           ))}
+          <div className="flex items-center justify-end gap-2 px-3 py-2">
+            <MessageActions
+              message={message}
+              isUser={isUser}
+              onEditPrompt={onEditPrompt}
+              onDeletePrompt={onDeletePrompt}
+            />
+          </div>
         </div>
       ) : (
-        /* Normal message bubble — assistant gets a wide reading column, user stays compact but readable */
         <div
           className={cn(
             "min-w-0 overflow-hidden break-words px-4 py-3",
@@ -78,21 +141,33 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               ))}
             </div>
           )}
-          <MessageContent content={message.content} role={message.role} mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)} />
+          <MessageContent
+            content={message.content}
+            role={message.role}
+            mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)}
+          />
           {message.mediaItems && message.mediaItems.length > 0 && (
             <div className="mt-2">
               <MediaGallery items={message.mediaItems} />
             </div>
           )}
-          {message.timestamp && (
-            <div className="mt-2 text-2xs text-muted-foreground">
-              {new Intl.DateTimeFormat([], {
-                timeZone: resolveTimezone(timezone),
-                hour: "numeric",
-                minute: "2-digit",
-              }).format(new Date(message.timestamp))}
-            </div>
-          )}
+          <div className="mt-2 flex items-center justify-between gap-2">
+            {message.timestamp ? (
+              <div className="text-2xs text-muted-foreground">
+                {new Intl.DateTimeFormat([], {
+                  timeZone: resolveTimezone(timezone),
+                  hour: "numeric",
+                  minute: "2-digit",
+                }).format(new Date(message.timestamp))}
+              </div>
+            ) : <div />}
+            <MessageActions
+              message={message}
+              isUser={isUser}
+              onEditPrompt={onEditPrompt}
+              onDeletePrompt={onDeletePrompt}
+            />
+          </div>
         </div>
       )}
     </div>
