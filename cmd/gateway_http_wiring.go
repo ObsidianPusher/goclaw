@@ -51,6 +51,10 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	if h.traces != nil {
 		d.server.SetTracesHandler(h.traces)
 	}
+	if d.pgStores != nil && d.pgStores.Sessions != nil {
+		d.server.SetSessionsHandler(httpapi.NewSessionsHandler(d.pgStores.Sessions, d.pgStores.Agents, d.msgBus, d.cfg))
+		d.server.SetSessionThreadsHandler(httpapi.NewSessionThreadsHandler(d.pgStores.Sessions))
+	}
 	// External wake/trigger API — wakeH was created by caller before invoking this method.
 	d.server.SetWakeHandler(wakeH)
 	if h.mcp != nil {

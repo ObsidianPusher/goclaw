@@ -55,6 +55,16 @@ function fileIcon(kind: MediaItem["kind"]) {
   }
 }
 
+function kindLabel(kind: MediaItem["kind"]): string {
+  switch (kind) {
+    case "image": return "IMAGE";
+    case "video": return "VIDEO";
+    case "audio": return "AUDIO";
+    case "code": return "CODE";
+    default: return "FILE";
+  }
+}
+
 function isMarkdownExt(name: string): boolean {
   return /\.(md|mdx|markdown)$/i.test(name);
 }
@@ -107,11 +117,11 @@ export function MediaGallery({ items }: MediaGalleryProps) {
   const files  = items.filter((i) => i.kind !== "image");
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {images.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {images.map((item, i) => (
-            <div key={i} className="flex flex-col overflow-hidden rounded-lg border">
+            <div key={i} className="flex flex-col overflow-hidden rounded-[1rem] border border-border/70 bg-card/92 shadow-[0_12px_30px_-22px_rgba(15,23,42,0.34)]">
               <div className="group relative">
                 <button
                   type="button"
@@ -121,7 +131,7 @@ export function MediaGallery({ items }: MediaGalleryProps) {
                   <CachedImage
                     src={item.path}
                     alt={item.fileName ?? ""}
-                    className="h-40 w-full object-cover"
+                    className="h-44 w-full object-cover"
                     loading="lazy"
                   />
                 </button>
@@ -158,24 +168,29 @@ export function MediaGallery({ items }: MediaGalleryProps) {
       )}
 
       {files.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {files.map((item, i) => (
-            <div key={i} className="flex items-center rounded-md border bg-muted/50 text-sm">
+            <div key={i} className="flex items-center overflow-hidden rounded-2xl border border-border/70 bg-muted/32 text-sm shadow-[0_10px_24px_-20px_rgba(15,23,42,0.28)]">
               <button
                 type="button"
                 onClick={() => handleFileClick(item)}
-                className="flex items-center gap-2 px-3 py-1.5 hover:bg-muted cursor-pointer rounded-l-md"
+                className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 hover:bg-muted/70 cursor-pointer text-left"
               >
-                {fileIcon(item.kind)}
-                <span className="max-w-[200px] truncate">{item.fileName ?? "file"}</span>
-                {item.size != null && item.size > 0 && (
-                  <span className="text-xs text-muted-foreground">{formatSize(item.size)}</span>
-                )}
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-background/82 ring-1 ring-border/60">
+                  {fileIcon(item.kind)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{item.fileName ?? "file"}</div>
+                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    {item.size != null && item.size > 0 && <span>{formatSize(item.size)}</span>}
+                    <span className="rounded-full bg-background/80 px-1.5 py-0.5 tracking-wide">{kindLabel(item.kind)}</span>
+                  </div>
+                </div>
               </button>
               <a
                 href={toDownloadUrl(item.path)}
                 download={item.fileName ?? "file"}
-                className="flex items-center px-2 py-1.5 text-muted-foreground hover:bg-muted cursor-pointer rounded-r-md border-l"
+                className="flex h-full shrink-0 items-center self-stretch border-l border-border/70 px-3 text-muted-foreground hover:bg-muted/70 cursor-pointer"
                 onClick={(e) => e.stopPropagation()}
               >
                 <Download className="h-3.5 w-3.5" />

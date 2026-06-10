@@ -9,15 +9,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
+	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
 // semanticWorker handles episodic.created events → extracts KG facts from summaries.
 type semanticWorker struct {
-	kgStore   store.KnowledgeGraphStore
-	extractor EntityExtractor
-	eventBus  eventbus.DomainEventBus
-	alertDeps bgalert.AlertDeps
+	kgStore    store.KnowledgeGraphStore
+	extractor  EntityExtractor
+	autoIngest *knowledgegraph.AutoIngest
+	eventBus   eventbus.DomainEventBus
+	alertDeps  bgalert.AlertDeps
 }
 
 // Handle extracts entities and relations from an episodic summary.
@@ -34,22 +36,52 @@ func (w *semanticWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 		}
 	}
 
-	if w.extractor == nil || payload.Summary == "" {
+	if payload.Summary == "" {
 		return nil
 	}
 
-	// Extract entities/relations from summary (much cheaper than full session)
+	if w.autoIngest != nil && w.autoIngest.Enabled() {
+		entities, relations, merged, flagged, err := w.autoIngest.Run(ctx, knowledgegraph.AutoIngestRequest{
+			AgentID:     event.AgentID,
+			UserID:      event.UserID,
+			SourceType:  "episodic",
+			SourceID:    payload.EpisodicID,
+			Text:        payload.Summary,
+			CreatedFrom: "episodic",
+			SessionKey:  payload.SessionKey,
+		})
+		if err != nil {
+			bgalert.ReportProviderError(ctx, w.alertDeps, "kg_extraction", err)
+			slog.Warn("semantic: auto ingest failed", "episodic_id", payload.EpisodicID, "err", err)
+			return nil
+		}
+		if entities > 0 || relations > 0 || merged > 0 || flagged > 0 {
+			slog.Info("semantic: auto ingested",
+				"episodic_id", payload.EpisodicID,
+				"entities", entities,
+				"relations", relations,
+				"dedup_merged", merged,
+				"dedup_flagged", flagged,
+			)
+		}
+		return nil
+	}
+
+	if w.extractor == nil {
+		return nil
+	}
+
+	// Fallback path for tests / legacy wiring.
 	result, err := w.extractor.Extract(ctx, payload.Summary)
 	if err != nil {
 		bgalert.ReportProviderError(ctx, w.alertDeps, "kg_extraction", err)
 		slog.Warn("semantic: extraction failed", "episodic_id", payload.EpisodicID, "err", err)
-		return nil // non-fatal: extraction failure doesn't block pipeline
+		return nil
 	}
 	if len(result.Entities) == 0 && len(result.Relations) == 0 {
 		return nil
 	}
 
-	// Set temporal fields + scoping on extracted entities
 	now := time.Now().UTC()
 	for i := range result.Entities {
 		result.Entities[i].AgentID = event.AgentID
@@ -62,7 +94,6 @@ func (w *semanticWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 		result.Relations[i].ValidFrom = &now
 	}
 
-	// Ingest into KG store
 	entityIDs, err := w.kgStore.IngestExtraction(ctx, event.AgentID, event.UserID,
 		result.Entities, result.Relations)
 	if err != nil {

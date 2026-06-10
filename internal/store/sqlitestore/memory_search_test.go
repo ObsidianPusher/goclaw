@@ -159,6 +159,89 @@ func TestSQLiteMemorySearch_FTSAndFallbackRanking(t *testing.T) {
 	}
 }
 
+func TestSQLiteMemorySearch_CompressesSameDocumentResults(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	mem := NewSQLiteMemoryStore(db)
+	ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
+	agentID := uuid.NewString()
+	if _, err := db.Exec(`
+		INSERT INTO agents (id, tenant_id, agent_key, display_name, provider, model, agent_type, owner_id)
+		VALUES (?, ?, 'agent-d', 'Agent D', 'test', 'test', 'predefined', 'owner-1')
+	`, agentID, store.MasterTenantID.String()); err != nil {
+		t.Fatalf("insert agent: %v", err)
+	}
+
+	content := `# Preferences
+alpha setting enabled
+
+alpha setting should remain stable
+
+alpha workflows must be deterministic`
+	if err := mem.PutDocument(ctx, agentID, "", "memory/preferences.md", content); err != nil {
+		t.Fatalf("PutDocument: %v", err)
+	}
+	mem.UpdateChunkConfig(40, 0)
+	if err := mem.IndexDocument(ctx, agentID, "", "memory/preferences.md"); err != nil {
+		t.Fatalf("IndexDocument: %v", err)
+	}
+
+	results, err := mem.Search(ctx, "alpha", agentID, "", store.MemorySearchOptions{MaxResults: 5})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("len(results) = %d, want 1", len(results))
+	}
+	if results[0].Path != "memory/preferences.md" {
+		t.Fatalf("path = %q", results[0].Path)
+	}
+}
+
+func TestSQLiteMemorySearch_PathQueryPrefersCoreMemory(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	mem := NewSQLiteMemoryStore(db)
+	ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
+	agentID := uuid.NewString()
+	if _, err := db.Exec(`
+		INSERT INTO agents (id, tenant_id, agent_key, display_name, provider, model, agent_type, owner_id)
+		VALUES (?, ?, 'agent-e', 'Agent E', 'test', 'test', 'predefined', 'owner-1')
+	`, agentID, store.MasterTenantID.String()); err != nil {
+		t.Fatalf("insert agent: %v", err)
+	}
+
+	if err := mem.PutDocument(ctx, agentID, "", "memory.md", "project mission and core memory"); err != nil {
+		t.Fatalf("PutDocument memory.md: %v", err)
+	}
+	if err := mem.PutDocument(ctx, agentID, "", "notes/project.md", "project scratch note"); err != nil {
+		t.Fatalf("PutDocument notes/project.md: %v", err)
+	}
+	if err := mem.IndexDocument(ctx, agentID, "", "memory.md"); err != nil {
+		t.Fatalf("IndexDocument memory.md: %v", err)
+	}
+	if err := mem.IndexDocument(ctx, agentID, "", "notes/project.md"); err != nil {
+		t.Fatalf("IndexDocument notes/project.md: %v", err)
+	}
+
+	results, err := mem.Search(ctx, "memory.md", agentID, "", store.MemorySearchOptions{MaxResults: 2})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) == 0 {
+		t.Fatalf("expected results")
+	}
+	if results[0].Path != "memory.md" {
+		t.Fatalf("top result = %q, want memory.md", results[0].Path)
+	}
+}
+
 func TestSQLiteMemoryDocuments_AreTenantGlobal(t *testing.T) {
 	db := openTestDB(t)
 	if err := EnsureSchema(db); err != nil {

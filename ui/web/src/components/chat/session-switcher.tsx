@@ -25,9 +25,9 @@ interface SessionSwitcherProps {
 
 /** Build a human-friendly label from session metadata or key */
 function sessionLabel(session: SessionInfo): string {
+  if (session.label) return session.label;
   if (session.metadata?.chat_title) return session.metadata.chat_title;
   if (session.metadata?.display_name) return session.metadata.display_name;
-  if (session.label) return session.label;
 
   const parts = session.key.split(":");
   const scope = parts.length >= 3 ? parts.slice(2).join(":") : session.key;

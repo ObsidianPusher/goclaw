@@ -15,6 +15,7 @@ const (
 	MethodChatHistory       = "chat.history"
 	MethodChatAbort         = "chat.abort"
 	MethodChatInject        = "chat.inject"
+	MethodChatDeleteThread  = "chat.delete-thread"
 	MethodChatSessionStatus = "chat.session.status"
 
 	// Agents management

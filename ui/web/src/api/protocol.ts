@@ -54,6 +54,7 @@ export const Methods = {
   CHAT_HISTORY: "chat.history",
   CHAT_ABORT: "chat.abort",
   CHAT_INJECT: "chat.inject",
+  CHAT_DELETE_THREAD: "chat.delete-thread",
   CHAT_SESSION_STATUS: "chat.session.status",
 
   // Agents management

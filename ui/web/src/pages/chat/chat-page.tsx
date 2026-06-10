@@ -21,6 +21,7 @@ import { useWsEvent } from "@/hooks/use-ws-event";
 import { Events } from "@/api/protocol";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
 import type { ChatMessage } from "@/types/chat";
+import { toast } from "@/stores/use-toast-store";
 
 export function ChatPage() {
   const { t } = useTranslation(["chat", "sidebar"]);
@@ -36,7 +37,7 @@ export function ChatPage() {
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [files, setFiles] = useState<AttachedFile[]>([]);
   const [draftMessage, setDraftMessage] = useState<string | undefined>(undefined);
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ transcriptIndex: number } | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   // sessionKey derived from URL — single source of truth, no separate state
@@ -206,17 +207,25 @@ export function ChatPage() {
     setFiles([]);
   }, []);
 
-  const handleDeletePrompt = useCallback((message: ChatMessage) => {
-    if (!message.id) return;
-    setDeleteTarget({ id: message.id });
+  const handleDeletePrompt = useCallback((message: ChatMessage, transcriptIndex: number) => {
+    if (message.role !== "user") return;
+    console.info("[chat.delete] open confirm", { transcriptIndex, content: message.content });
+    if (transcriptIndex < 0) return;
+    setDeleteTarget({ transcriptIndex });
   }, []);
 
   const handleConfirmDelete = useCallback(async () => {
-    if (!deleteTarget) return;
+    console.info("[chat.delete] confirm clicked", { deleteTarget });
+    if (!deleteTarget) {
+      toast.error("删除失败", "未找到待删除目标");
+      return;
+    }
     setDeleteLoading(true);
     try {
-      await deleteMessageThread(deleteTarget.id);
-      setDeleteTarget(null);
+      const ok = await deleteMessageThread(deleteTarget.transcriptIndex);
+      if (ok) {
+        setDeleteTarget(null);
+      }
     } finally {
       setDeleteLoading(false);
     }
@@ -254,7 +263,7 @@ export function ChatPage() {
   }, [handleNewChat]);
 
   return (
-    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-primary)_4%,var(--color-background))_0%,var(--color-background)_28%,var(--color-background)_100%)]">
+    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-primary)_4%,var(--color-background))_0%,color-mix(in_oklab,var(--color-background)_98%,white)_22%,var(--color-background)_100%)]">
       {/* Chat Sidebar */}
       {isMobile ? (
         <>
@@ -300,11 +309,11 @@ export function ChatPage() {
       {/* Main chat area */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {isMobile && (
-          <div className="relative z-[55] border-b border-border/70 bg-background/84 px-3 py-2 backdrop-blur-md landscape-compact">
+          <div className="relative z-[55] border-b border-border/60 bg-background/78 px-3 py-2.5 backdrop-blur-xl landscape-compact">
             <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
               <button
                 onClick={() => setChatSidebarOpen(true)}
-                className="pointer-events-auto inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-card/88 px-3 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+                className="pointer-events-auto inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-card/92 px-3 py-2 text-sm font-medium text-foreground shadow-[0_10px_24px_-18px_rgba(15,23,42,0.35)] transition-colors hover:bg-accent hover:text-accent-foreground"
                 title={t("openSessions")}
               >
                 <PanelLeftOpen className="h-4 w-4" />

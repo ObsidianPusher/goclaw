@@ -1,8 +1,7 @@
 import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useWs } from "@/hooks/use-ws";
+import { useHttp } from "@/hooks/use-ws";
 import { useAuthStore } from "@/stores/use-auth-store";
-import { Methods } from "@/api/protocol";
 import { queryKeys } from "@/lib/query-keys";
 import type { SessionInfo, SessionPreview, Message } from "@/types/session";
 import { toast } from "@/stores/use-toast-store";
@@ -16,7 +15,7 @@ interface UseSessionsOptions {
 }
 
 export function useSessions(opts: UseSessionsOptions = {}) {
-  const ws = useWs();
+  const http = useHttp();
   const connected = useAuthStore((s) => s.connected);
   const queryClient = useQueryClient();
   const { agentFilter, limit, offset } = opts;
@@ -26,11 +25,10 @@ export function useSessions(opts: UseSessionsOptions = {}) {
   const { data, isPending: loading } = useQuery({
     queryKey,
     queryFn: async () => {
-      if (!ws.isConnected) return { sessions: [] as SessionInfo[], total: 0 };
-      const res = await ws.call<{ sessions: SessionInfo[]; total?: number }>(Methods.SESSIONS_LIST, {
-        agentId: agentFilter || undefined,
-        limit,
-        offset,
+      const res = await http.get<{ sessions: SessionInfo[]; total?: number }>("/v1/sessions", {
+        ...(agentFilter ? { agentId: agentFilter } : {}),
+        ...(limit ? { limit: String(limit) } : {}),
+        ...(offset ? { offset: String(offset) } : {}),
       });
       return { sessions: res.sessions ?? [], total: res.total ?? 0 };
     },
@@ -49,21 +47,18 @@ export function useSessions(opts: UseSessionsOptions = {}) {
 
   const preview = useCallback(
     async (key: string): Promise<SessionPreview | null> => {
-      if (!ws.isConnected) return null;
-      const res = await ws.call<{ key: string; messages: Message[]; summary?: string }>(
-        Methods.SESSIONS_PREVIEW,
-        { key },
+      const res = await http.get<{ key: string; messages: Message[]; summary?: string; usage?: SessionPreview["usage"] }>(
+        `/v1/sessions/${encodeURIComponent(key)}`,
       );
       return { key: res.key, messages: res.messages ?? [], summary: res.summary };
     },
-    [ws],
+    [http],
   );
 
   const deleteSession = useCallback(
     async (key: string) => {
-      if (!ws.isConnected) return;
       try {
-        await ws.call(Methods.SESSIONS_DELETE, { key });
+        await http.delete(`/v1/sessions/${encodeURIComponent(key)}`);
         await invalidate();
         toast.success(i18next.t("sessions:toast.deleted"));
       } catch (err) {
@@ -71,14 +66,13 @@ export function useSessions(opts: UseSessionsOptions = {}) {
         throw err;
       }
     },
-    [ws, invalidate],
+    [http, invalidate],
   );
 
   const resetSession = useCallback(
     async (key: string) => {
-      if (!ws.isConnected) return;
       try {
-        await ws.call(Methods.SESSIONS_RESET, { key });
+        await http.post(`/v1/sessions/${encodeURIComponent(key)}/reset`, {});
         await invalidate();
         toast.success(i18next.t("sessions:toast.reset"));
       } catch (err) {
@@ -86,14 +80,13 @@ export function useSessions(opts: UseSessionsOptions = {}) {
         throw err;
       }
     },
-    [ws, invalidate],
+    [http, invalidate],
   );
 
   const patchSession = useCallback(
     async (key: string, updates: { label?: string; model?: string; metadata?: Record<string, string> }) => {
-      if (!ws.isConnected) return;
       try {
-        await ws.call(Methods.SESSIONS_PATCH, { key, ...updates });
+        await http.patch(`/v1/sessions/${encodeURIComponent(key)}`, updates);
         await invalidate();
         toast.success(i18next.t("sessions:toast.updated"));
       } catch (err) {
@@ -101,7 +94,7 @@ export function useSessions(opts: UseSessionsOptions = {}) {
         throw err;
       }
     },
-    [ws, invalidate],
+    [http, invalidate],
   );
 
   return { sessions, total, loading, refresh: invalidate, preview, deleteSession, resetSession, patchSession };

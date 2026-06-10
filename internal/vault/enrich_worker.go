@@ -15,6 +15,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
+	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -40,6 +41,8 @@ var (
 // EnrichWorkerDeps bundles dependencies for the vault enrichment worker.
 type EnrichWorkerDeps struct {
 	VaultStore    store.VaultStore
+	KGStore       store.KnowledgeGraphStore
+	BuiltinTools  store.BuiltinToolStore
 	SystemConfigs store.SystemConfigStore // per-tenant provider config
 	Registry      *providers.Registry     // provider resolution
 	EventBus      eventbus.DomainEventBus
@@ -54,6 +57,7 @@ func RegisterEnrichWorker(deps EnrichWorkerDeps) (func(), *EnrichProgress, *Enri
 	progress := NewEnrichProgress(deps.MsgBus)
 	w := &EnrichWorker{
 		vault:         deps.VaultStore,
+		autoIngest:    knowledgegraph.NewAutoIngest(deps.KGStore, deps.BuiltinTools, deps.Registry),
 		teamStore:     deps.TeamStore,
 		systemConfigs: deps.SystemConfigs,
 		registry:      deps.Registry,
@@ -73,6 +77,7 @@ func RegisterEnrichWorker(deps EnrichWorkerDeps) (func(), *EnrichProgress, *Enri
 // Exported so HTTP handlers can call Stop/EnqueueUnenriched.
 type EnrichWorker struct {
 	vault         store.VaultStore
+	autoIngest    *knowledgegraph.AutoIngest
 	teamStore     store.TaskCommentStore  // nil-tolerant — Phase 2.5 disabled when nil
 	systemConfigs store.SystemConfigStore // per-tenant provider config
 	registry      *providers.Registry     // provider resolution
@@ -403,6 +408,26 @@ func (w *EnrichWorker) processChunk(ctx context.Context, items []eventbus.VaultD
 			continue
 		}
 		embedded = append(embedded, r)
+	}
+
+	// Phase 2.2 — Best-effort KG auto-ingest from stable document summary.
+	if w.autoIngest != nil && w.autoIngest.Enabled() {
+		for _, r := range embedded {
+			if strings.TrimSpace(r.summary) == "" {
+				continue
+			}
+			req := knowledgegraph.AutoIngestRequest{
+				AgentID:     r.payload.AgentID,
+				UserID:      "",
+				SourceType:  "vault_document",
+				SourceID:    r.payload.DocID,
+				Text:        r.summary,
+				CreatedFrom: "vault",
+				Title:       r.title,
+				Path:        r.payload.Path,
+			}
+			w.autoIngest.RunAsync(ctx, req)
+		}
 	}
 
 	// Phase 2.5 — Task-based auto-linking (deterministic, no LLM).

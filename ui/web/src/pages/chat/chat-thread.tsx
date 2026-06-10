@@ -8,6 +8,7 @@ import { ToolCallCard } from "@/components/chat/tool-call-card";
 import { ThinkingBlock } from "@/components/chat/thinking-block";
 import { ChatImageGalleryProvider } from "@/components/chat/chat-image-gallery-context";
 import { useAutoScroll } from "@/hooks/use-auto-scroll";
+import { stripAssistantProcessLeakage } from "@/lib/chat-content";
 import type { ChatMessage, ToolStreamEntry, RunActivity } from "@/types/chat";
 import type { LightboxImage } from "@/components/shared/image-lightbox";
 
@@ -23,21 +24,66 @@ interface ChatThreadProps {
   loading?: boolean;
   scrollTrigger?: number;
   onEditPrompt?: (message: ChatMessage) => void;
-  onDeletePrompt?: (message: ChatMessage) => void;
+  onDeletePrompt?: (message: ChatMessage, transcriptIndex: number) => void;
 }
 
-/** Check if a message is tool-only (no user-visible text content) */
-function isToolOnlyMsg(msg: ChatMessage): boolean {
+function normalizeContentLines(content: string): string[] {
+  return content
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function extractToolSummaryPrefixes(msg: ChatMessage): string[] {
+  return (msg.toolDetails ?? []).map((entry) => {
+    const args = entry.arguments ?? {};
+    const key = args.path ?? args.command ?? args.query ?? args.url ?? args.name;
+    const suffix = typeof key === "string" ? ` ${key}` : "";
+    return `${entry.name}${suffix}`.trim().toLowerCase();
+  });
+}
+
+function isProcessLikeAssistantMessage(msg: ChatMessage): boolean {
   if (msg.role !== "assistant") return false;
-  const hasContent = !!msg.content?.trim();
+
   const hasTools = (msg.toolDetails && msg.toolDetails.length > 0) || (msg.tool_calls && msg.tool_calls.length > 0);
-  return !hasContent && !!hasTools;
+  if (!hasTools) return false;
+
+  const cleaned = stripAssistantProcessLeakage(msg.content ?? "").trim();
+  if (!cleaned) return true;
+
+  const lines = normalizeContentLines(cleaned);
+  if (lines.length === 0) return true;
+  if (lines.length > 3) return false;
+
+  const prefixes = extractToolSummaryPrefixes(msg);
+  if (prefixes.length === 0) return false;
+
+  return lines.every((line) => {
+    const normalized = line.toLowerCase();
+    return prefixes.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix} `));
+  });
 }
 
 type DisplayItem =
-  | { kind: "message"; msg: ChatMessage; idx: number }
-  | { kind: "notification"; msg: ChatMessage; idx: number }
-  | { kind: "merged-tools"; msgs: ChatMessage[]; idx: number };
+  | { kind: "message"; msg: ChatMessage; idx: number; transcriptIndex: number }
+  | { kind: "notification"; msg: ChatMessage; idx: number; transcriptIndex: number }
+  | { kind: "merged-tools"; msgs: ChatMessage[]; idx: number; transcriptIndex: number };
+
+function mergeToolGroupIntoMessage(toolMsgs: ChatMessage[], msg: ChatMessage): ChatMessage {
+  const groupedThinking = toolMsgs
+    .map((item) => item.thinking?.trim())
+    .filter((value): value is string => Boolean(value));
+  const groupedTools = toolMsgs.flatMap((item) => item.toolDetails ?? []);
+  const currentThinking = msg.thinking?.trim();
+  const currentTools = msg.toolDetails ?? [];
+
+  return {
+    ...msg,
+    thinking: [...groupedThinking, currentThinking].filter(Boolean).join("\n\n") || undefined,
+    toolDetails: [...groupedTools, ...currentTools],
+  };
+}
 
 /** Merge consecutive tool-only assistant messages into single groups */
 function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
@@ -48,24 +94,39 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
   const items: DisplayItem[] = [];
   let toolGroup: ChatMessage[] = [];
   let groupStartIdx = 0;
+  let groupStartTranscriptIndex = -1;
 
   const flushToolGroup = () => {
     if (toolGroup.length > 0) {
-      items.push({ kind: "merged-tools", msgs: toolGroup, idx: groupStartIdx });
+      items.push({
+        kind: "merged-tools",
+        msgs: toolGroup,
+        idx: groupStartIdx,
+        transcriptIndex: groupStartTranscriptIndex,
+      });
       toolGroup = [];
+      groupStartTranscriptIndex = -1;
     }
   };
 
   filtered.forEach((msg, i) => {
+    const transcriptIndex = messages.findIndex((candidate) => candidate === msg);
     if (msg.isNotification) {
       flushToolGroup();
-      items.push({ kind: "notification", msg, idx: i });
-    } else if (isToolOnlyMsg(msg)) {
-      if (toolGroup.length === 0) groupStartIdx = i;
+      items.push({ kind: "notification", msg, idx: i, transcriptIndex });
+    } else if (isProcessLikeAssistantMessage(msg)) {
+      if (toolGroup.length === 0) {
+        groupStartIdx = i;
+        groupStartTranscriptIndex = transcriptIndex;
+      }
       toolGroup.push(msg);
     } else {
+      const nextMsg =
+        toolGroup.length > 0 && msg.role === "assistant"
+          ? mergeToolGroupIntoMessage(toolGroup, msg)
+          : msg;
       flushToolGroup();
-      items.push({ kind: "message", msg, idx: i });
+      items.push({ kind: "message", msg: nextMsg, idx: i, transcriptIndex });
     }
   });
   flushToolGroup();
@@ -143,13 +204,13 @@ export const ChatThread = memo(function ChatThread({
       <div
         ref={ref}
         onScroll={onScroll}
-        className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain px-2 py-2 touch-scroll sm:px-3 sm:py-3 lg:px-4 lg:py-4 xl:px-5"
+        className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain px-2 py-2.5 touch-scroll sm:px-3 sm:py-3.5 lg:px-4 lg:py-4.5 xl:px-5"
         style={{
-          backgroundImage: "radial-gradient(circle at top, color-mix(in oklab, var(--color-primary) 5%, transparent), transparent 52%), radial-gradient(circle, color-mix(in oklab, var(--color-border) 72%, transparent) 1px, transparent 1px)",
-          backgroundSize: "100% 100%, 28px 28px",
+          backgroundImage: "radial-gradient(circle at top, color-mix(in oklab, var(--color-primary) 6%, transparent), transparent 52%), radial-gradient(circle, color-mix(in oklab, var(--color-border) 58%, transparent) 1px, transparent 1px)",
+          backgroundSize: "100% 100%, 32px 32px",
         }}
       >
-        <div className="mx-auto w-full max-w-5xl space-y-2.5 pb-4 sm:space-y-3.5 lg:space-y-4">
+        <div className="mx-auto w-full max-w-5xl space-y-3 pb-5 sm:space-y-4 lg:space-y-[1.1rem]">
           {displayItems.map((item) => {
             switch (item.kind) {
               case "notification":
@@ -159,6 +220,7 @@ export const ChatThread = memo(function ChatThread({
                   <MessageBubble
                     key={`msg-${item.idx}`}
                     message={item.msg}
+                    transcriptIndex={item.transcriptIndex}
                     onEditPrompt={onEditPrompt}
                     onDeletePrompt={onDeletePrompt}
                   />

@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -577,72 +576,21 @@ func wireExtras(
 	return contextFileInterceptor, mcpPool, mediaStore
 }
 
-// kgSettings holds KG extraction settings from the builtin_tools table.
-type kgSettings struct {
-	ExtractOnMemoryWrite bool    `json:"extract_on_memory_write"`
-	ExtractionProvider   string  `json:"extraction_provider"`
-	ExtractionModel      string  `json:"extraction_model"`
-	MinConfidence        float64 `json:"min_confidence"`
-}
-
 // buildKGExtractFunc returns a callback that extracts entities from memory content.
-// Settings are read from the builtin_tools table on each invocation (not cached),
-// so changes take effect immediately without restart.
+// Settings are read by the shared auto-ingest service on each invocation.
 func buildKGExtractFunc(kgStore store.KnowledgeGraphStore, bts store.BuiltinToolStore, providerReg *providers.Registry) tools.KGExtractFunc {
+	autoIngest := kg.NewAutoIngest(kgStore, bts, providerReg)
 	return func(ctx context.Context, agentID, userID, content string) {
-		slog.Info("kg extract: triggered", "agent", agentID, "user", userID, "content_len", len(content))
-		// Read settings from DB on each call so admin changes take effect immediately
-		raw, err := bts.GetSettings(ctx, "knowledge_graph_search")
-		if err != nil || raw == nil {
-			slog.Warn("kg extract: no settings found", "error", err)
+		if autoIngest == nil {
 			return
 		}
-		var settings kgSettings
-		if err := json.Unmarshal(raw, &settings); err != nil {
-			slog.Warn("kg extract: invalid settings", "error", err)
-			return
-		}
-		if !settings.ExtractOnMemoryWrite || settings.ExtractionProvider == "" || settings.ExtractionModel == "" {
-			return
-		}
-
-		p, err := providerReg.Get(ctx, settings.ExtractionProvider)
-		if err != nil {
-			slog.Warn("kg extract: provider not found", "provider", settings.ExtractionProvider, "error", err)
-			return
-		}
-		extractor := kg.NewExtractor(p, settings.ExtractionModel, settings.MinConfidence)
-		result, err := extractor.Extract(ctx, content)
-		if err != nil {
-			slog.Warn("kg extract: extraction failed", "agent", agentID, "error", err)
-			return
-		}
-		if len(result.Entities) == 0 && len(result.Relations) == 0 {
-			return
-		}
-		for i := range result.Entities {
-			result.Entities[i].AgentID = agentID
-			result.Entities[i].UserID = userID
-		}
-		for i := range result.Relations {
-			result.Relations[i].AgentID = agentID
-			result.Relations[i].UserID = userID
-		}
-		entityIDs, err := kgStore.IngestExtraction(ctx, agentID, userID, result.Entities, result.Relations)
-		if err != nil {
-			slog.Warn("kg extract: ingest failed", "agent", agentID, "error", err)
-			return
-		}
-		slog.Info("kg extract: ingested from memory write", "agent", agentID, "entities", len(result.Entities), "relations", len(result.Relations))
-
-		// Run inline dedup on newly upserted entities (best-effort, non-blocking)
-		if len(entityIDs) > 0 {
-			merged, flagged, dedupErr := kgStore.DedupAfterExtraction(ctx, agentID, userID, entityIDs)
-			if dedupErr != nil {
-				slog.Warn("kg extract: dedup failed", "agent", agentID, "error", dedupErr)
-			} else if merged > 0 || flagged > 0 {
-				slog.Info("kg extract: dedup completed", "agent", agentID, "auto_merged", merged, "candidates_flagged", flagged)
-			}
-		}
+		autoIngest.RunAsync(ctx, kg.AutoIngestRequest{
+			AgentID:     agentID,
+			UserID:      userID,
+			SourceType:  "memory_document",
+			SourceID:    "",
+			Text:        content,
+			CreatedFrom: "memory",
+		})
 	}
 }

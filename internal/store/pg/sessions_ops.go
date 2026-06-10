@@ -36,6 +36,15 @@ func (s *PGSessionStore) SetHistory(ctx context.Context, key string, msgs []prov
 	}
 }
 
+func (s *PGSessionStore) SetTranscript(ctx context.Context, key string, msgs []providers.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		data.Messages = cloneMessages(msgs)
+		data.Updated = time.Now()
+	}
+}
+
 func (s *PGSessionStore) Reset(ctx context.Context, key string) {
 	s.mu.Lock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {

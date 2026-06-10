@@ -1,13 +1,40 @@
-import { useState, useRef, useCallback, useLayoutEffect, useEffect, type KeyboardEvent, type ClipboardEvent, type DragEvent } from "react";
+import { useState, useRef, useCallback, useLayoutEffect, useEffect, useMemo, type KeyboardEvent, type ClipboardEvent, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Send, Square, Paperclip, X, Mic } from "lucide-react";
+import { Send, Square, Paperclip, X, Mic, ImageIcon, FileText, Music, Film, FileCode2, File as FileIcon } from "lucide-react";
 import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
 import { useIsTablet } from "@/hooks/use-media-query";
+import { formatSize, mediaKindFromMime } from "@/lib/file-helpers";
 
 export interface AttachedFile {
   file: File;
   /** Server path after upload, set during send */
   serverPath?: string;
+}
+
+function attachmentIcon(file: File) {
+  const kind = mediaKindFromMime(file.type || "application/octet-stream");
+  switch (kind) {
+    case "image":
+      return <ImageIcon className="h-4 w-4" />;
+    case "audio":
+      return <Music className="h-4 w-4" />;
+    case "video":
+      return <Film className="h-4 w-4" />;
+    case "code":
+      return <FileCode2 className="h-4 w-4" />;
+    case "document":
+      return isTextLike(file) ? <FileText className="h-4 w-4" /> : <FileIcon className="h-4 w-4" />;
+    default:
+      return <FileIcon className="h-4 w-4" />;
+  }
+}
+
+function isImage(file: File): boolean {
+  return (file.type || "").startsWith("image/");
+}
+
+function isTextLike(file: File): boolean {
+  return file.type.startsWith("text/") || /\.(md|txt|json|yaml|yml|toml|xml|csv|log)$/i.test(file.name);
 }
 
 interface ChatInputProps {
@@ -42,10 +69,21 @@ export function ChatInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const voiceRecorder = useVoiceRecorder();
   const composingRef = useRef(false);
+  const imagePreviews = useMemo(() => files.map((af) => (
+    isImage(af.file) ? URL.createObjectURL(af.file) : null
+  )), [files]);
 
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
+
+  useEffect(() => {
+    return () => {
+      imagePreviews.forEach((src) => {
+        if (src) URL.revokeObjectURL(src);
+      });
+    };
+  }, [imagePreviews]);
 
   useEffect(() => {
     if (draftMessage === undefined) return;
@@ -175,21 +213,41 @@ export function ChatInput({
 
       <div className="mx-auto w-full max-w-5xl">
         {files.length > 0 && (
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {files.map((af, i) => (
-              <span
+              <div
                 key={`${af.file.name}-${i}`}
-                className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-card/92 px-3 py-1.5 text-xs shadow-sm"
+                className="group flex min-w-0 items-center gap-3 rounded-2xl border border-border/70 bg-card/94 px-3 py-2.5 shadow-[0_10px_24px_-18px_rgba(15,23,42,0.3)]"
               >
-                <span className="max-w-[220px] truncate">{af.file.name}</span>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted/55 text-muted-foreground ring-1 ring-border/50">
+                  {attachmentIcon(af.file)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{af.file.name}</div>
+                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span>{formatSize(af.file.size)}</span>
+                    <span className="rounded-full bg-muted/70 px-1.5 py-0.5 uppercase tracking-wide">
+                      {mediaKindFromMime(af.file.type || "application/octet-stream")}
+                    </span>
+                  </div>
+                </div>
+                {isImage(af.file) && (
+                  <div className="hidden h-12 w-12 overflow-hidden rounded-xl border border-border/60 bg-muted/40 sm:block">
+                    <img
+                      src={imagePreviews[i] ?? ""}
+                      alt={af.file.name}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => removeFile(i)}
-                  className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
                   <X className="h-3 w-3" />
                 </button>
-              </span>
+              </div>
             ))}
           </div>
         )}

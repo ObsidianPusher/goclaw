@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { useWs } from "@/hooks/use-ws";
+import { useHttp } from "@/hooks/use-ws";
 import { useWsEvent } from "@/hooks/use-ws-event";
-import { Methods, Events } from "@/api/protocol";
+import { Events } from "@/api/protocol";
 import type { SessionInfo } from "@/types/session";
 import { useAuthStore } from "@/stores/use-auth-store";
 import { toast } from "@/stores/use-toast-store";
@@ -14,7 +14,7 @@ import { uniqueId } from "@/lib/utils";
  * Loads sessions for the selected agent, supports creating new sessions.
  */
 export function useChatSessions(agentId: string) {
-  const ws = useWs();
+  const http = useHttp();
   const connected = useAuthStore((s) => s.connected);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,8 +25,8 @@ export function useChatSessions(agentId: string) {
     setLoading(true);
     setError(null);
     try {
-      const res = await ws.call<{ sessions: SessionInfo[] }>(
-        Methods.SESSIONS_LIST,
+      const res = await http.get<{ sessions: SessionInfo[] }>(
+        "/v1/sessions",
         { agentId, channel: "ws" },
       );
       const sorted = (res.sessions ?? []).sort(
@@ -39,7 +39,7 @@ export function useChatSessions(agentId: string) {
     } finally {
       setLoading(false);
     }
-  }, [ws, agentId, connected]);
+  }, [http, agentId, connected]);
 
   useEffect(() => {
     loadSessions();
@@ -53,20 +53,20 @@ export function useChatSessions(agentId: string) {
   const deleteSession = useCallback(async (key: string) => {
     if (!connected) return;
     try {
-      await ws.call(Methods.SESSIONS_DELETE, { key });
+      await http.delete(`/v1/sessions/${encodeURIComponent(key)}`);
       await loadSessions();
       toast.success(i18next.t("sessions:toast.deleted"));
     } catch (err) {
       toast.error(i18next.t("sessions:toast.deleteFailed"), userFriendlyError(err));
       throw err;
     }
-  }, [ws, connected, loadSessions]);
+  }, [http, connected, loadSessions]);
 
   const patchSession = useCallback(
     async (key: string, updates: { label?: string; model?: string; metadata?: Record<string, string> }) => {
       if (!connected) return;
       try {
-        await ws.call(Methods.SESSIONS_PATCH, { key, ...updates });
+        await http.patch(`/v1/sessions/${encodeURIComponent(key)}`, updates);
         await loadSessions();
         toast.success(i18next.t("sessions:toast.updated"));
       } catch (err) {
@@ -74,7 +74,7 @@ export function useChatSessions(agentId: string) {
         throw err;
       }
     },
-    [ws, connected, loadSessions],
+    [http, connected, loadSessions],
   );
 
   // Update session label in-place when backend generates a title.

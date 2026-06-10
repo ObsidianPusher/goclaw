@@ -5,6 +5,7 @@ package sqlitestore
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,6 +47,19 @@ func (s *SQLiteMemoryStore) PutDocument(ctx context.Context, agentID, userID, pa
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// No-op write short-circuit: avoid useless document/chunk churn on unchanged content.
+	var existingID, existingHash string
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, hash FROM memory_documents
+		 WHERE tenant_id = ? AND path = ?
+		 ORDER BY updated_at DESC, created_at DESC, id DESC
+		 LIMIT 1`,
+		tid, path,
+	).Scan(&existingID, &existingHash)
+	if err == nil && existingHash == hash {
+		return tx.Commit()
+	}
 
 	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_documents WHERE tenant_id = ? AND path = ?", tid, path); err != nil {
 		return err
@@ -160,9 +174,17 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 		return err
 	}
 
-	// Delete old chunks
-	if _, delErr := s.db.ExecContext(ctx, "DELETE FROM memory_chunks WHERE document_id = ?", docID); delErr != nil {
-		return fmt.Errorf("delete old chunks: %w", delErr)
+	docHash := memory.ContentHash(content)
+	var existingChunkHash string
+	hashErr := s.db.QueryRowContext(ctx,
+		`SELECT hash FROM memory_chunks
+		 WHERE document_id = ?
+		 ORDER BY updated_at DESC, id DESC
+		 LIMIT 1`,
+		docID,
+	).Scan(&existingChunkHash)
+	if hashErr == nil && existingChunkHash == docHash {
+		return nil
 	}
 
 	// Resolve chunk config: per-agent override → global default
@@ -177,6 +199,7 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 	}
 
 	chunks := memory.ChunkText(content, chunkLen, chunkOverlap)
+	chunks = normalizeMemoryChunks(path, chunks)
 	tenantID := tid.String()
 	var uid *string
 	if userID != "" {
@@ -220,6 +243,58 @@ func (s *SQLiteMemoryStore) IndexDocument(ctx context.Context, agentID, userID, 
 		return err
 	}
 	return tx.Commit()
+}
+
+func normalizeMemoryChunks(path string, chunks []memory.TextChunk) []memory.TextChunk {
+	if len(chunks) == 0 {
+		return nil
+	}
+	titleHint := memoryPathTitle(path)
+	out := make([]memory.TextChunk, 0, len(chunks))
+	for _, chunk := range chunks {
+		text := strings.TrimSpace(chunk.Text)
+		if text == "" {
+			continue
+		}
+		if titleHint != "" && !strings.Contains(strings.ToLower(text), strings.ToLower(titleHint)) {
+			text = titleHint + "\n" + text
+		}
+		out = append(out, memory.TextChunk{
+			Text:      text,
+			StartLine: chunk.StartLine,
+			EndLine:   chunk.EndLine,
+		})
+	}
+	return out
+}
+
+func memoryPathTitle(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	lower := strings.ToLower(path)
+	switch {
+	case lower == "memory.md", lower == "memory/memory.md":
+		return "core memory"
+	case strings.Contains(lower, "/preferences"):
+		return "preferences"
+	case strings.Contains(lower, "/profile"):
+		return "profile"
+	case strings.Contains(lower, "/project"):
+		return "project"
+	default:
+		base := path
+		if idx := strings.LastIndexAny(base, `/\`); idx >= 0 && idx+1 < len(base) {
+			base = base[idx+1:]
+		}
+		if dot := strings.LastIndex(base, "."); dot > 0 {
+			base = base[:dot]
+		}
+		base = strings.ReplaceAll(base, "_", " ")
+		base = strings.ReplaceAll(base, "-", " ")
+		return strings.TrimSpace(base)
+	}
 }
 
 func (s *SQLiteMemoryStore) IndexAll(ctx context.Context, agentID, userID string) error {

@@ -134,7 +134,7 @@ type StreamingChannel interface {
 	// so that Send() can edit it with the final formatted response.
 	FinalizeStream(ctx context.Context, chatID string, stream ChannelStream)
 	// ReasoningStreamEnabled returns whether reasoning should be shown as a
-	// separate message. Default: true. Channels that don't support lanes can
+	// separate message. Default: false. Channels that don't support lanes can
 	// return false to skip reasoning routing.
 	ReasoningStreamEnabled() bool
 }

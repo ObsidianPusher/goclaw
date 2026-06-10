@@ -4,6 +4,7 @@ import { useWs, useHttp } from "@/hooks/use-ws";
 import { Methods } from "@/api/protocol";
 import type { ChatMessage } from "@/types/chat";
 import type { AttachedFile } from "@/components/chat/chat-input";
+import { mediaKindFromMime } from "@/lib/file-helpers";
 
 interface UseChatSendOptions {
   agentId: string;
@@ -17,6 +18,19 @@ interface MediaUploadResponse {
   download_url?: string;
   mime_type: string;
   filename: string;
+}
+
+function guessMimeType(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".md")) return "text/markdown";
+  if (lower.endsWith(".txt")) return "text/plain";
+  return "application/octet-stream";
 }
 
 /**
@@ -50,6 +64,18 @@ export function useChatSend({
 
       // Build optimistic display: show message + file names
       let displayContent = trimmed;
+      const optimisticMediaItems = hasFiles
+        ? files.map((f) => {
+            const mimeType = f.file.type || guessMimeType(f.file.name);
+            const previewPath = mimeType.startsWith("image/") ? URL.createObjectURL(f.file) : "";
+            return {
+              path: previewPath,
+              mimeType,
+              fileName: f.file.name,
+              kind: mediaKindFromMime(mimeType),
+            } as const;
+          })
+        : undefined;
       if (hasFiles) {
         const fileNames = files.map((f) => f.file.name).join(", ");
         const fileLabel = `[${fileNames}]`;
@@ -61,6 +87,7 @@ export function useChatSend({
         role: "user",
         content: displayContent,
         timestamp: Date.now(),
+        mediaItems: optimisticMediaItems,
       }, sessionKey);
 
       try {
@@ -70,6 +97,9 @@ export function useChatSend({
           const uploads = await Promise.all(
             files.map((af) => {
               const fd = new FormData();
+              if (!af.file) {
+                throw new Error("Missing file object for attachment");
+              }
               fd.append("file", af.file);
               fd.append("agentId", agentId);
               fd.append("sessionKey", sessionKey);
@@ -105,6 +135,11 @@ export function useChatSend({
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to send message");
       } finally {
+        optimisticMediaItems?.forEach((item) => {
+          if (item.path.startsWith("blob:")) {
+            URL.revokeObjectURL(item.path);
+          }
+        });
         setSending(false);
       }
     },

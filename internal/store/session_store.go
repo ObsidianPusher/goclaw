@@ -110,6 +110,7 @@ type SessionCoreStore interface {
 // runtime context history used by the agent loop.
 type TranscriptStore interface {
 	GetTranscript(ctx context.Context, key string) []providers.Message
+	SetTranscript(ctx context.Context, key string, msgs []providers.Message)
 }
 
 // TranscriptMessages returns the full conversation transcript when the store

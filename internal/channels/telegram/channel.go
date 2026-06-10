@@ -333,10 +333,10 @@ func (c *Channel) draftTransportEnabled() bool {
 }
 
 // ReasoningStreamEnabled returns whether reasoning should be shown as a separate message.
-// Default: true. Set "reasoning_stream": false to hide reasoning (only show answer).
+// Default: false. Set "reasoning_stream": true to show reasoning before the final answer.
 func (c *Channel) ReasoningStreamEnabled() bool {
 	if c.config.ReasoningStream == nil {
-		return true
+		return false
 	}
 	return *c.config.ReasoningStream
 }

@@ -404,6 +404,16 @@ func (s *Server) SetSkillsHandler(h *httpapi.SkillsHandler) { s.handlers = appen
 // SetTracesHandler sets the LLM trace listing handler.
 func (s *Server) SetTracesHandler(h *httpapi.TracesHandler) { s.handlers = append(s.handlers, h) }
 
+// SetSessionThreadsHandler sets the chat session thread deletion handler.
+func (s *Server) SetSessionThreadsHandler(h *httpapi.SessionThreadsHandler) {
+	s.handlers = append(s.handlers, h)
+}
+
+// SetSessionsHandler sets the HTTP sessions management handler.
+func (s *Server) SetSessionsHandler(h *httpapi.SessionsHandler) {
+	s.handlers = append(s.handlers, h)
+}
+
 // SetWakeHandler sets the external wake/trigger handler.
 func (s *Server) SetWakeHandler(h *httpapi.WakeHandler) { s.handlers = append(s.handlers, h) }
 

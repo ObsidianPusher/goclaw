@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useWs } from "@/hooks/use-ws";
+import { useHttp, useWs } from "@/hooks/use-ws";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { Methods, Events } from "@/api/protocol";
 import type { Message, SessionUsage } from "@/types/session";
@@ -7,6 +7,7 @@ import type { ChatMessage, AgentEventPayload, ToolStreamEntry, RunActivity, Medi
 import { toFileUrl, mediaKindFromMime } from "@/lib/file-helpers";
 import { transformHistoryMessages } from "@/adapters/chat-message.adapter";
 import { useChatMessagesStore } from "@/stores/use-chat-messages-store";
+import { toast } from "@/stores/use-toast-store";
 
 // Stable empty array — avoids creating a new reference on every render inside
 // Zustand selectors, which would trigger an infinite re-render loop (React #185).
@@ -18,6 +19,7 @@ const EMPTY_MESSAGES: ChatMessage[] = [];
  */
 export function useChatMessages(sessionKey: string, agentId: string) {
   const ws = useWs();
+  const http = useHttp();
   const messages = useChatMessagesStore((s) => sessionKey ? (s.sessions[sessionKey]?.messages ?? EMPTY_MESSAGES) : EMPTY_MESSAGES);
   const streamText = useChatMessagesStore((s) => sessionKey ? (s.sessions[sessionKey]?.streamText ?? null) : null);
   const thinkingText = useChatMessagesStore((s) => sessionKey ? (s.sessions[sessionKey]?.thinkingText ?? null) : null);
@@ -86,13 +88,32 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     statusRefreshTimersRef.current = [];
   }, [setActivity, setBlockReplies, setSessionRunning, setSessionStream, setSessionThinking]);
 
-  const deleteMessageThread = useCallback(async (messageId: string) => {
+  const deleteMessageThread = useCallback(async (transcriptIndex: number) => {
     const targetKey = sessionKeyRef.current;
-    if (!targetKey) return false;
+    if (!targetKey) {
+      console.warn("[chat.delete] missing session key");
+      toast.error("删除失败", "缺少会话键");
+      return false;
+    }
 
     const currentMessages = useChatMessagesStore.getState().sessions[targetKey]?.messages ?? [];
-    const startIndex = currentMessages.findIndex((msg) => msg.id === messageId && msg.role === "user");
-    if (startIndex < 0) return false;
+    if (transcriptIndex < 0 || transcriptIndex >= currentMessages.length) {
+      console.warn("[chat.delete] invalid transcript index", { targetKey, transcriptIndex, currentLength: currentMessages.length });
+      toast.error("删除失败", `索引无效: ${transcriptIndex}`);
+      return false;
+    }
+    const startIndex = transcriptIndex;
+    if (currentMessages[startIndex]?.role !== "user") {
+      console.warn("[chat.delete] target is not user message", { targetKey, transcriptIndex, role: currentMessages[startIndex]?.role, message: currentMessages[startIndex] });
+      toast.error("删除失败", "目标不是用户提问");
+      return false;
+    }
+
+    console.info("[chat.delete] request start", {
+      targetKey,
+      transcriptIndex,
+      content: currentMessages[startIndex]?.content,
+    });
 
     let endIndex = startIndex + 1;
     while (endIndex < currentMessages.length && currentMessages[endIndex]?.role !== "user") {
@@ -101,8 +122,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     const deleteToEnd = endIndex >= currentMessages.length;
 
     updateSessionMessages(targetKey, (prev) => {
-      const start = prev.findIndex((msg) => msg.id === messageId && msg.role === "user");
-      if (start < 0) return prev;
+      const start = transcriptIndex;
+      if (start < 0 || start >= prev.length || prev[start]?.role !== "user") return prev;
 
       let end = start + 1;
       while (end < prev.length && prev[end]?.role !== "user") {
@@ -123,8 +144,42 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       }
     }
 
+    try {
+      await http.delete(`/v1/sessions/${encodeURIComponent(targetKey)}/threads/${transcriptIndex}`);
+      console.info("[chat.delete] request success", { targetKey, transcriptIndex });
+      const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {
+        agentId: agentIdRef.current,
+        sessionKey: targetKey,
+      });
+      setSessionMessages(targetKey, transformHistoryMessages(res.messages ?? []));
+      toast.success("删除成功");
+    } catch (err) {
+      console.error("[chat.delete] request failed", {
+        targetKey,
+        transcriptIndex,
+        error: err instanceof Error ? {
+          name: err.name,
+          message: err.message,
+          ...(typeof err === "object" && err !== null && "code" in err ? { code: (err as { code?: string }).code } : {}),
+          ...(typeof err === "object" && err !== null && "details" in err ? { details: (err as { details?: unknown }).details } : {}),
+        } : err,
+      });
+      // Reload from server so optimistic state does not drift on failure.
+      try {
+        const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {
+          agentId: agentIdRef.current,
+          sessionKey: targetKey,
+        });
+        setSessionMessages(targetKey, transformHistoryMessages(res.messages ?? []));
+      } catch {
+        // ignore secondary failure
+      }
+      toast.error("删除失败", err instanceof Error ? err.message : "请求未成功执行");
+      return false;
+    }
+
     return true;
-  }, [clearTransientRunState, updateSessionMessages, ws]);
+  }, [clearTransientRunState, http, setSessionMessages, updateSessionMessages, ws]);
 
   // When transitioning from empty to a new session key (new-chat send flow),
   // skip the next loadHistory() call. The optimistic user message is already

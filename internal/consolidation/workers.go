@@ -11,6 +11,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
+	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
@@ -25,6 +26,7 @@ type ConsolidationDeps struct {
 	SystemConfigs store.SystemConfigStore // per-tenant provider config
 	Registry      *providers.Registry     // provider resolution
 	Extractor     EntityExtractor
+	AutoIngest    *knowledgegraph.AutoIngest
 	AlertDeps     bgalert.AlertDeps // for reporting non-retryable LLM errors
 	// AgentStore is optional: when present, the dreaming worker reads
 	// per-agent overrides from MemoryConfig.Dreaming. If nil, the worker
@@ -46,10 +48,11 @@ func Register(deps ConsolidationDeps) func() {
 		alertDeps:     deps.AlertDeps,
 	}
 	semantic := &semanticWorker{
-		kgStore:   deps.KGStore,
-		extractor: deps.Extractor,
-		eventBus:  deps.EventBus,
-		alertDeps: deps.AlertDeps,
+		kgStore:    deps.KGStore,
+		extractor:  deps.Extractor,
+		autoIngest: deps.AutoIngest,
+		eventBus:   deps.EventBus,
+		alertDeps:  deps.AlertDeps,
 	}
 	dedup := &dedupWorker{
 		kgStore: deps.KGStore,

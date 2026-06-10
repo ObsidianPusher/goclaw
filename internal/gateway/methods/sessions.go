@@ -97,11 +97,10 @@ func (m *SessionsMethods) handlePreview(ctx context.Context, client *gateway.Cli
 		}
 	}
 
+	workspace := resolveSessionWorkspace(ctx, m.sessions, m.agentStore, m.cfg, params.Key, "", client.UserID())
 	history := store.TranscriptMessages(ctx, m.sessions, params.Key)
 	summary := m.sessions.GetSummary(ctx, params.Key)
-	workspace := resolveSessionWorkspace(ctx, m.sessions, m.agentStore, m.cfg, params.Key, "", client.UserID())
 
-	// Sign file URLs before delivery — sessions store clean paths.
 	secret := httpapi.FileSigningKey()
 	for i := range history {
 		history[i].Content = httpapi.SignFileURLsWithWorkspace(history[i].Content, workspace, secret)
@@ -177,6 +176,12 @@ func (m *SessionsMethods) handlePatch(ctx context.Context, client *gateway.Clien
 
 	// Save changes to DB
 	m.sessions.Save(ctx, params.Key)
+
+	payload := map[string]string{"sessionKey": params.Key, "userId": client.UserID()}
+	if params.Label != nil {
+		payload["label"] = *params.Label
+	}
+	bus.BroadcastForTenant(m.eventBus, protocol.EventSessionUpdated, store.TenantIDFromContext(ctx), payload)
 
 	client.SendResponse(protocol.NewOKResponse(req.ID, map[string]any{
 		"ok":  true,

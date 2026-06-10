@@ -43,8 +43,9 @@ func UnifiedSearch(
 		maxResults = 5
 	}
 
+	route := classifyUnifiedMemoryRoute(query)
 	items := make([]SearchItem, 0, maxResults*2)
-	if memStore != nil {
+	if memStore != nil && route.allowsDocuments() {
 		docResults, err := memStore.Search(ctx, query, agentID, userID, opts)
 		if err != nil {
 			return nil, fmt.Errorf("document memory search: %w", err)
@@ -86,7 +87,7 @@ func UnifiedSearch(
 		}
 	}
 
-	if episodicStore != nil {
+	if episodicStore != nil && route.allowsEpisodic() {
 		epResults, err := episodicStore.Search(ctx, query, agentID, userID, store.EpisodicSearchOptions{
 			MaxResults:   maxResults,
 			MinScore:     opts.MinScore,
@@ -133,4 +134,38 @@ func isDreamingPath(path string) bool {
 	}
 	lower := strings.ToLower(strings.TrimSpace(path))
 	return strings.Contains(lower, "/_system/dreaming/") || strings.HasPrefix(lower, "_system/dreaming/")
+}
+
+type unifiedMemoryRoute string
+
+const (
+	unifiedRouteGeneral unifiedMemoryRoute = "general"
+	unifiedRouteRecent  unifiedMemoryRoute = "recent"
+	unifiedRouteDoc     unifiedMemoryRoute = "document"
+)
+
+func classifyUnifiedMemoryRoute(query string) unifiedMemoryRoute {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return unifiedRouteGeneral
+	}
+	for _, token := range []string{"最近", "刚刚", "今天", "昨天", "上次", "latest", "recent"} {
+		if strings.Contains(q, token) {
+			return unifiedRouteRecent
+		}
+	}
+	for _, token := range []string{".md", ".json", ".yaml", "/", "配置", "文件", "path", "config", "error", "报错"} {
+		if strings.Contains(q, token) {
+			return unifiedRouteDoc
+		}
+	}
+	return unifiedRouteGeneral
+}
+
+func (r unifiedMemoryRoute) allowsDocuments() bool {
+	return true
+}
+
+func (r unifiedMemoryRoute) allowsEpisodic() bool {
+	return r != unifiedRouteDoc
 }

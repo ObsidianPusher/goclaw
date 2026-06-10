@@ -195,6 +195,15 @@ func (s *SQLiteSessionStore) SetHistory(ctx context.Context, key string, msgs []
 	}
 }
 
+func (s *SQLiteSessionStore) SetTranscript(ctx context.Context, key string, msgs []providers.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {
+		data.Messages = cloneMessages(msgs)
+		data.Updated = time.Now()
+	}
+}
+
 func (s *SQLiteSessionStore) Reset(ctx context.Context, key string) {
 	s.mu.Lock()
 	if data, ok := s.cache[sessionCacheKey(ctx, key)]; ok {

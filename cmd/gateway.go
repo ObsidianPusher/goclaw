@@ -215,6 +215,7 @@ func runGateway() {
 	// Resolve background provider for consolidation + vault enrichment.
 	// Fallback: background.provider → agent.default_provider → first registered provider.
 	bgProvider, bgModel := resolveBackgroundProvider(cfg, providerRegistry)
+	kgAutoIngest := kg.NewAutoIngest(pgStores.KnowledgeGraph, pgStores.BuiltinTools, providerRegistry)
 
 	// V3: Wire consolidation pipeline (episodic → semantic → KG → dreaming)
 	if pgStores.Episodic != nil {
@@ -232,6 +233,7 @@ func runGateway() {
 				SystemConfigs:   pgStores.SystemConfigs,
 				Registry:        providerRegistry,
 				Extractor:       kgExtractor,
+				AutoIngest:      kgAutoIngest,
 				AlertDeps:       bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
 				AgentStore:      pgStores.Agents,
 				DreamingEnabled: false,
@@ -250,6 +252,8 @@ func runGateway() {
 	if pgStores.Vault != nil && providerRegistry != nil {
 		cleanupVaultEnrich, ep, ew := vault.RegisterEnrichWorker(vault.EnrichWorkerDeps{
 			VaultStore:    pgStores.Vault,
+			KGStore:       pgStores.KnowledgeGraph,
+			BuiltinTools:  pgStores.BuiltinTools,
 			SystemConfigs: pgStores.SystemConfigs,
 			Registry:      providerRegistry,
 			EventBus:      domainBus,
