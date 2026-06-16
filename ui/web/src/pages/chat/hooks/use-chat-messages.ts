@@ -91,29 +91,20 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   const deleteMessageThread = useCallback(async (transcriptIndex: number) => {
     const targetKey = sessionKeyRef.current;
     if (!targetKey) {
-      console.warn("[chat.delete] missing session key");
       toast.error("删除失败", "缺少会话键");
       return false;
     }
 
     const currentMessages = useChatMessagesStore.getState().sessions[targetKey]?.messages ?? [];
     if (transcriptIndex < 0 || transcriptIndex >= currentMessages.length) {
-      console.warn("[chat.delete] invalid transcript index", { targetKey, transcriptIndex, currentLength: currentMessages.length });
       toast.error("删除失败", `索引无效: ${transcriptIndex}`);
       return false;
     }
     const startIndex = transcriptIndex;
     if (currentMessages[startIndex]?.role !== "user") {
-      console.warn("[chat.delete] target is not user message", { targetKey, transcriptIndex, role: currentMessages[startIndex]?.role, message: currentMessages[startIndex] });
       toast.error("删除失败", "目标不是用户提问");
       return false;
     }
-
-    console.info("[chat.delete] request start", {
-      targetKey,
-      transcriptIndex,
-      content: currentMessages[startIndex]?.content,
-    });
 
     let endIndex = startIndex + 1;
     while (endIndex < currentMessages.length && currentMessages[endIndex]?.role !== "user") {
@@ -146,7 +137,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
     try {
       await http.delete(`/v1/sessions/${encodeURIComponent(targetKey)}/threads/${transcriptIndex}`);
-      console.info("[chat.delete] request success", { targetKey, transcriptIndex });
       const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {
         agentId: agentIdRef.current,
         sessionKey: targetKey,
@@ -154,16 +144,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       setSessionMessages(targetKey, transformHistoryMessages(res.messages ?? []));
       toast.success("删除成功");
     } catch (err) {
-      console.error("[chat.delete] request failed", {
-        targetKey,
-        transcriptIndex,
-        error: err instanceof Error ? {
-          name: err.name,
-          message: err.message,
-          ...(typeof err === "object" && err !== null && "code" in err ? { code: (err as { code?: string }).code } : {}),
-          ...(typeof err === "object" && err !== null && "details" in err ? { details: (err as { details?: unknown }).details } : {}),
-        } : err,
-      });
       // Reload from server so optimistic state does not drift on failure.
       try {
         const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {

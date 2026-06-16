@@ -9,6 +9,8 @@
   },
   "deleteQuestion": "删除提问",
   "deleteQuestionDescription": "确认删除这条提问及其对应回复？",
+  "deleteQuestionBusy": "当前回答进行中，请等待回答结束后再编辑或删除提问。",
+  "sessionMutationBusy": "当前回答进行中，请等待回答结束后再切换、删除或新建对话。",
   "forwardedFrom": "转发自",
   "media": {
     "animation": "动画",

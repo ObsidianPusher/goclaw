@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo, useTransition } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, useNavigate } from "react-router";
 import { Eye, PanelLeftOpen } from "lucide-react";
@@ -39,6 +39,7 @@ export function ChatPage() {
   const [draftMessage, setDraftMessage] = useState<string | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<{ transcriptIndex: number } | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [, startTransition] = useTransition();
 
   // sessionKey derived from URL — single source of truth, no separate state
   const sessionKey = urlSessionKey ?? "";
@@ -149,20 +150,33 @@ export function ChatPage() {
     onExpectRun: expectRun,
   });
 
+  const guardSessionMutationWhileBusy = useCallback(() => {
+    if (!isBusy) return false;
+    toast.info(t("sessionMutationBusy"));
+    return true;
+  }, [isBusy, t]);
+
   const handleNewChat = useCallback(() => {
-    navigate(`/chat/${encodeURIComponent(buildNewSessionKey())}`);
-  }, [buildNewSessionKey, navigate]);
+    if (guardSessionMutationWhileBusy()) return;
+    startTransition(() => {
+      navigate(`/chat/${encodeURIComponent(buildNewSessionKey())}`);
+    });
+  }, [buildNewSessionKey, guardSessionMutationWhileBusy, navigate]);
 
   const handleSessionSelect = useCallback(
     (key: string) => {
+      if (guardSessionMutationWhileBusy()) return;
       const { agentId: parsed } = parseSessionKey(key);
       if (parsed) setAgentIdFallback(parsed);
-      navigate(`/chat/${encodeURIComponent(key)}`);
+      startTransition(() => {
+        navigate(`/chat/${encodeURIComponent(key)}`);
+      });
     },
-    [navigate],
+    [guardSessionMutationWhileBusy, navigate],
   );
 
   const handleDeleteSession = useCallback(async (key: string) => {
+    if (guardSessionMutationWhileBusy()) return;
     await deleteSession(key);
     if (key === sessionKey) {
       const next = sessions.find((s) => s.key !== key);
@@ -172,16 +186,19 @@ export function ChatPage() {
         handleNewChat();
       }
     }
-  }, [deleteSession, sessionKey, sessions, handleSessionSelect, handleNewChat]);
+  }, [deleteSession, guardSessionMutationWhileBusy, sessionKey, sessions, handleSessionSelect, handleNewChat]);
 
   const handleAgentChange = useCallback(
     (newAgentId: string) => {
-      setAgentIdFallback(newAgentId);
-      if (sessionKey) {
-        navigate("/chat");
-      }
+      if (guardSessionMutationWhileBusy()) return;
+      startTransition(() => {
+        setAgentIdFallback(newAgentId);
+        if (sessionKey) {
+          navigate("/chat");
+        }
+      });
     },
-    [navigate],
+    [guardSessionMutationWhileBusy, navigate],
   );
 
   const handleSend = useCallback(
@@ -203,19 +220,25 @@ export function ChatPage() {
   }, []);
 
   const handleEditPrompt = useCallback((message: { content: string }) => {
+    if (isBusy) {
+      toast.info(t("deleteQuestionBusy"));
+      return;
+    }
     setDraftMessage(message.content);
     setFiles([]);
-  }, []);
+  }, [isBusy, t]);
 
   const handleDeletePrompt = useCallback((message: ChatMessage, transcriptIndex: number) => {
     if (message.role !== "user") return;
-    console.info("[chat.delete] open confirm", { transcriptIndex, content: message.content });
+    if (isBusy) {
+      toast.info(t("deleteQuestionBusy"));
+      return;
+    }
     if (transcriptIndex < 0) return;
     setDeleteTarget({ transcriptIndex });
-  }, []);
+  }, [isBusy, t]);
 
   const handleConfirmDelete = useCallback(async () => {
-    console.info("[chat.delete] confirm clicked", { deleteTarget });
     if (!deleteTarget) {
       toast.error("删除失败", "未找到待删除目标");
       return;
@@ -289,6 +312,7 @@ export function ChatPage() {
               onDeleteSession={handleDeleteSession}
               onRenameSession={patchSession}
               onNewChat={handleNewChatMobile}
+              disabled={isBusy}
             />
           </div>
         </>
@@ -303,6 +327,7 @@ export function ChatPage() {
           onDeleteSession={handleDeleteSession}
           onRenameSession={patchSession}
           onNewChat={handleNewChat}
+          disabled={isBusy}
         />
       )}
 
@@ -355,10 +380,11 @@ export function ChatPage() {
                     isRunning={isRunning}
                     isBusy={isBusy}
                     loading={messagesLoading}
-                  scrollTrigger={scrollTrigger}
-                  onEditPrompt={handleEditPrompt}
-                  onDeletePrompt={handleDeletePrompt}
-                />
+                    scrollTrigger={scrollTrigger}
+                    disablePromptMutations={isBusy}
+                    onEditPrompt={handleEditPrompt}
+                    onDeletePrompt={handleDeletePrompt}
+                  />
               </div>
             </DropZone>
 

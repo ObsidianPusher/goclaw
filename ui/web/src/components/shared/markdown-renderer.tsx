@@ -7,6 +7,7 @@ import rehypeKatex from "rehype-katex";
 import remarkWikilinks from "@/lib/remark-wikilinks";
 import remarkCallouts from "@/lib/remark-callouts";
 import { toFileUrl, toDownloadUrl } from "@/lib/file-helpers";
+import { normalizeMarkdownForDisplay } from "@/lib/chat-content";
 import { Download, FileText } from "lucide-react";
 import { ImageLightbox } from "./image-lightbox";
 import { useChatImageGallery } from "@/components/chat/chat-image-gallery-context";
@@ -23,8 +24,10 @@ import { CalloutBlock } from "./markdown-callout-block";
 import { MermaidBlock } from "./markdown-mermaid-block";
 
 // Stable plugin arrays — avoids new references on every render
-const remarkPlugins = [remarkGfm, remarkMath, remarkWikilinks, remarkCallouts];
-const rehypePlugins = [rehypeHighlight, rehypeKatex];
+const remarkMathPlugin = [remarkMath, { singleDollarTextMath: false }] as any;
+const rehypeKatexPlugin = [rehypeKatex, { strict: "ignore", throwOnError: false }] as any;
+const remarkPlugins = [remarkGfm, remarkMathPlugin, remarkWikilinks, remarkCallouts];
+const rehypePlugins = [rehypeHighlight, rehypeKatexPlugin];
 
 interface MarkdownRendererProps {
   content: string;
@@ -64,6 +67,7 @@ function fileNameFromHref(href: string): string {
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({ content, className, onWikilinkClick }: MarkdownRendererProps) {
   const gallery = useChatImageGallery();
+  const normalizedContent = useMemo(() => normalizeMarkdownForDisplay(content), [content]);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   // Use conversation-wide gallery if available (has images), else fall back to local lightbox
   const openLightbox = useCallback((src: string, alt: string) => {
@@ -217,7 +221,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, classN
         rehypePlugins={rehypePlugins}
         components={components}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
 
       {fileLoading && (

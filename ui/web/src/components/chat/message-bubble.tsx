@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Bot, User, Copy, PencilLine, Trash2, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,7 @@ import type { ChatMessage } from "@/types/chat";
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  disablePromptMutations?: boolean;
   onEditPrompt?: (message: ChatMessage) => void;
   onDeletePrompt?: (message: ChatMessage, transcriptIndex: number) => void;
   transcriptIndex?: number;
@@ -22,24 +24,27 @@ interface MessageBubbleProps {
 function MessageActions({
   message,
   isUser,
+  displayContent,
+  disablePromptMutations,
   onEditPrompt,
   onDeletePrompt,
   transcriptIndex,
 }: {
   message: ChatMessage;
   isUser: boolean;
+  displayContent: string;
+  disablePromptMutations?: boolean;
   onEditPrompt?: (message: ChatMessage) => void;
   onDeletePrompt?: (message: ChatMessage, transcriptIndex: number) => void;
   transcriptIndex?: number;
 }) {
   const { t } = useTranslation("common");
   const { copy } = useClipboard();
-  const displayContent = isUser ? message.content : sanitizeDisplayContent(message.content ?? "", message.role);
   const hasContent = !!displayContent.trim();
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1 opacity-100 transition-opacity sm:gap-1.5 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-      {isUser && hasContent && onEditPrompt && (
+      {isUser && hasContent && onEditPrompt && !disablePromptMutations && (
         <button
           type="button"
           onClick={() => onEditPrompt(message)}
@@ -61,7 +66,7 @@ function MessageActions({
           {t("copy")}
         </button>
       )}
-      {isUser && hasContent && onDeletePrompt && (
+      {isUser && hasContent && onDeletePrompt && !disablePromptMutations && (
         <button
           type="button"
           onClick={() => {
@@ -80,21 +85,27 @@ function MessageActions({
   );
 }
 
-export function MessageBubble({ message, onEditPrompt, onDeletePrompt, transcriptIndex }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  disablePromptMutations,
+  onEditPrompt,
+  onDeletePrompt,
+  transcriptIndex,
+}: MessageBubbleProps) {
   const timezone = useUiStore((s) => s.timezone);
   const isUser = message.role === "user";
   const isTool = message.role === "tool";
+  const isAssistant = message.role === "assistant";
+  const displayContent = isAssistant ? sanitizeDisplayContent(message.content ?? "", message.role) : message.content ?? "";
 
   if (isTool) return null;
   if (message.isNotification) return null;
   if (message.isBlockReply) return <BlockReplyBubble message={message} />;
 
-  const isAssistant = message.role === "assistant";
   const hasThinking = isAssistant && !!message.thinking;
   const hasToolDetails = isAssistant && message.toolDetails && message.toolDetails.length > 0;
   const hasToolCalls = isAssistant && message.tool_calls && message.tool_calls.length > 0;
-  const sanitizedContent = isAssistant ? sanitizeDisplayContent(message.content ?? "", message.role) : message.content ?? "";
-  const hasContent = !!sanitizedContent.trim();
+  const hasContent = !!displayContent.trim();
   const hasMedia = (message.mediaItems?.length ?? 0) > 0;
 
   if (isAssistant && !hasContent && !hasMedia && !hasToolCalls && !hasToolDetails) return null;
@@ -127,6 +138,8 @@ export function MessageBubble({ message, onEditPrompt, onDeletePrompt, transcrip
             <MessageActions
               message={message}
               isUser={isUser}
+              displayContent={displayContent}
+              disablePromptMutations={disablePromptMutations}
               onEditPrompt={onEditPrompt}
               onDeletePrompt={onDeletePrompt}
               transcriptIndex={transcriptIndex}
@@ -159,7 +172,7 @@ export function MessageBubble({ message, onEditPrompt, onDeletePrompt, transcrip
             </AssistantProcessSection>
           )}
           <MessageContent
-            content={message.content}
+            content={displayContent}
             role={message.role}
             mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)}
           />
@@ -182,6 +195,8 @@ export function MessageBubble({ message, onEditPrompt, onDeletePrompt, transcrip
               <MessageActions
                 message={message}
                 isUser={isUser}
+                displayContent={displayContent}
+                disablePromptMutations={disablePromptMutations}
                 onEditPrompt={onEditPrompt}
                 onDeletePrompt={onDeletePrompt}
                 transcriptIndex={transcriptIndex}
@@ -192,7 +207,7 @@ export function MessageBubble({ message, onEditPrompt, onDeletePrompt, transcrip
       )}
     </div>
   );
-}
+});
 
 function AssistantProcessSection({
   thinking,

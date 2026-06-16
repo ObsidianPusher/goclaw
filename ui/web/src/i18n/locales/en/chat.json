@@ -33,5 +33,7 @@
     "title": "Select an agent",
     "description": "Choose an agent to start chatting"
   },
-  "imageGenDownloadName": "generated-{{timestamp}}.png"
+  "imageGenDownloadName": "generated-{{timestamp}}.png",
+  "deleteQuestionBusy": "A reply is still in progress. Please wait until it finishes before editing or deleting the prompt.",
+  "sessionMutationBusy": "A reply is still in progress. Please wait until it finishes before switching, deleting, or creating a chat."
 }

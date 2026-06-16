@@ -23,6 +23,7 @@ interface ChatThreadProps {
   isBusy: boolean;
   loading?: boolean;
   scrollTrigger?: number;
+  disablePromptMutations?: boolean;
   onEditPrompt?: (message: ChatMessage) => void;
   onDeletePrompt?: (message: ChatMessage, transcriptIndex: number) => void;
 }
@@ -70,6 +71,11 @@ type DisplayItem =
   | { kind: "notification"; msg: ChatMessage; idx: number; transcriptIndex: number }
   | { kind: "merged-tools"; msgs: ChatMessage[]; idx: number; transcriptIndex: number };
 
+interface IndexedMessage {
+  msg: ChatMessage;
+  transcriptIndex: number;
+}
+
 function mergeToolGroupIntoMessage(toolMsgs: ChatMessage[], msg: ChatMessage): ChatMessage {
   const groupedThinking = toolMsgs
     .map((item) => item.thinking?.trim())
@@ -87,9 +93,14 @@ function mergeToolGroupIntoMessage(toolMsgs: ChatMessage[], msg: ChatMessage): C
 
 /** Merge consecutive tool-only assistant messages into single groups */
 function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
-  const filtered = messages.filter(
-    (msg) => !(msg.role === "user" && typeof msg.content === "string" && msg.content.startsWith("[System]")),
-  );
+  const filtered: IndexedMessage[] = [];
+  for (let transcriptIndex = 0; transcriptIndex < messages.length; transcriptIndex += 1) {
+    const msg = messages[transcriptIndex]!;
+    if (msg.role === "user" && typeof msg.content === "string" && msg.content.startsWith("[System]")) {
+      continue;
+    }
+    filtered.push({ msg, transcriptIndex });
+  }
 
   const items: DisplayItem[] = [];
   let toolGroup: ChatMessage[] = [];
@@ -109,8 +120,7 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
     }
   };
 
-  filtered.forEach((msg, i) => {
-    const transcriptIndex = messages.findIndex((candidate) => candidate === msg);
+  filtered.forEach(({ msg, transcriptIndex }, i) => {
     if (msg.isNotification) {
       flushToolGroup();
       items.push({ kind: "notification", msg, idx: i, transcriptIndex });
@@ -136,7 +146,7 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
 
 export const ChatThread = memo(function ChatThread({
   messages, streamText, thinkingText, toolStream, blockReplies,
-  activity, isRunning, isBusy, loading, scrollTrigger = 0, onEditPrompt, onDeletePrompt,
+  activity, isRunning, isBusy, loading, scrollTrigger = 0, disablePromptMutations, onEditPrompt, onDeletePrompt,
 }: ChatThreadProps) {
   const { t } = useTranslation("chat");
   const { ref, onScroll } = useAutoScroll<HTMLDivElement>(
@@ -221,6 +231,7 @@ export const ChatThread = memo(function ChatThread({
                     key={`msg-${item.idx}`}
                     message={item.msg}
                     transcriptIndex={item.transcriptIndex}
+                    disablePromptMutations={disablePromptMutations}
                     onEditPrompt={onEditPrompt}
                     onDeletePrompt={onDeletePrompt}
                   />

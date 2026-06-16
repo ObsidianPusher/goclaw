@@ -16,6 +16,7 @@ interface ChatSidebarProps {
   onDeleteSession?: (key: string) => void;
   onRenameSession?: (key: string, updates: { label?: string }) => Promise<void> | void;
   onNewChat: () => void;
+  disabled?: boolean;
 }
 
 export const ChatSidebar = memo(function ChatSidebar({
@@ -28,13 +29,16 @@ export const ChatSidebar = memo(function ChatSidebar({
   onDeleteSession,
   onRenameSession,
   onNewChat,
+  disabled,
 }: ChatSidebarProps) {
   const { t } = useTranslation("chat");
   return (
     <div className="flex h-full min-h-0 w-[min(21rem,calc(100vw-1rem))] flex-col border-r border-border/60 bg-card/84 shadow-[0_20px_52px_-38px_rgba(0,0,0,0.38)] backdrop-blur-xl supports-[backdrop-filter]:bg-card/76">
       {/* Agent selector */}
       <div className="border-b border-border/60 p-2.5 sm:p-3">
-        <AgentSelector value={agentId} onChange={onAgentChange} />
+        <div className={disabled ? "pointer-events-none opacity-60" : undefined}>
+          <AgentSelector value={agentId} onChange={onAgentChange} />
+        </div>
       </div>
 
       {/* New chat button */}
@@ -43,6 +47,7 @@ export const ChatSidebar = memo(function ChatSidebar({
           variant="outline"
           className="h-10 w-full justify-start gap-2 rounded-2xl border-border/60 bg-background/62"
           onClick={onNewChat}
+          disabled={disabled}
         >
           <Plus className="h-4 w-4" />
           {t("newChat")}
@@ -57,6 +62,7 @@ export const ChatSidebar = memo(function ChatSidebar({
           onSelect={onSessionSelect}
           onDelete={onDeleteSession}
           onRename={onRenameSession}
+          disabled={disabled}
           loading={sessionsLoading}
         />
       </div>

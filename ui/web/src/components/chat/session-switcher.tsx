@@ -20,6 +20,7 @@ interface SessionSwitcherProps {
   onSelect: (key: string) => void;
   onDelete?: (key: string) => void;
   onRename?: (key: string, updates: { label?: string }) => Promise<void> | void;
+  disabled?: boolean;
   loading?: boolean;
 }
 
@@ -47,7 +48,7 @@ function sessionLabel(session: SessionInfo): string {
   return scope.length > 24 ? scope.slice(0, 21) + "…" : scope;
 }
 
-export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, onRename, loading }: SessionSwitcherProps) {
+export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, onRename, disabled, loading }: SessionSwitcherProps) {
   const { t } = useTranslation("chat");
   const { t: tc } = useTranslation("common");
   const [deleteTarget, setDeleteTarget] = useState<SessionInfo | null>(null);
@@ -82,9 +83,11 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
             <button
               key={session.key}
               type="button"
-              onClick={() => onSelect(session.key)}
+              onClick={() => { if (!disabled) onSelect(session.key); }}
+              disabled={disabled}
+              aria-disabled={disabled}
               className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
-                isActive ? "bg-accent text-accent-foreground shadow-sm" : "hover:bg-muted"
+                disabled ? "cursor-not-allowed opacity-60" : isActive ? "bg-accent text-accent-foreground shadow-sm" : "hover:bg-muted"
               }`}
             >
               <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -99,48 +102,36 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
               {(onRename || onDelete) && (
                 <div className="flex shrink-0 items-center gap-0.5">
                   {onRename && (
-                    <span
-                      role="button"
-                      tabIndex={0}
+                    <button
+                      type="button"
+                      disabled={disabled}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (disabled) return;
                         setRenameTarget(session);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          setRenameTarget(session);
-                        }
-                      }}
-                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground group-hover:opacity-100 max-sm:opacity-100"
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-40 group-hover:opacity-100 max-sm:opacity-100"
                       title={t("renameChat")}
                       aria-label={t("renameChat")}
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                    </span>
+                    </button>
                   )}
                   {onDelete && (
-                    <span
-                      role="button"
-                      tabIndex={0}
+                    <button
+                      type="button"
+                      disabled={disabled}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (disabled) return;
                         setDeleteTarget(session);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          setDeleteTarget(session);
-                        }
-                      }}
-                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 max-sm:opacity-100"
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 group-hover:opacity-100 max-sm:opacity-100"
                       title={t("deleteChat")}
                       aria-label={t("deleteChat")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </span>
+                    </button>
                   )}
                 </div>
               )}
