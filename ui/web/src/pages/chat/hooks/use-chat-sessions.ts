@@ -9,7 +9,7 @@ import i18next from "i18next";
 import { userFriendlyError } from "@/lib/error-utils";
 import { uniqueId } from "@/lib/utils";
 import { useRequestGuard } from "@/hooks/use-request-guard";
-import { sortSessionsByPinnedAndUpdated } from "../../../../shared/src/session-listing";
+import { sortSessionsByPinnedAndUpdated } from "../../../../../shared/src/session-listing";
 
 /**
  * Manages the session list for the chat sidebar.
