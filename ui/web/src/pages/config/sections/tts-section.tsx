@@ -4,10 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROUTES } from "@/lib/constants";
+import type { TtsSummaryConfig } from "../config.types";
 
- 
 interface Props {
-  data: Record<string, any> | undefined;
+  data: TtsSummaryConfig | undefined;
 }
 
 export function TtsSection({ data }: Props) {

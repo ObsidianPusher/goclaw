@@ -13,9 +13,7 @@ import {
 } from "@/components/ui/card";
 import { useHttp } from "@/hooks/use-ws";
 import { useAuthStore } from "@/stores/use-auth-store";
-
- 
-type ToolsData = Record<string, any>;
+import type { ToolsConfig } from "../config.types";
 
 interface DenyGroupInfo {
   name: string;
@@ -24,8 +22,8 @@ interface DenyGroupInfo {
 }
 
 interface Props {
-  data: ToolsData | undefined;
-  onSave: (value: ToolsData) => Promise<void>;
+  data: ToolsConfig | undefined;
+  onSave: (value: ToolsConfig) => Promise<void>;
   saving: boolean;
 }
 

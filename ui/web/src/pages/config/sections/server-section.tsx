@@ -12,30 +12,23 @@ import {
 } from "@/components/ui/card";
 import { InfoLabel } from "@/components/shared/info-label";
 import { TagInput } from "@/components/shared/tag-input";
+import type { ServerConfig } from "../config.types";
 
-interface ServerData {
-  host?: string;
-  port?: number;
-  token?: string;
-  owner_ids?: string[];
-  allowed_origins?: string[];
-}
-
-const DEFAULT: ServerData = {};
+const DEFAULT: ServerConfig = {};
 
 function isSecret(val: unknown): boolean {
   return typeof val === "string" && val.includes("***");
 }
 
 interface Props {
-  data: ServerData | undefined;
-  onSave: (value: ServerData) => Promise<void>;
+  data: ServerConfig | undefined;
+  onSave: (value: ServerConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function ServerSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<ServerData>(data ?? DEFAULT);
+  const [draft, setDraft] = useState<ServerConfig>(data ?? DEFAULT);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -43,7 +36,7 @@ export function ServerSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const update = (patch: Partial<ServerData>) => {
+  const update = (patch: Partial<ServerConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };
@@ -111,6 +104,24 @@ export function ServerSection({ data, onSave, saving }: Props) {
               value={draft.allowed_origins ?? []}
               onChange={(v) => update({ allowed_origins: v })}
               placeholder={t("gateway.allowedOriginsPlaceholder")}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid gap-1.5">
+            <InfoLabel tip={t("gateway.memoryLimitMbTip")}>{t("gateway.memoryLimitMb")}</InfoLabel>
+            <Input
+              type="number"
+              min={64}
+              step={64}
+              value={draft.memory_limit_mb ?? ""}
+              onChange={(e) =>
+                update({
+                  memory_limit_mb: e.target.value === "" ? undefined : Number(e.target.value),
+                })
+              }
+              placeholder="256"
             />
           </div>
         </div>

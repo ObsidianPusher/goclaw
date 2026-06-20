@@ -46,11 +46,8 @@ func setupProviderStep() {
 
 func addProvider() {
 	typeOptions := []SelectOption[string]{
-		{"Anthropic", "anthropic"},
-		{"OpenAI", "openai"},
-		{"OpenRouter", "openrouter"},
-		{"DashScope (Alibaba)", "dashscope"},
-		{"OpenAI-compatible", "openai-compat"},
+		{"Anthropic", "anthropic_native"},
+		{"OpenAI", "openai_compat"},
 	}
 	providerType, err := promptSelect("Provider type", typeOptions, 0)
 	if err != nil {
@@ -69,8 +66,9 @@ func addProvider() {
 	}
 
 	baseURL := ""
-	if providerType == "openai-compat" {
-		baseURL, err = promptString("Base URL", "e.g. https://api.example.com/v1", "")
+	defaultURL := defaultBaseURL(providerType)
+	if providerType == "openai_compat" || providerType == "anthropic_native" {
+		baseURL, err = promptString("Base URL", "e.g. https://api.example.com/v1", defaultURL)
 		if err != nil {
 			return
 		}

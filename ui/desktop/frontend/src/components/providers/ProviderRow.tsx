@@ -1,5 +1,5 @@
 import type { ProviderData } from '../../types/provider'
-import { PROVIDER_TYPES } from '../../constants/providers'
+import { getProviderTypeInfo } from '../../constants/providers'
 
 interface ProviderRowProps {
   provider: ProviderData
@@ -8,7 +8,7 @@ interface ProviderRowProps {
 }
 
 export function ProviderRow({ provider, onEdit, onDelete }: ProviderRowProps) {
-  const typeInfo = PROVIDER_TYPES.find((t) => t.value === provider.provider_type)
+  const typeInfo = getProviderTypeInfo(provider.provider_type)
 
   return (
     <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-border hover:bg-surface-tertiary/50 transition-colors">

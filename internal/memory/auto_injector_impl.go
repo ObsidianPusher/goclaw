@@ -29,6 +29,7 @@ type cachedInjectResult struct {
 }
 
 const autoInjectCacheTTL = 20 * time.Second
+const autoInjectFallbackThreshold = 0.15
 
 // NewAutoInjector creates an AutoInjector backed by unified memory search.
 func NewAutoInjector(ms store.MemoryStore, es store.EpisodicStore, metrics store.EvolutionMetricsStore) AutoInjector {
@@ -88,6 +89,25 @@ func (a *pgAutoInjector) Inject(ctx context.Context, params InjectParams) (*Inje
 	)
 	if err != nil {
 		return nil, err
+	}
+	if len(results) == 0 && threshold > autoInjectFallbackThreshold {
+		fallbackResults, fallbackErr := UnifiedSearch(
+			ctx,
+			a.memStore,
+			a.episodicStore,
+			searchQuery,
+			params.AgentID,
+			params.UserID,
+			"",
+			store.MemorySearchOptions{
+				MaxResults: maxEntries * 2,
+				MinScore:   autoInjectFallbackThreshold,
+			},
+		)
+		if fallbackErr != nil {
+			return nil, fallbackErr
+		}
+		results = fallbackResults
 	}
 	if len(results) == 0 {
 		return &InjectResult{}, nil

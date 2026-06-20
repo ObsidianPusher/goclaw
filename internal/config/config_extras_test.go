@@ -310,6 +310,7 @@ func TestApplySystemConfigs(t *testing.T) {
 		"agent.context_window":      "100000",
 		"gateway.rate_limit_rpm":    "60",
 		"gateway.max_message_chars": "50000",
+		"runtime.memory_limit_mb":   "256",
 	})
 
 	if cfg.Agents.Defaults.Provider != "openai" {
@@ -323,6 +324,9 @@ func TestApplySystemConfigs(t *testing.T) {
 	}
 	if cfg.Gateway.RateLimitRPM != 60 {
 		t.Errorf("rate_limit_rpm: got %d", cfg.Gateway.RateLimitRPM)
+	}
+	if cfg.Runtime.MemoryLimitMB != 256 {
+		t.Errorf("runtime.memory_limit_mb: got %d", cfg.Runtime.MemoryLimitMB)
 	}
 }
 

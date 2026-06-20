@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { useState, useEffect, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown } from "lucide-react";
+import { useAnchoredDropdownStyle } from "@/hooks/use-anchored-dropdown-style";
 import { useHttp } from "@/hooks/use-ws";
 import { usePortalDropdownClose } from "@/hooks/use-portal-dropdown-close";
 import { useAuthStore } from "@/stores/use-auth-store";
@@ -25,7 +26,14 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
+  const listboxId = useId();
+  const dropdownStyle = useAnchoredDropdownStyle({
+    open,
+    triggerRef: containerRef,
+    viewportPadding: 8,
+    mobileMinWidth: 320,
+    maxHeight: 384,
+  });
 
   useEffect(() => {
     if (!connected) return;
@@ -37,18 +45,6 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
       })
       .catch((err) => console.error("[AgentSelector] fetch agents failed:", err));
   }, [http, connected]);
-
-  useLayoutEffect(() => {
-    if (!open || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    setDropdownStyle({
-      position: "fixed",
-      top: rect.bottom + 4,
-      left: rect.left,
-      width: rect.width,
-      zIndex: 9999,
-    });
-  }, [open]);
 
   usePortalDropdownClose({
     open,
@@ -64,7 +60,10 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm hover:bg-accent"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg border bg-background px-3.5 py-2.5 text-base transition-colors hover:bg-accent sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm"
       >
         {selectedEmoji ? (
           <span className="text-base shrink-0">{selectedEmoji}</span>
@@ -80,11 +79,13 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
       {open && createPortal(
         <div
           ref={dropdownRef}
+          id={listboxId}
+          role="listbox"
           style={dropdownStyle}
-          className="pointer-events-auto max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border bg-popover p-1 shadow-md"
+          className="pointer-events-auto max-h-[min(24rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1.5 shadow-lg"
         >
           {agents.length === 0 && (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
+            <div className="px-3.5 py-3 text-sm text-muted-foreground">
               {t("noAgentsAvailable")}
             </div>
           )}
@@ -96,7 +97,9 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => { onChange(agent.agent_key); setOpen(false); }}
-                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent ${
+                role="option"
+                aria-selected={agent.agent_key === value}
+                className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3.5 py-2.5 text-base transition-colors hover:bg-accent sm:min-h-9 sm:px-3 sm:py-2 sm:text-sm ${
                   agent.agent_key === value ? "bg-accent" : ""
                 }`}
               >

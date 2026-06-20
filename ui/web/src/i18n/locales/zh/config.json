@@ -43,6 +43,8 @@
   "gateway.allowedOrigins": "允许的来源",
   "gateway.allowedOriginsTip": "HTTP API 的 CORS 允许来源。使用 * 允许所有来源。",
   "gateway.allowedOriginsPlaceholder": "https://yourdomain.com",
+  "gateway.memoryLimitMb": "内存上限（MB）",
+  "gateway.memoryLimitMbTip": "Go 服务进程的软内存上限，保存后会热更新生效。默认 256MB。",
   "gateway.toolStatus": "工具状态消息",
   "gateway.blockReply": "中间回复",
   "gateway.maxMessageChars": "最大消息字符数",

@@ -4,6 +4,7 @@ import { Bot } from "lucide-react";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { ActiveRunZone } from "@/components/chat/active-run-zone";
 import { SystemNotification } from "@/components/chat/system-notification";
+import { MessageContent } from "@/components/chat/message-content";
 import { ToolCallCard } from "@/components/chat/tool-call-card";
 import { ThinkingBlock } from "@/components/chat/thinking-block";
 import { ChatImageGalleryProvider } from "@/components/chat/chat-image-gallery-context";
@@ -47,6 +48,8 @@ function extractToolSummaryPrefixes(msg: ChatMessage): string[] {
 function isProcessLikeAssistantMessage(msg: ChatMessage): boolean {
   if (msg.role !== "assistant") return false;
 
+  if (msg.phase === "commentary") return true;
+
   const hasTools = (msg.toolDetails && msg.toolDetails.length > 0) || (msg.tool_calls && msg.tool_calls.length > 0);
   if (!hasTools) return false;
 
@@ -76,12 +79,19 @@ interface IndexedMessage {
   transcriptIndex: number;
 }
 
+function getProcessText(msg: ChatMessage): string | undefined {
+  if (msg.phase !== "commentary") return msg.thinking?.trim() || undefined;
+
+  const parts = [msg.thinking?.trim(), stripAssistantProcessLeakage(msg.content ?? "").trim()].filter(Boolean);
+  return parts.length > 0 ? parts.join("\n\n") : undefined;
+}
+
 function mergeToolGroupIntoMessage(toolMsgs: ChatMessage[], msg: ChatMessage): ChatMessage {
   const groupedThinking = toolMsgs
-    .map((item) => item.thinking?.trim())
+    .map((item) => getProcessText(item))
     .filter((value): value is string => Boolean(value));
   const groupedTools = toolMsgs.flatMap((item) => item.toolDetails ?? []);
-  const currentThinking = msg.thinking?.trim();
+  const currentThinking = getProcessText(msg);
   const currentTools = msg.toolDetails ?? [];
 
   return {
@@ -259,23 +269,31 @@ export const ChatThread = memo(function ChatThread({
 function MergedToolGroup({ msgs }: { msgs: ChatMessage[] }) {
   // Collect all tool details from all messages
   const allTools = msgs.flatMap((msg) => msg.toolDetails ?? []);
-  const allThinking = msgs.map((m) => m.thinking).filter(Boolean);
+  const allThinking = msgs.map((m) => m.thinking?.trim()).filter((value): value is string => Boolean(value));
+  const commentaryContent = msgs
+    .map((m) => (m.phase === "commentary" ? stripAssistantProcessLeakage(m.content ?? "").trim() : ""))
+    .filter((value): value is string => Boolean(value));
 
   return (
-      <div className="flex items-start gap-2.5">
-        <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-border/55 bg-background/78 shadow-sm backdrop-blur">
-          <Bot className="h-4 w-4" />
-        </div>
-        <div className="min-w-0 flex-1 overflow-hidden divide-y divide-border/60 rounded-[1.2rem] border border-border/55 bg-card/74 shadow-sm backdrop-blur-md">
+    <div className="flex items-start gap-2.5">
+      <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-border/55 bg-background/78 shadow-sm backdrop-blur">
+        <Bot className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 flex-1 overflow-hidden divide-y divide-border/60 rounded-[1.2rem] border border-border/55 bg-card/74 shadow-sm backdrop-blur-md">
         {allThinking.length > 0 && (
           <div className="px-3 py-2">
             <ThinkingBlock text={allThinking.join("\n\n")} />
           </div>
         )}
+        {commentaryContent.length > 0 && (
+          <div className="px-3 py-2">
+            <MessageContent content={commentaryContent.join("\n\n")} role="assistant" />
+          </div>
+        )}
         {allTools.map((entry) => (
           <ToolCallCard key={entry.toolCallId} entry={entry} compact />
         ))}
-        </div>
       </div>
+    </div>
   );
 }

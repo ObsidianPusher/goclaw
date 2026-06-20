@@ -34,4 +34,12 @@ export default tseslint.config(
       "no-console": "off",
     },
   }
+  ,
+  {
+    files: ["src/lib/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}", "src/api/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-console": ["warn", { allow: ["warn", "error"] }],
+    },
+  },
 );

@@ -26,6 +26,7 @@ function MessageActions({
   isUser,
   displayContent,
   disablePromptMutations,
+  hideCopy,
   onEditPrompt,
   onDeletePrompt,
   transcriptIndex,
@@ -34,6 +35,7 @@ function MessageActions({
   isUser: boolean;
   displayContent: string;
   disablePromptMutations?: boolean;
+  hideCopy?: boolean;
   onEditPrompt?: (message: ChatMessage) => void;
   onDeletePrompt?: (message: ChatMessage, transcriptIndex: number) => void;
   transcriptIndex?: number;
@@ -55,7 +57,7 @@ function MessageActions({
           {t("edit")}
         </button>
       )}
-      {hasContent && (
+      {hasContent && !hideCopy && (
         <button
           type="button"
           onClick={() => copy(displayContent)}
@@ -107,11 +109,14 @@ export const MessageBubble = memo(function MessageBubble({
   const hasToolCalls = isAssistant && message.tool_calls && message.tool_calls.length > 0;
   const hasContent = !!displayContent.trim();
   const hasMedia = (message.mediaItems?.length ?? 0) > 0;
+  const hasProcess = hasThinking || hasToolDetails || hasToolCalls;
+  const showProcessContent = isAssistant && (message.phase === "commentary" || hasToolDetails || hasToolCalls);
+  const isProcessPresentation = isAssistant && !hasMedia && showProcessContent;
+  const toolCount = message.toolDetails?.length ?? message.tool_calls?.length ?? 0;
 
   if (isAssistant && !hasContent && !hasMedia && !hasToolCalls && !hasToolDetails) return null;
 
   const isToolOnly = isAssistant && !hasContent && !hasThinking && (hasToolDetails || hasToolCalls);
-  const showCollapsedProcess = isAssistant && hasContent && (hasThinking || hasToolDetails);
 
   return (
     <div
@@ -134,75 +139,77 @@ export const MessageBubble = memo(function MessageBubble({
           {hasToolDetails && message.toolDetails!.map((entry) => (
             <ToolCallCard key={entry.toolCallId} entry={entry} compact />
           ))}
-          <div className="flex items-center justify-end gap-2 border-t border-border/60 bg-muted/20 px-3 py-2">
-            <MessageActions
-              message={message}
-              isUser={isUser}
-              displayContent={displayContent}
-              disablePromptMutations={disablePromptMutations}
-              onEditPrompt={onEditPrompt}
-              onDeletePrompt={onDeletePrompt}
-              transcriptIndex={transcriptIndex}
-            />
-          </div>
         </div>
       ) : (
         <div
           className={cn(
-            "min-w-0 overflow-hidden break-words px-4 py-3.5 sm:px-[1.15rem]",
+            "min-w-0 overflow-hidden break-words px-3 py-2.5 sm:px-4 sm:py-3",
             isUser
               ? "self-end w-full max-w-[94%] rounded-[1.6rem] border border-border/70 border-r-[3px] border-r-primary/80 bg-card/96 text-card-foreground shadow-[0_14px_36px_-24px_rgba(15,23,42,0.34)] sm:ml-auto sm:w-fit sm:max-w-[min(88%,46rem)]"
-              : "self-start w-full max-w-full rounded-[1.45rem] border border-border/70 bg-card/94 text-card-foreground shadow-[0_14px_36px_-24px_rgba(15,23,42,0.26)] lg:px-5 lg:py-4",
+            : "self-start w-full max-w-full rounded-[1.45rem] border border-border/70 bg-card/94 text-card-foreground shadow-[0_14px_36px_-24px_rgba(15,23,42,0.26)] lg:px-5 lg:py-4",
           )}
         >
-          {showCollapsedProcess && (
-            <AssistantProcessSection thinking={message.thinking} toolCount={message.toolDetails?.length ?? 0}>
+          {hasProcess && (
+            <AssistantProcessSection thinking={message.thinking} toolCount={toolCount}>
               {hasThinking && (
-                <div className="mb-3">
-                  <ThinkingBlock text={message.thinking!} />
+                <div className="mb-1.5">
+                  <ThinkingBlock text={message.thinking!} isStreaming={isAssistant && message.isStreaming && !hasContent} />
                 </div>
               )}
               {hasToolDetails && (
-                <div className="rounded-xl border bg-muted/60 divide-y divide-border">
+                <div className="rounded-md border border-border/60 divide-y divide-border/60 overflow-hidden">
                   {message.toolDetails!.map((entry) => (
                     <ToolCallCard key={entry.toolCallId} entry={entry} compact />
                   ))}
                 </div>
               )}
+              {showProcessContent && hasContent && (
+                <div className={cn((hasThinking || hasToolDetails) ? "mt-1.5" : undefined)}>
+                  <MessageContent
+                    content={displayContent}
+                    role={message.role}
+                    mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)}
+                  />
+                </div>
+              )}
             </AssistantProcessSection>
           )}
-          <MessageContent
-            content={displayContent}
-            role={message.role}
-            mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)}
-          />
+          {!showProcessContent && (
+            <MessageContent
+              content={displayContent}
+              role={message.role}
+              mediaBasenames={message.mediaItems?.map((m) => m.path.split("/").pop() ?? "").filter(Boolean)}
+            />
+          )}
           {message.mediaItems && message.mediaItems.length > 0 && (
-            <div className="mt-2">
+            <div className="mt-1.5">
               <MediaGallery items={message.mediaItems} />
             </div>
           )}
-          <div className="mt-3 flex items-end justify-between gap-3 border-t border-border/45 pt-2.5">
-            {message.timestamp ? (
-              <div className="shrink-0 text-[11px] text-muted-foreground">
-                {new Intl.DateTimeFormat([], {
-                  timeZone: resolveTimezone(timezone),
-                  hour: "numeric",
-                  minute: "2-digit",
-                }).format(new Date(message.timestamp))}
+          {!isProcessPresentation && (
+            <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-border/40 pt-2">
+              {message.timestamp ? (
+                <div className="shrink-0 text-[11px] text-muted-foreground">
+                  {new Intl.DateTimeFormat([], {
+                    timeZone: resolveTimezone(timezone),
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }).format(new Date(message.timestamp))}
+                </div>
+              ) : <div />}
+              <div className="min-w-0 flex-1">
+                <MessageActions
+                  message={message}
+                  isUser={isUser}
+                  displayContent={displayContent}
+                  disablePromptMutations={disablePromptMutations}
+                  onEditPrompt={onEditPrompt}
+                  onDeletePrompt={onDeletePrompt}
+                  transcriptIndex={transcriptIndex}
+                />
               </div>
-            ) : <div />}
-            <div className="min-w-0 flex-1">
-              <MessageActions
-                message={message}
-                isUser={isUser}
-                displayContent={displayContent}
-                disablePromptMutations={disablePromptMutations}
-                onEditPrompt={onEditPrompt}
-                onDeletePrompt={onDeletePrompt}
-                transcriptIndex={transcriptIndex}
-              />
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>
@@ -216,22 +223,24 @@ function AssistantProcessSection({
 }: {
   thinking?: string;
   toolCount: number;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const labels: string[] = [];
   if (thinking?.trim()) labels.push("思考");
   if (toolCount > 0) labels.push(`${toolCount} 个工具`);
 
   return (
-    <details className="group mb-3 overflow-hidden rounded-xl border border-border/60 bg-muted/28">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+    <details className="group mb-2 overflow-hidden rounded-lg border border-border/55 bg-muted/20">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" />
         <span>过程</span>
         {labels.length > 0 && <span className="text-[11px] text-muted-foreground/85">{labels.join(" · ")}</span>}
       </summary>
-      <div className="border-t border-border/55 px-3 py-3">
-        {children}
-      </div>
+      {children && (
+        <div className="border-t border-border/50 px-2.5 py-1.5">
+          {children}
+        </div>
+      )}
     </details>
   );
 }

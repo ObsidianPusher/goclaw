@@ -217,61 +217,18 @@ func wireExtras(
 	// Share ONE ContextFileInterceptor instance between read_file and write_file
 	// so they share the same cache.
 	// Write-capable tools share a memory interceptor with optional KG extraction hook.
-	var writeMemIntc *tools.MemoryInterceptor
+	var memoryIntc *tools.MemoryInterceptor
 	if stores.Memory != nil {
-		writeMemIntc = tools.NewMemoryInterceptor(stores.Memory, workspace)
-		// Hook KG extraction on memory writes if KG store is available
+		memoryIntc = tools.NewMemoryInterceptor(stores.Memory, workspace)
 		if stores.KnowledgeGraph != nil && stores.BuiltinTools != nil {
-			writeMemIntc.SetKGExtractFunc(buildKGExtractFunc(stores.KnowledgeGraph, stores.BuiltinTools, providerReg))
+			memoryIntc.SetKGExtractFunc(buildKGExtractFunc(stores.KnowledgeGraph, stores.BuiltinTools, providerReg))
 		}
 	}
-	if readTool, ok := toolsReg.Get("read_file"); ok {
-		if ia, ok := readTool.(tools.InterceptorAware); ok {
-			if contextFileInterceptor != nil {
-				ia.SetContextFileInterceptor(contextFileInterceptor)
-			}
-			if stores.Memory != nil {
-				ia.SetMemoryInterceptor(tools.NewMemoryInterceptor(stores.Memory, workspace))
-			}
-		}
-	}
-	if writeTool, ok := toolsReg.Get("write_file"); ok {
-		if ia, ok := writeTool.(tools.InterceptorAware); ok {
-			if contextFileInterceptor != nil {
-				ia.SetContextFileInterceptor(contextFileInterceptor)
-			}
-			if writeMemIntc != nil {
-				ia.SetMemoryInterceptor(writeMemIntc)
-			}
-		}
-	}
-	if editTool, ok := toolsReg.Get("edit"); ok {
-		if ia, ok := editTool.(tools.InterceptorAware); ok {
-			if contextFileInterceptor != nil {
-				ia.SetContextFileInterceptor(contextFileInterceptor)
-			}
-			if writeMemIntc != nil {
-				ia.SetMemoryInterceptor(writeMemIntc)
-			}
-		}
-	}
-	if listTool, ok := toolsReg.Get("list_files"); ok {
-		if ia, ok := listTool.(tools.InterceptorAware); ok {
-			if stores.Memory != nil {
-				ia.SetMemoryInterceptor(tools.NewMemoryInterceptor(stores.Memory, workspace))
-			}
-		}
-	}
+	bindInterceptorTools(toolsReg, []string{"read_file", "write_file", "edit", "list_files"}, contextFileInterceptor, memoryIntc)
 
 	// Wire config perm store for file writer permission checks
 	if stores.ConfigPermissions != nil {
-		for _, toolName := range []string{"read_file", "write_file", "edit"} {
-			if t, ok := toolsReg.Get(toolName); ok {
-				if cpa, ok := t.(tools.ConfigPermAware); ok {
-					cpa.SetConfigPermStore(stores.ConfigPermissions)
-				}
-			}
-		}
+		bindConfigPermStoreTools(toolsReg, []string{"read_file", "write_file", "edit"}, stores.ConfigPermissions)
 		if contextFileInterceptor != nil {
 			contextFileInterceptor.SetConfigPermStore(stores.ConfigPermissions)
 		}
@@ -279,31 +236,7 @@ func wireExtras(
 
 	// Wire memory store on memory tools (list + search + get + put + delete)
 	if stores.Memory != nil {
-		if listTool, ok := toolsReg.Get("memory_list"); ok {
-			if ms, ok := listTool.(tools.MemoryStoreAware); ok {
-				ms.SetMemoryStore(stores.Memory)
-			}
-		}
-		if searchTool, ok := toolsReg.Get("memory_search"); ok {
-			if ms, ok := searchTool.(tools.MemoryStoreAware); ok {
-				ms.SetMemoryStore(stores.Memory)
-			}
-		}
-		if getTool, ok := toolsReg.Get("memory_get"); ok {
-			if ms, ok := getTool.(tools.MemoryStoreAware); ok {
-				ms.SetMemoryStore(stores.Memory)
-			}
-		}
-		if putTool, ok := toolsReg.Get("memory_put"); ok {
-			if ms, ok := putTool.(tools.MemoryStoreAware); ok {
-				ms.SetMemoryStore(stores.Memory)
-			}
-		}
-		if deleteTool, ok := toolsReg.Get("memory_delete"); ok {
-			if ms, ok := deleteTool.(tools.MemoryStoreAware); ok {
-				ms.SetMemoryStore(stores.Memory)
-			}
-		}
+		bindMemoryStoreTools(toolsReg, []string{"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete"}, stores.Memory)
 		slog.Info("memory layering enabled")
 	}
 
@@ -384,36 +317,28 @@ func wireExtras(
 
 	// Context file cache: invalidate on agent/context data changes
 	if contextFileInterceptor != nil {
-		msgBus.Subscribe(bus.TopicCacheBootstrap, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok {
-				return
-			}
-			if payload.Kind == bus.CacheKindBootstrap || payload.Kind == bus.CacheKindAgent {
-				if payload.Key != "" {
-					agentID, err := uuid.Parse(payload.Key)
-					if err == nil {
-						contextFileInterceptor.InvalidateAgent(agentID)
-					}
-				} else {
-					contextFileInterceptor.InvalidateAll()
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheBootstrap, bus.CacheKindBootstrap, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
+			if payload.Key != "" {
+				if agentID, err := uuid.Parse(payload.Key); err == nil {
+					contextFileInterceptor.InvalidateAgent(agentID)
 				}
+				return
 			}
+			contextFileInterceptor.InvalidateAll()
+		})
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheAgent, bus.CacheKindAgent, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
+			if payload.Key != "" {
+				if agentID, err := uuid.Parse(payload.Key); err == nil {
+					contextFileInterceptor.InvalidateAgent(agentID)
+				}
+				return
+			}
+			contextFileInterceptor.InvalidateAll()
 		})
 	}
 
 	// Agent router: invalidate Loop cache on agent config changes
-	msgBus.Subscribe(bus.TopicCacheAgent, func(event bus.Event) {
-		if event.Name != protocol.EventCacheInvalidate {
-			return
-		}
-		payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-		if !ok || payload.Kind != bus.CacheKindAgent {
-			return
-		}
+	subscribeCacheInvalidation(msgBus, bus.TopicCacheAgent, bus.CacheKindAgent, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
 		if payload.Key != "" {
 			agentRouter.InvalidateAgent(payload.Key)
 		}
@@ -425,14 +350,7 @@ func wireExtras(
 	// receives a scoped wipe: tenant-scoped events only wipe that tenant's
 	// cached Loops; master/global events wipe the entire router cache.
 	if stores.Skills != nil {
-		msgBus.Subscribe(bus.TopicCacheSkills, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindSkills {
-				return
-			}
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheSkills, bus.CacheKindSkills, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
 			stores.Skills.BumpVersion()
 			if payload.TenantID != uuid.Nil {
 				agentRouter.InvalidateTenant(payload.TenantID)
@@ -443,67 +361,32 @@ func wireExtras(
 	}
 
 	// Skill grants cache: invalidate all agent caches when grants change
-	msgBus.Subscribe(bus.TopicCacheSkillGrants, func(event bus.Event) {
-		if event.Name != protocol.EventCacheInvalidate {
-			return
-		}
-		payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-		if !ok || payload.Kind != bus.CacheKindSkillGrants {
-			return
-		}
+	subscribeCacheInvalidation(msgBus, bus.TopicCacheSkillGrants, bus.CacheKindSkillGrants, func(bus.CacheInvalidatePayload, bus.Event) {
 		agentRouter.InvalidateAll()
 	})
 
 	// MCP cache: invalidate all agent caches when MCP servers/grants change
-	msgBus.Subscribe(bus.TopicCacheMCP, func(event bus.Event) {
-		if event.Name != protocol.EventCacheInvalidate {
-			return
-		}
-		payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-		if !ok || payload.Kind != bus.CacheKindMCP {
-			return
-		}
+	subscribeCacheInvalidation(msgBus, bus.TopicCacheMCP, bus.CacheKindMCP, func(bus.CacheInvalidatePayload, bus.Event) {
 		agentRouter.InvalidateAll()
 	})
 
 	// Cron cache: invalidate job cache on cron changes
 	if ci, ok := stores.Cron.(store.CacheInvalidatable); ok {
-		msgBus.Subscribe(bus.TopicCacheCron, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindCron {
-				return
-			}
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheCron, bus.CacheKindCron, func(bus.CacheInvalidatePayload, bus.Event) {
 			ci.InvalidateCache()
 		})
 	}
 
 	// Heartbeat cache: invalidate due cache on config changes
 	if hi, ok := stores.Heartbeats.(store.CacheInvalidatable); ok {
-		msgBus.Subscribe(bus.TopicCacheHeartbeat, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindHeartbeat {
-				return
-			}
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheHeartbeat, bus.CacheKindHeartbeat, func(bus.CacheInvalidatePayload, bus.Event) {
 			hi.InvalidateCache()
 		})
 	}
 
 	// Config permissions cache: invalidate on grant/revoke changes
 	if pi, ok := stores.ConfigPermissions.(store.CacheInvalidatable); ok {
-		msgBus.Subscribe(bus.TopicCacheConfigPerms, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindConfigPerms {
-				return
-			}
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheConfigPerms, bus.CacheKindConfigPerms, func(bus.CacheInvalidatePayload, bus.Event) {
 			pi.InvalidateCache()
 		})
 	}
@@ -512,14 +395,7 @@ func wireExtras(
 	// Tenant-scoped events only invalidate that tenant's cached agents — the
 	// global registry disables list is master-only and unaffected.
 	if stores.BuiltinTools != nil {
-		msgBus.Subscribe(bus.TopicCacheBuiltinTools, func(event bus.Event) {
-			if event.Name != protocol.EventCacheInvalidate {
-				return
-			}
-			payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-			if !ok || payload.Kind != bus.CacheKindBuiltinTools {
-				return
-			}
+		subscribeCacheInvalidation(msgBus, bus.TopicCacheBuiltinTools, bus.CacheKindBuiltinTools, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
 			if payload.TenantID != uuid.Nil {
 				agentRouter.InvalidateTenant(payload.TenantID)
 				return
@@ -530,33 +406,19 @@ func wireExtras(
 	}
 
 	// User workspace cache: invalidate per-user workspace path on profile changes
-	msgBus.Subscribe(bus.TopicCacheUserWorkspace, func(event bus.Event) {
-		if event.Name != protocol.EventCacheInvalidate {
-			return
-		}
-		payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-		if !ok || payload.Kind != bus.CacheKindUserWorkspace {
-			return
-		}
+	subscribeCacheInvalidation(msgBus, bus.TopicCacheUserWorkspace, bus.CacheKindUserWorkspace, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
 		if payload.Key != "" {
 			agentRouter.InvalidateUserWorkspace(payload.Key)
 		}
 	})
 
 	// Provider cache: re-register ACP providers on create/update/delete
-	msgBus.Subscribe(bus.TopicCacheProvider, func(event bus.Event) {
-		if event.Name != protocol.EventCacheInvalidate {
-			return
-		}
-		payload, ok := event.Payload.(bus.CacheInvalidatePayload)
-		if !ok || payload.Kind != bus.CacheKindProvider {
-			return
-		}
+	subscribeCacheInvalidation(msgBus, bus.TopicCacheProvider, bus.CacheKindProvider, func(payload bus.CacheInvalidatePayload, evt bus.Event) {
 		if payload.Key == "" {
 			return
 		}
 		// Re-register from DB if provider still exists and is ACP type
-		provCtx := store.WithTenantID(context.Background(), event.TenantID)
+		provCtx := store.WithTenantID(context.Background(), evt.TenantID)
 		p, err := stores.Providers.GetProviderByName(provCtx, payload.Key)
 		if err != nil {
 			// Provider was deleted or not found — already unregistered by handler

@@ -11,12 +11,6 @@ export const providerCreateSchema = z.object({
   apiBase: z.string().optional(),
   apiKey: z.string().optional(),
   enabled: z.boolean(),
-  // ACP-specific fields
-  acpBinary: z.string().optional(),
-  acpArgs: z.string().optional(),
-  acpIdleTTL: z.string().optional(),
-  acpPermMode: z.string().optional(),
-  acpWorkDir: z.string().optional(),
 });
 
 export type ProviderCreateFormData = z.infer<typeof providerCreateSchema>;

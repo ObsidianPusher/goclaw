@@ -23,3 +23,11 @@ func TestIsTrivialMessage_ShortChineseAcknowledgement(t *testing.T) {
 		}
 	}
 }
+
+func TestIsTrivialMessage_ShortRecallQuestionIsNotTrivial(t *testing.T) {
+	for _, msg := range []string{"叫什么", "啥时候", "我记得吗", "what?"} {
+		if isTrivialMessage(msg) {
+			t.Fatalf("expected recall question %q to be non-trivial", msg)
+		}
+	}
+}

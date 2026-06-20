@@ -5,6 +5,7 @@ package sqlitestore
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -27,6 +28,7 @@ func TestSessionListPagedRich_EstimatedTokensHeuristic_UTF8(t *testing.T) {
 	multilingualText := "Hello! 这是一个用于检查 token 估算准确性的多语言文本。 " +
 		"中文字符和标点在 UTF-8 中占用多个字节，这会影响基于字节长度的估算。 " +
 		"该文本混合了英文、中文和标点，用于暴露字节与 rune 的差异。"
+	multilingualText = strings.Repeat(multilingualText, 6)
 
 	type msg struct {
 		Role    string `json:"role"`

@@ -431,3 +431,25 @@ func TestRunState_BuildResult_AllFields(t *testing.T) {
 		t.Errorf("Status = %q, want %q", r.Status, runstatus.Failed)
 	}
 }
+
+func TestRunState_ResolveStatus_EmptyContentBlocked(t *testing.T) {
+	t.Parallel()
+	state := buildMinimalRunState()
+	state.Observe.FinalContent = ""
+	state.Tool.MediaResults = nil
+
+	if got := state.resolveStatus(); got != runstatus.Blocked {
+		t.Fatalf("resolveStatus() = %v, want blocked", got)
+	}
+}
+
+func TestRunState_ResolveStatus_EmptyContentWithMediaCompleted(t *testing.T) {
+	t.Parallel()
+	state := buildMinimalRunState()
+	state.Observe.FinalContent = ""
+	state.Tool.MediaResults = []MediaResult{{Path: "/tmp/out.png", ContentType: "image/png"}}
+
+	if got := state.resolveStatus(); got != runstatus.Completed {
+		t.Fatalf("resolveStatus() = %v, want completed when media is present", got)
+	}
+}

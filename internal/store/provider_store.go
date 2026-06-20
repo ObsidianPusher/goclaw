@@ -27,9 +27,9 @@ const (
 	ProviderYesScale        = "yescale"
 	ProviderZai             = "zai"
 	ProviderZaiCoding       = "zai_coding"
-	ProviderOllama          = "ollama"       // local or self-hosted Ollama (no API key)
-	ProviderOllamaCloud     = "ollama_cloud" // Ollama Cloud (Bearer token required)
-	ProviderACP             = "acp"          // ACP (Agent Client Protocol) agent subprocess
+	ProviderOllama          = "ollama"          // local or self-hosted Ollama (no API key)
+	ProviderOllamaCloud     = "ollama_cloud"    // Ollama Cloud (Bearer token required)
+	ProviderACP             = "acp"             // ACP (Agent Client Protocol) agent subprocess
 	ProviderNovita          = "novita"          // Novita AI (OpenAI-compatible endpoint)
 	ProviderBytePlus        = "byteplus"        // BytePlus ModelArk (Seed 2.0 models)
 	ProviderBytePlusCoding  = "byteplus_coding" // BytePlus ModelArk Coding Plan
@@ -44,7 +44,9 @@ const (
 	BytePlusDefaultModel         = "seed-2-0-lite-260228"
 )
 
-// ValidProviderTypes lists all accepted provider_type values.
+// ValidProviderTypes lists the provider types accepted for writes.
+// Keep this in sync with the HTTP provider routes and the provider type enum
+// exposed by the API so existing records can still be edited safely.
 var ValidProviderTypes = map[string]bool{
 	ProviderAnthropicNative: true,
 	ProviderOpenAICompat:    true,
@@ -176,9 +178,6 @@ func normalizeProviderReasoningConfig(raw *ProviderReasoningConfig) *ProviderRea
 // NoEmbeddingTypes lists provider types that cannot serve embeddings.
 var NoEmbeddingTypes = map[string]bool{
 	ProviderAnthropicNative: true, // uses x-api-key auth, not Bearer; no embedding models
-	ProviderACP:             true,
-	ProviderClaudeCLI:       true,
-	ProviderChatGPTOAuth:    true,
 }
 
 // ProviderStore manages LLM providers.

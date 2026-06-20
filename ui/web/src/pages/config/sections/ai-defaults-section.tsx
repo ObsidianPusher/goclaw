@@ -10,21 +10,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { InfoLabel } from "@/components/shared/info-label";
 import { ProviderModelSelect } from "@/components/shared/provider-model-select";
 import { SubSection, Field } from "./ai-defaults-form-controls";
+import type { AgentsConfig, AgentsDefaultsConfig } from "../config.types";
 
- 
-type AgentsData = Record<string, any>;
-
-const DEFAULT: AgentsData = { defaults: {} };
+const DEFAULT: AgentsConfig = { defaults: {} };
 
 interface Props {
-  data: AgentsData | undefined;
-  onSave: (value: AgentsData) => Promise<void>;
+  data: AgentsConfig | undefined;
+  onSave: (value: AgentsConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function AiDefaultsSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<AgentsData>(data ?? DEFAULT);
+  const [draft, setDraft] = useState<AgentsConfig>(data ?? DEFAULT);
   const [dirty, setDirty] = useState(false);
   const [openSubs, setOpenSubs] = useState<Set<string>>(new Set());
 
@@ -33,19 +31,24 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const defaults = draft.defaults ?? {};
+  const defaults: AgentsDefaultsConfig = draft.defaults ?? {};
 
-  const updateDefaults = (patch: Record<string, any>) => {
+  const updateDefaults = (patch: Partial<AgentsDefaultsConfig>) => {
     setDraft((prev) => ({ ...prev, defaults: { ...(prev.defaults ?? {}), ...patch } }));
     setDirty(true);
   };
 
-  const updateNested = (key: string, patch: Record<string, any>) => {
+  const updateNested = (key: keyof AgentsDefaultsConfig, patch: Record<string, unknown>) => {
     setDraft((prev) => ({
       ...prev,
       defaults: {
         ...(prev.defaults ?? {}),
-        [key]: { ...((prev.defaults ?? {})[key] ?? {}), ...patch },
+        [key]: {
+          ...((typeof prev.defaults?.[key] === "object" && prev.defaults?.[key] !== null
+            ? prev.defaults[key]
+            : {}) as Record<string, unknown>),
+          ...patch,
+        },
       },
     }));
     setDirty(true);

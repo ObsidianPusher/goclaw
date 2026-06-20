@@ -6,7 +6,12 @@ import { useChatMessageStore } from '../stores/chat-message-store'
 import { useChatActivityStore } from '../stores/chat-activity-store'
 
 export function useSessions() {
-  const { sessions, activeSessionKey, setActiveSession, setSessions, removeSession, updateSession } = useSessionStore()
+  const sessions = useSessionStore((s) => s.sessions)
+  const activeSessionKey = useSessionStore((s) => s.activeSessionKey)
+  const setActiveSession = useSessionStore((s) => s.setActiveSession)
+  const setSessions = useSessionStore((s) => s.setSessions)
+  const removeSession = useSessionStore((s) => s.removeSession)
+  const updateSession = useSessionStore((s) => s.updateSession)
   const selectedAgentId = useAgentStore((s) => s.selectedAgentId)
 
   // When agent changes, clear active session + chat, then fetch new sessions

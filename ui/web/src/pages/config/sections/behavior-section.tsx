@@ -7,12 +7,11 @@ import { BehaviorRateCard } from "./behavior-rate-card";
 import { BehaviorSessionsCard } from "./behavior-sessions-card";
 import { BehaviorSecurityCard } from "./behavior-security-card";
 import { BehaviorPendingCompactionCard, type PendingCompactionValues } from "./behavior-pending-compaction-card";
-
- 
+import type { ConfigRoot } from "../config.types";
 
 interface Props {
-  config: Record<string, any>;
-  onPatch: (updates: Record<string, unknown>) => Promise<void>;
+  config: ConfigRoot;
+  onPatch: (updates: Partial<ConfigRoot>) => Promise<void>;
   saving: boolean;
 }
 

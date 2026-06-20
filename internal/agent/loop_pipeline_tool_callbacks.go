@@ -154,12 +154,12 @@ func (l *Loop) makeProcessToolResult(req *RunRequest, bridgeRS *runState) func(c
 // makeCheckReadOnly wraps read-only streak detection using the bridged runState.
 func (l *Loop) makeCheckReadOnly(req *RunRequest, bridgeRS *runState) func(state *pipeline.RunState) (*providers.Message, bool) {
 	return func(state *pipeline.RunState) (*providers.Message, bool) {
-		warnMsg, shouldBreak := l.checkReadOnlyStreak(bridgeRS, req)
+		shouldBreak := l.checkReadOnlyStreak(bridgeRS, req)
 		if shouldBreak {
 			state.Tool.LoopKilled = bridgeRS.loopKilled
 			state.Observe.FinalContent = bridgeRS.finalContent
 		}
-		return warnMsg, shouldBreak
+		return nil, shouldBreak
 	}
 }
 

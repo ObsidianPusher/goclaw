@@ -1,7 +1,8 @@
-import { useState, useMemo, useRef, useLayoutEffect } from "react";
+import { useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAnchoredDropdownStyle } from "@/hooks/use-anchored-dropdown-style";
 import { usePortalDropdownClose } from "@/hooks/use-portal-dropdown-close";
 import type { MCPToolInfo } from "./hooks/use-mcp";
 
@@ -25,6 +26,15 @@ export function ToolMultiSelect({
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const portalRef = portalContainer;
+  const dropdownStyle = useAnchoredDropdownStyle({
+    open,
+    triggerRef: containerRef,
+    portalRef,
+    viewportPadding: 8,
+    mobileMinWidth: 320,
+    maxHeight: 384,
+  });
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
@@ -61,26 +71,11 @@ export function ToolMultiSelect({
     }
   };
 
-  // Portal dropdown: position relative to portal container (fixed avoids Radix Dialog transform).
-  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
-  useLayoutEffect(() => {
-    if (!open || filtered.length === 0 || !containerRef.current || !portalContainer?.current) return;
-    const inputRect = containerRef.current.getBoundingClientRect();
-    const portalRect = portalContainer.current.getBoundingClientRect();
-    setDropdownStyle({
-      position: "absolute",
-      top: inputRect.bottom - portalRect.top + 4,
-      left: inputRect.left - portalRect.left,
-      width: inputRect.width,
-      zIndex: 50,
-    });
-  }, [open, filtered.length, search, value, portalContainer]);
-
   return (
     <div ref={containerRef} className="relative">
       <div
         className={cn(
-          "border-input dark:bg-input/30 flex min-h-9 flex-wrap items-center gap-1 rounded-md border bg-transparent px-2 py-1 text-sm shadow-xs transition-[color,box-shadow]",
+          "border-input dark:bg-input/30 flex min-h-11 flex-wrap items-center gap-1 rounded-md border bg-transparent px-2.5 py-1.5 text-base shadow-xs transition-[color,box-shadow] sm:min-h-9 sm:px-2 sm:py-1 sm:text-sm",
           "focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-2",
         )}
         onClick={() => inputRef.current?.focus()}
@@ -107,7 +102,7 @@ export function ToolMultiSelect({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={value.length === 0 ? placeholder : ""}
-          className="placeholder:text-muted-foreground min-w-[80px] flex-1 bg-transparent py-0.5 text-base md:text-sm outline-none"
+          className="placeholder:text-muted-foreground min-w-[96px] flex-1 bg-transparent py-0.5 text-base outline-none sm:text-sm"
         />
         <ChevronDownIcon
           className="text-muted-foreground size-4 shrink-0 cursor-pointer opacity-50"
@@ -117,7 +112,7 @@ export function ToolMultiSelect({
       {open && filtered.length > 0 && portalContainer?.current && createPortal(
         <div
           style={dropdownStyle}
-          className="bg-popover text-popover-foreground max-h-56 overflow-y-auto rounded-md border p-1 shadow-md pointer-events-auto"
+          className="bg-popover text-popover-foreground pointer-events-auto max-h-[min(24rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain rounded-xl border p-1.5 shadow-lg"
         >
           {filtered.map((t) => (
             <button
@@ -125,11 +120,11 @@ export function ToolMultiSelect({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => addTool(t.name)}
-              className="hover:bg-accent hover:text-accent-foreground flex w-full cursor-pointer flex-col items-start rounded-sm px-2 py-1.5 outline-hidden select-none"
+              className="hover:bg-accent hover:text-accent-foreground flex min-h-11 w-full cursor-pointer flex-col items-start rounded-lg px-3 py-2.5 outline-none select-none sm:min-h-9 sm:px-2 sm:py-1.5"
             >
-              <span className="truncate font-mono text-xs">{t.name}</span>
+              <span className="truncate font-mono text-sm sm:text-xs">{t.name}</span>
               {t.description && (
-                <span className="text-muted-foreground truncate text-xs-plus w-full text-left">
+                <span className="text-muted-foreground truncate text-sm sm:text-xs-plus w-full text-left">
                   {t.description}
                 </span>
               )}

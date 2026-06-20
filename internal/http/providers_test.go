@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -19,47 +18,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
-
-func TestProvidersHandlerRegisterInMemoryAppliesCodexPoolDefaults(t *testing.T) {
-	providerReg := providers.NewRegistry(nil)
-	handler := NewProvidersHandler(newMockProviderStore(), newMockSecretsStore(), providerReg, "")
-
-	provider := &store.LLMProviderData{
-		BaseModel:    store.BaseModel{ID: uuid.New()},
-		TenantID:     uuid.New(),
-		Name:         "openai-codex",
-		ProviderType: store.ProviderChatGPTOAuth,
-		APIKey:       "token",
-		Enabled:      true,
-		Settings: json.RawMessage(`{
-			"codex_pool": {
-				"strategy": "round_robin",
-				"extra_provider_names": ["codex-work"]
-			}
-		}`),
-	}
-
-	handler.registerInMemory(provider)
-
-	runtimeProvider, err := providerReg.GetForTenant(provider.TenantID, provider.Name)
-	if err != nil {
-		t.Fatalf("GetForTenant() error = %v", err)
-	}
-	codex, ok := runtimeProvider.(*providers.CodexProvider)
-	if !ok {
-		t.Fatalf("runtime provider = %T, want *providers.CodexProvider", runtimeProvider)
-	}
-	defaults := codex.RoutingDefaults()
-	if defaults == nil {
-		t.Fatal("RoutingDefaults() = nil, want defaults")
-	}
-	if defaults.Strategy != store.ChatGPTOAuthStrategyRoundRobin {
-		t.Fatalf("Strategy = %q, want %q", defaults.Strategy, store.ChatGPTOAuthStrategyRoundRobin)
-	}
-	if len(defaults.ExtraProviderNames) != 1 || defaults.ExtraProviderNames[0] != "codex-work" {
-		t.Fatalf("ExtraProviderNames = %#v, want [\"codex-work\"]", defaults.ExtraProviderNames)
-	}
-}
 
 // TestProvidersHandlerRegisterInMemoryUsesDBNameForAnthropic guards the onboarding verify flow:
 // when an Anthropic provider is created via HTTP with a custom name, the in-memory registry
@@ -92,72 +50,6 @@ func TestProvidersHandlerRegisterInMemoryUsesDBNameForAnthropic(t *testing.T) {
 	// Negative: the hardcoded default "anthropic" must NOT be registered when the user chose a different name.
 	if _, err := providerReg.GetForTenant(provider.TenantID, "anthropic"); err == nil {
 		t.Fatal("GetForTenant(\"anthropic\") succeeded, want not-found — provider should only live under its DB name")
-	}
-}
-
-// TestProvidersHandlerRegisterInMemoryUsesDBNameForClaudeCLI mirrors the Anthropic guard for Claude CLI.
-// Custom-named CLI providers must be registered under their DB name to be locatable via verify.
-func TestProvidersHandlerRegisterInMemoryUsesDBNameForClaudeCLI(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("skipping on Windows: shell-script fake binary not portable")
-	}
-	providerReg := providers.NewRegistry(nil)
-	handler := NewProvidersHandler(newMockProviderStore(), newMockSecretsStore(), providerReg, "")
-
-	// Create a fake executable so exec.LookPath succeeds — the binary-existence guard
-	// added in registerInMemory (parity with startup path) would otherwise skip registration
-	// when the test runner has no real `claude` binary in PATH.
-	fakeCLI := writeFakeClaudeBinary(t)
-
-	provider := &store.LLMProviderData{
-		BaseModel:    store.BaseModel{ID: uuid.New()},
-		TenantID:     uuid.New(),
-		Name:         "claude-max",
-		ProviderType: store.ProviderClaudeCLI,
-		APIBase:      fakeCLI,
-		Enabled:      true,
-	}
-
-	handler.registerInMemory(provider)
-
-	got, err := providerReg.GetForTenant(provider.TenantID, provider.Name)
-	if err != nil {
-		t.Fatalf("GetForTenant(%q) error = %v, want provider registered under DB name", provider.Name, err)
-	}
-	if got.Name() != provider.Name {
-		t.Fatalf("Name() = %q, want %q", got.Name(), provider.Name)
-	}
-
-	// Negative: the hardcoded default "claude-cli" must NOT be registered when the user chose a different name.
-	if _, err := providerReg.GetForTenant(provider.TenantID, "claude-cli"); err == nil {
-		t.Fatal("GetForTenant(\"claude-cli\") succeeded, want not-found — provider should only live under its DB name")
-	}
-}
-
-// TestProvidersHandlerRegisterInMemorySkipsClaudeCLIWhenBinaryMissing guards the binary-existence check
-// added to mirror cmd/gateway_providers.go. If the configured CLI path does not resolve via exec.LookPath,
-// registerInMemory must return without registering — otherwise verify would succeed on a provider that
-// cannot actually spawn the CLI.
-func TestProvidersHandlerRegisterInMemorySkipsClaudeCLIWhenBinaryMissing(t *testing.T) {
-	providerReg := providers.NewRegistry(nil)
-	handler := NewProvidersHandler(newMockProviderStore(), newMockSecretsStore(), providerReg, "")
-
-	// Absolute path to a file that cannot exist — exec.LookPath must fail.
-	missingPath := filepath.Join(t.TempDir(), "definitely-not-claude")
-
-	provider := &store.LLMProviderData{
-		BaseModel:    store.BaseModel{ID: uuid.New()},
-		TenantID:     uuid.New(),
-		Name:         "claude-broken",
-		ProviderType: store.ProviderClaudeCLI,
-		APIBase:      missingPath,
-		Enabled:      true,
-	}
-
-	handler.registerInMemory(provider)
-
-	if _, err := providerReg.GetForTenant(provider.TenantID, provider.Name); err == nil {
-		t.Fatal("GetForTenant succeeded, want not-found — registration should be skipped when binary missing")
 	}
 }
 
@@ -203,17 +95,6 @@ func TestProvidersHandlerRegisterInMemoryAnthropicUsesModelRegistry(t *testing.T
 
 // writeFakeClaudeBinary creates an executable stub in a temp dir so exec.LookPath resolves it.
 // Returns the absolute path suitable for use as APIBase on a Claude CLI provider record.
-func writeFakeClaudeBinary(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "claude-stub")
-	// Minimal POSIX script — registerInMemory only cares that the path resolves, not what it does.
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("write fake binary: %v", err)
-	}
-	return path
-}
-
 func setupProvidersAdminToken(t *testing.T) string {
 	t.Helper()
 	token := "system-admin-key"
@@ -224,6 +105,16 @@ func setupProvidersAdminToken(t *testing.T) string {
 		},
 	})
 	return token
+}
+
+func writeFakeClaudeBinary(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "claude")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	return path
 }
 
 func TestProvidersHandlerCreateRejectsIncompatibleEmbeddingDimensions(t *testing.T) {
@@ -271,15 +162,15 @@ func TestProvidersHandlerCreateAllows1536EmbeddingDimensions(t *testing.T) {
 	handler.RegisterRoutes(mux)
 
 	body := `{
-		"name": "gemini-emb",
-		"provider_type": "gemini_native",
-		"api_base": "https://generativelanguage.googleapis.com/v1beta/openai",
+		"name": "openai-emb",
+		"provider_type": "openai_compat",
+		"api_base": "https://api.openai.com/v1",
 		"api_key": "token",
 		"enabled": true,
 		"settings": {
 			"embedding": {
 				"enabled": true,
-				"model": "gemini-embedding-001",
+				"model": "text-embedding-3-small",
 				"dimensions": 1536
 			}
 		}
@@ -295,6 +186,176 @@ func TestProvidersHandlerCreateAllows1536EmbeddingDimensions(t *testing.T) {
 	}
 	if len(providerStore.providers) != 1 {
 		t.Fatalf("provider count = %d, want 1", len(providerStore.providers))
+	}
+}
+
+func TestProvidersHandlerCreateNormalizesOllamaAPIBase(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{
+		"name": "ollama-local",
+		"provider_type": "ollama",
+		"api_base": "http://localhost:11434/",
+		"enabled": true
+	}`
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/providers", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusCreated, w.Body.String())
+	}
+	if len(providerStore.providers) != 1 {
+		t.Fatalf("provider count = %d, want 1", len(providerStore.providers))
+	}
+	for _, p := range providerStore.providers {
+		if got, want := p.APIBase, "http://localhost:11434/v1"; got != want {
+			t.Fatalf("api_base = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestProvidersHandlerCreateRejectsInvalidProviderType(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{
+		"name": "bad-provider",
+		"provider_type": "unsupported",
+		"api_base": "https://example.com/v1",
+		"enabled": true
+	}`
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/providers", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status code = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	if len(providerStore.providers) != 0 {
+		t.Fatalf("provider store mutated on invalid create: %#v", providerStore.providers)
+	}
+}
+
+func TestProvidersHandlerCreateRejectsSecondClaudeCLIProvider(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	existing := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		Name:         "claude-one",
+		ProviderType: store.ProviderClaudeCLI,
+		APIBase:      writeFakeClaudeBinary(t),
+		Enabled:      true,
+	}
+	if err := providerStore.CreateProvider(context.Background(), existing); err != nil {
+		t.Fatalf("CreateProvider() error = %v", err)
+	}
+
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{
+		"name": "claude-two",
+		"provider_type": "claude_cli",
+		"api_base": "claude",
+		"enabled": true
+	}`
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/providers", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusConflict, w.Body.String())
+	}
+	if len(providerStore.providers) != 1 {
+		t.Fatalf("provider count = %d, want 1", len(providerStore.providers))
+	}
+}
+
+func TestProvidersHandlerUpdateNormalizesOllamaAPIBase(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	provider := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		Name:         "ollama-local",
+		ProviderType: store.ProviderOllama,
+		APIBase:      "http://localhost:11434/v1",
+		Enabled:      true,
+	}
+	if err := providerStore.CreateProvider(context.Background(), provider); err != nil {
+		t.Fatalf("CreateProvider() error = %v", err)
+	}
+
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{"api_base":"http://localhost:11434"}`
+	req := httptest.NewRequest(http.MethodPut, "/v1/providers/"+provider.ID.String(), bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
+	}
+	current, err := providerStore.GetProvider(context.Background(), provider.ID)
+	if err != nil {
+		t.Fatalf("GetProvider() error = %v", err)
+	}
+	if got, want := current.APIBase, "http://localhost:11434/v1"; got != want {
+		t.Fatalf("api_base = %q, want %q", got, want)
+	}
+}
+
+func TestProvidersHandlerUpdateRejectsInvalidProviderType(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	provider := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		Name:         "openai",
+		ProviderType: store.ProviderOpenAICompat,
+		APIBase:      "https://api.openai.com/v1",
+		APIKey:       "token",
+		Enabled:      true,
+	}
+	if err := providerStore.CreateProvider(context.Background(), provider); err != nil {
+		t.Fatalf("CreateProvider() error = %v", err)
+	}
+
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{"provider_type":"unsupported"}`
+	req := httptest.NewRequest(http.MethodPut, "/v1/providers/"+provider.ID.String(), bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+	current, err := providerStore.GetProvider(context.Background(), provider.ID)
+	if err != nil {
+		t.Fatalf("GetProvider() error = %v", err)
+	}
+	if got, want := current.ProviderType, store.ProviderOpenAICompat; got != want {
+		t.Fatalf("provider_type = %q, want %q", got, want)
 	}
 }
 

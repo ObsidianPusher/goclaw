@@ -117,6 +117,7 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 			}
 			if sysConfigs, err := d.pgStores.SystemConfigs.List(ctx); err == nil && len(sysConfigs) > 0 {
 				d.cfg.ApplySystemConfigs(sysConfigs)
+				applyRuntimeMemoryLimit(d.cfg)
 				// Update PGMemoryStore chunk config so new documents use updated settings
 				if mem := d.cfg.Agents.Defaults.Memory; mem != nil {
 					if pgMem, ok := d.pgStores.Memory.(*pg.PGMemoryStore); ok {
@@ -222,15 +223,11 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 
 	// Media upload endpoint — writes directly into the resolved agent workspace.
 	var sessionStore store.SessionStore
-	if d.pgStores != nil {
-		sessionStore = d.pgStores.Sessions
-	}
 	var agentStore store.AgentStore
-	if d.pgStores != nil {
-		agentStore = d.pgStores.Agents
-	}
 	var teamStore store.TeamStore
 	if d.pgStores != nil {
+		sessionStore = d.pgStores.Sessions
+		agentStore = d.pgStores.Agents
 		teamStore = d.pgStores.Teams
 	}
 	d.server.SetMediaUploadHandler(httpapi.NewMediaUploadHandler(sessionStore, agentStore, teamStore, d.workspace, d.dataDir))

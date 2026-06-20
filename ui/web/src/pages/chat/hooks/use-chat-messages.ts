@@ -8,10 +8,17 @@ import { toFileUrl, mediaKindFromMime } from "@/lib/file-helpers";
 import { transformHistoryMessages } from "@/adapters/chat-message.adapter";
 import { useChatMessagesStore } from "@/stores/use-chat-messages-store";
 import { toast } from "@/stores/use-toast-store";
+import { useRequestGuard } from "@/hooks/use-request-guard";
+import { DeferredCompletionScheduler } from "./deferred-completion-scheduler";
+import { shouldIgnoreRunningStatus } from "./chat-session-status";
 
 // Stable empty array — avoids creating a new reference on every render inside
 // Zustand selectors, which would trigger an infinite re-render loop (React #185).
 const EMPTY_MESSAGES: ChatMessage[] = [];
+const CHAT_SEND_ACTIVITY_TIMEOUT_MS = 5 * 60_000;
+const CHAT_TERMINAL_RECOVERY_TIMEOUT_MS = 5 * 60_000;
+const RUN_TERMINAL_FINALIZE_DELAY_MS = 250;
+const DELETE_THREAD_ABORT_TIMEOUT_MS = 5000;
 
 /**
  * Manages chat message history and real-time streaming for a session.
@@ -53,7 +60,16 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   const rafPendingRef = useRef(false);
   const rafHandleRef = useRef(0);
   const statusRefreshTimersRef = useRef<number[]>([]);
-  const suppressNextFinalizationRef = useRef(false);
+  const terminalRecoveryTimerRef = useRef<number | null>(null);
+  const suppressedRunIdRef = useRef<string | null>(null);
+  const pendingSendRequestIdRef = useRef<string | null>(null);
+  const terminalCompletionSchedulerRef = useRef<DeferredCompletionScheduler<AgentEventPayload> | null>(null);
+  const pendingTerminalEventRef = useRef<AgentEventPayload | null>(null);
+  const terminalRunIdRef = useRef<string | null>(null);
+  const historyRequestGuard = useRequestGuard();
+  const statusRefreshGuard = useRequestGuard();
+  const { begin: beginHistoryRequest, isCurrent: isCurrentHistoryRequest } = historyRequestGuard;
+  const { begin: beginStatusRefresh, isCurrent: isCurrentStatusRefresh } = statusRefreshGuard;
 
   // Add a local message optimistically.
   // `key` is optional: callers that know the target session key (e.g. new-chat
@@ -65,7 +81,15 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     }
   }, [sessionKey, updateSessionMessages]);
 
+  const removeLocalMessage = useCallback((messageId: string, key?: string) => {
+    const targetKey = key ?? sessionKey;
+    if (!targetKey || !messageId) return;
+    updateSessionMessages(targetKey, (prev) => prev.filter((msg) => msg.id !== messageId));
+  }, [sessionKey, updateSessionMessages]);
+
   const clearTransientRunState = useCallback(() => {
+    terminalCompletionSchedulerRef.current?.cancel();
+    pendingTerminalEventRef.current = null;
     cancelAnimationFrame(rafHandleRef.current);
     rafPendingRef.current = false;
     setSessionRunning(sessionKeyRef.current, false);
@@ -86,7 +110,107 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       window.clearTimeout(timer);
     }
     statusRefreshTimersRef.current = [];
+    if (terminalRecoveryTimerRef.current) {
+      window.clearTimeout(terminalRecoveryTimerRef.current);
+      terminalRecoveryTimerRef.current = null;
+    }
+    pendingSendRequestIdRef.current = null;
+    suppressedRunIdRef.current = null;
+    terminalRunIdRef.current = null;
   }, [setActivity, setBlockReplies, setSessionRunning, setSessionStream, setSessionThinking]);
+
+  const resetActiveRunPresentation = useCallback(() => {
+    terminalCompletionSchedulerRef.current?.cancel();
+    pendingTerminalEventRef.current = null;
+    cancelAnimationFrame(rafHandleRef.current);
+    rafPendingRef.current = false;
+    setSessionStream(sessionKeyRef.current, null);
+    setSessionThinking(sessionKeyRef.current, null);
+    setToolStream([]);
+    streamRef.current = "";
+    thinkingRef.current = "";
+    toolStreamRef.current = [];
+    activityRef.current = null;
+    setActivity(null);
+    blockRepliesRef.current = [];
+    setBlockReplies([]);
+  }, [setActivity, setBlockReplies, setSessionStream, setSessionThinking]);
+
+  const completeActiveRunLifecycle = useCallback(() => {
+    terminalCompletionSchedulerRef.current?.cancel();
+    pendingTerminalEventRef.current = null;
+    setSessionRunning(sessionKeyRef.current, false);
+    runIdRef.current = null;
+    pendingSendRequestIdRef.current = null;
+    if (terminalRecoveryTimerRef.current) {
+      window.clearTimeout(terminalRecoveryTimerRef.current);
+      terminalRecoveryTimerRef.current = null;
+    }
+    terminalRunIdRef.current = null;
+    resetActiveRunPresentation();
+  }, [resetActiveRunPresentation, setSessionRunning]);
+
+  const deferTerminalRunEvent = useCallback((event: AgentEventPayload) => {
+    pendingTerminalEventRef.current = event;
+    terminalCompletionSchedulerRef.current?.schedule(event);
+  }, []);
+
+  const refreshPendingTerminalCompletion = useCallback(() => {
+    const pending = pendingTerminalEventRef.current;
+    if (!pending) return;
+    terminalCompletionSchedulerRef.current?.schedule(pending);
+  }, []);
+
+  const refreshActiveSendTimeout = useCallback(() => {
+    const requestId = pendingSendRequestIdRef.current;
+    if (!requestId) return;
+    ws.resetTimeout(requestId, CHAT_SEND_ACTIVITY_TIMEOUT_MS);
+  }, [ws]);
+
+  const refreshSessionStatus = useCallback((delaysMs: number[] = [0]) => {
+    if (!ws.isConnected || !sessionKeyRef.current) return;
+    for (const timer of statusRefreshTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    statusRefreshTimersRef.current = delaysMs.map((delay) =>
+      window.setTimeout(() => {
+        const requestId = beginStatusRefresh();
+        ws.call<{ isRunning?: boolean; runId?: string; activity?: RunActivity; usage?: SessionUsage }>(
+          Methods.CHAT_SESSION_STATUS,
+          { sessionKey: sessionKeyRef.current },
+        )
+          .then((res) => {
+            if (!isCurrentStatusRefresh(requestId)) return;
+            if (!sessionKeyRef.current) return;
+            setSessionUsage(res.usage ?? null);
+            if (!shouldIgnoreRunningStatus(res.runId, terminalRunIdRef.current)) {
+              setSessionRunning(sessionKeyRef.current, !!res.isRunning);
+            }
+            if (res.runId) {
+              runIdRef.current = res.runId;
+            }
+            if (res.activity) {
+              activityRef.current = res.activity;
+              setActivity(res.activity);
+            } else if (!res.isRunning) {
+              activityRef.current = null;
+              setActivity(null);
+            }
+          })
+          .catch((err) => console.error("[useChatMessages] session status failed:", err));
+      }, delay),
+    );
+  }, [beginStatusRefresh, isCurrentStatusRefresh, setSessionRunning, ws]);
+
+  const scheduleTerminalRecovery = useCallback((runId: string) => {
+    if (terminalRecoveryTimerRef.current) {
+      window.clearTimeout(terminalRecoveryTimerRef.current);
+    }
+    terminalRecoveryTimerRef.current = window.setTimeout(() => {
+      if (!sessionKeyRef.current || runIdRef.current !== runId) return;
+      refreshSessionStatus([0, 1200, 3500, 8000]);
+    }, CHAT_TERMINAL_RECOVERY_TIMEOUT_MS);
+  }, [refreshSessionStatus]);
 
   const deleteMessageThread = useCallback(async (transcriptIndex: number) => {
     const targetKey = sessionKeyRef.current;
@@ -123,25 +247,23 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       return [...prev.slice(0, start), ...prev.slice(end)];
     });
 
-    if (deleteToEnd) {
-      suppressNextFinalizationRef.current = true;
-      clearTransientRunState();
+    const activeRunId = isRunning ? runIdRef.current : null;
+    if (deleteToEnd && activeRunId) {
+      suppressedRunIdRef.current = activeRunId;
       if (ws.isConnected) {
         try {
-          await ws.call(Methods.CHAT_ABORT, { sessionKey: targetKey });
+          await ws.call(Methods.CHAT_ABORT, { sessionKey: targetKey }, DELETE_THREAD_ABORT_TIMEOUT_MS);
         } catch {
+          suppressedRunIdRef.current = null;
           // ignore abort errors; deletion already took effect locally
         }
       }
     }
 
+    let deleted = false;
     try {
       await http.delete(`/v1/sessions/${encodeURIComponent(targetKey)}/threads/${transcriptIndex}`);
-      const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {
-        agentId: agentIdRef.current,
-        sessionKey: targetKey,
-      });
-      setSessionMessages(targetKey, transformHistoryMessages(res.messages ?? []));
+      deleted = true;
       toast.success("删除成功");
     } catch (err) {
       // Reload from server so optimistic state does not drift on failure.
@@ -158,8 +280,28 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       return false;
     }
 
+    if (!deleted) {
+      return false;
+    }
+
+    window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, {
+            agentId: agentIdRef.current,
+            sessionKey: targetKey,
+          });
+          setSessionMessages(targetKey, transformHistoryMessages(res.messages ?? []));
+        } catch {
+          // ignore refresh failures; optimistic deletion already completed
+        } finally {
+          refreshSessionStatus([0, 150]);
+        }
+      })();
+    }, 0);
+
     return true;
-  }, [clearTransientRunState, http, setSessionMessages, updateSessionMessages, ws]);
+  }, [http, isRunning, refreshSessionStatus, setSessionMessages, updateSessionMessages, ws]);
 
   // When transitioning from empty to a new session key (new-chat send flow),
   // skip the next loadHistory() call. The optimistic user message is already
@@ -173,6 +315,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     if (sessionKey === prevKeyRef.current) return;
     const wasEmpty = !prevKeyRef.current;
     prevKeyRef.current = sessionKey;
+    terminalCompletionSchedulerRef.current?.cancel();
     if (wasEmpty) {
       // Only skip history when a send is in flight (expectingRunRef). Selecting
       // an existing conversation from the sidebar must still load messages.
@@ -198,53 +341,118 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     cancelAnimationFrame(rafHandleRef.current);
     rafPendingRef.current = false;
     setSessionUsage(null);
+    suppressedRunIdRef.current = null;
     for (const timer of statusRefreshTimersRef.current) {
       window.clearTimeout(timer);
     }
     statusRefreshTimersRef.current = [];
   }, [sessionKey, setSessionStream, setSessionThinking, setSessionRunning]);
 
-  const refreshSessionStatus = useCallback((delaysMs: number[] = [0]) => {
-    if (!ws.isConnected || !sessionKeyRef.current) return;
-    for (const timer of statusRefreshTimersRef.current) {
-      window.clearTimeout(timer);
-    }
-    statusRefreshTimersRef.current = delaysMs.map((delay) =>
-      window.setTimeout(() => {
-        ws.call<{ isRunning?: boolean; runId?: string; activity?: RunActivity; usage?: SessionUsage }>(
-          Methods.CHAT_SESSION_STATUS,
-          { sessionKey: sessionKeyRef.current },
-        )
-          .then((res) => {
-            if (!sessionKeyRef.current) return;
-            setSessionUsage(res.usage ?? null);
-            if (res.isRunning) {
-              setSessionRunning(sessionKeyRef.current, true);
-            }
-            if (res.runId) {
-              runIdRef.current = res.runId;
-            }
-            if (res.activity) {
-              activityRef.current = res.activity;
-              setActivity(res.activity);
-            } else if (!res.isRunning) {
-              activityRef.current = null;
-              setActivity(null);
-            }
-          })
-          .catch((err) => console.error("[useChatMessages] session status failed:", err));
-      }, delay),
-    );
-  }, [ws, setSessionRunning]);
-
   // Load history
   const loadHistory = useCallback(async (mediaItems?: MediaItem[]) => {
-    if (!ws.isConnected || !sessionKey) { setLoading(false); return; }
+    if (!ws.isConnected || !sessionKey) {
+      setLoading(false);
+      return;
+    }
+    const requestId = beginHistoryRequest();
+    setLoading(true);
     try {
       const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, { agentId, sessionKey });
+      if (!isCurrentHistoryRequest(requestId)) return;
       setSessionMessages(sessionKey, transformHistoryMessages(res.messages ?? [], mediaItems));
-    } catch { /* will retry */ } finally { setLoading(false); }
-  }, [ws, agentId, sessionKey, setSessionMessages]);
+    } catch {
+      /* will retry */
+    } finally {
+      if (isCurrentHistoryRequest(requestId)) {
+        setLoading(false);
+      }
+    }
+  }, [agentId, beginHistoryRequest, isCurrentHistoryRequest, sessionKey, setSessionMessages, ws]);
+
+  const finalizeTerminalRunEvent = useCallback((event: AgentEventPayload) => {
+    pendingTerminalEventRef.current = null;
+    terminalRunIdRef.current = event.runId;
+    if (event.runId === suppressedRunIdRef.current) {
+      clearTransientRunState();
+      return;
+    }
+
+    const streamed = streamRef.current;
+    switch (event.type) {
+      case "run.completed": {
+        const hadTools = toolStreamRef.current.length > 0;
+        const thinking = thinkingRef.current || undefined;
+        completeActiveRunLifecycle();
+        const rawMedia = event.payload?.media;
+        const mediaItems: MediaItem[] | undefined = rawMedia?.length
+          ? rawMedia.map((m) => ({
+              path: toFileUrl(m.path),
+              mimeType: m.content_type ?? "application/octet-stream",
+              fileName: m.path.split("?")[0]?.split("/").pop() ?? "file",
+              size: m.size,
+              kind: mediaKindFromMime(m.content_type ?? ""),
+            }))
+          : undefined;
+        if (streamed && !hadTools) {
+          updateSessionMessages(sessionKeyRef.current, (prev) => [
+            ...prev,
+            { role: "assistant", content: streamed, thinking, timestamp: Date.now(), mediaItems },
+          ]);
+        } else {
+          loadHistory(mediaItems);
+        }
+        refreshSessionStatus([0, 1200, 3500, 8000]);
+        break;
+      }
+      case "run.failed": {
+        completeActiveRunLifecycle();
+        updateSessionMessages(sessionKeyRef.current, (prev) => [
+          ...prev,
+          { role: "assistant", content: `Error: ${event.payload?.error ?? "Unknown error"}`, timestamp: Date.now() },
+        ]);
+        refreshSessionStatus([0, 1200, 3500, 8000]);
+        break;
+      }
+      case "run.cancelled": {
+        completeActiveRunLifecycle();
+        if (streamed) {
+          updateSessionMessages(sessionKeyRef.current, (prev) => [
+            ...prev,
+            { role: "assistant", content: streamed, timestamp: Date.now() },
+          ]);
+        } else {
+          loadHistory();
+        }
+        refreshSessionStatus([0, 1200, 3500, 8000]);
+        break;
+      }
+      default:
+        break;
+    }
+  }, [
+    clearTransientRunState,
+    completeActiveRunLifecycle,
+    loadHistory,
+    refreshSessionStatus,
+    updateSessionMessages,
+  ]);
+
+  useEffect(() => {
+    if (!terminalCompletionSchedulerRef.current) {
+      terminalCompletionSchedulerRef.current = new DeferredCompletionScheduler(
+        RUN_TERMINAL_FINALIZE_DELAY_MS,
+        finalizeTerminalRunEvent,
+      );
+      return () => {
+        terminalCompletionSchedulerRef.current?.cancel();
+        terminalCompletionSchedulerRef.current = null;
+      };
+    }
+    terminalCompletionSchedulerRef.current.setHandler(finalizeTerminalRunEvent);
+    return () => {
+      terminalCompletionSchedulerRef.current?.cancel();
+    };
+  }, [finalizeTerminalRunEvent]);
 
   // Load history + restore running state when session changes
   useEffect(() => {
@@ -267,7 +475,11 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   }, [sessionKey, loadHistory, ws, refreshSessionStatus]);
 
   // Called before sending so event handler captures run.started
-  const expectRun = useCallback(() => { expectingRunRef.current = true; }, []);
+  const expectRun = useCallback((requestId?: string) => {
+    expectingRunRef.current = true;
+    pendingSendRequestIdRef.current = requestId ?? null;
+    refreshActiveSendTimeout();
+  }, [refreshActiveSendTimeout]);
 
   // Agent event handler
   const handleAgentEvent = useCallback(
@@ -276,11 +488,19 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       if (!event) return;
       if (event.channel && event.channel !== "ws" && !event.runKind) return;
       if (event.sessionKey && event.sessionKey !== sessionKeyRef.current) return;
+      refreshActiveSendTimeout();
 
       // Capture run.started
       if (event.type === "run.started" && event.agentId === agentIdRef.current) {
         if (expectingRunRef.current || event.runKind === "announce") {
-          suppressNextFinalizationRef.current = false;
+          terminalCompletionSchedulerRef.current?.cancel();
+          pendingTerminalEventRef.current = null;
+          suppressedRunIdRef.current = null;
+          terminalRunIdRef.current = null;
+          if (terminalRecoveryTimerRef.current) {
+            window.clearTimeout(terminalRecoveryTimerRef.current);
+            terminalRecoveryTimerRef.current = null;
+          }
           runIdRef.current = event.runId;
           expectingRunRef.current = false;
           setSessionRunning(sessionKeyRef.current, true);
@@ -298,6 +518,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
       switch (event.type) {
         case "thinking": {
+          refreshPendingTerminalCompletion();
           thinkingRef.current += event.payload?.content ?? "";
           if (!rafPendingRef.current) {
             rafPendingRef.current = true;
@@ -310,6 +531,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "chunk": {
+          refreshPendingTerminalCompletion();
           streamRef.current += event.payload?.content ?? "";
           if (!rafPendingRef.current) {
             rafPendingRef.current = true;
@@ -322,6 +544,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "tool.call": {
+          refreshPendingTerminalCompletion();
           const entry: ToolStreamEntry = {
             toolCallId: event.payload?.id ?? "", runId: event.runId,
             name: event.payload?.name ?? "tool", arguments: event.payload?.arguments,
@@ -332,6 +555,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "tool.result": {
+          refreshPendingTerminalCompletion();
           const isError = event.payload?.is_error;
           const resultId = event.payload?.id;
           const now = Date.now();
@@ -366,88 +590,28 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           break;
         }
         case "run.completed": {
-          if (suppressNextFinalizationRef.current) {
-            suppressNextFinalizationRef.current = false;
-            clearTransientRunState();
-            break;
-          }
-          cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
-          setSessionRunning(sessionKeyRef.current, false);
-          runIdRef.current = null;
-          const hadTools = toolStreamRef.current.length > 0;
-          const streamed = streamRef.current;
-          const thinking = thinkingRef.current || undefined;
-          setSessionStream(sessionKeyRef.current, null);
-          setSessionThinking(sessionKeyRef.current, null);
-          setToolStream([]);
-          streamRef.current = "";
-          thinkingRef.current = "";
-          toolStreamRef.current = [];
-          activityRef.current = null;
-          setActivity(null);
-          blockRepliesRef.current = [];
-          setBlockReplies([]);
-          const rawMedia = event.payload?.media;
-          const mediaItems: MediaItem[] | undefined = rawMedia?.length
-            ? rawMedia.map((m) => ({ path: toFileUrl(m.path), mimeType: m.content_type ?? "application/octet-stream", fileName: m.path.split("?")[0]?.split("/").pop() ?? "file", size: m.size, kind: mediaKindFromMime(m.content_type ?? "") }))
-            : undefined;
-          if (streamed && !hadTools) {
-            updateSessionMessages(sessionKeyRef.current, (prev) => [...prev, { role: "assistant", content: streamed, thinking, timestamp: Date.now(), mediaItems }]);
-          } else { loadHistory(mediaItems); }
-          refreshSessionStatus([0, 1200, 3500, 8000]);
+          scheduleTerminalRecovery(event.runId);
+          deferTerminalRunEvent(event);
           break;
         }
         case "run.failed": {
-          if (suppressNextFinalizationRef.current) {
-            suppressNextFinalizationRef.current = false;
-            clearTransientRunState();
-            break;
-          }
-          cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
-          setSessionRunning(sessionKeyRef.current, false);
-          runIdRef.current = null;
-          setSessionStream(sessionKeyRef.current, null);
-          setSessionThinking(sessionKeyRef.current, null);
-          setToolStream([]);
-          streamRef.current = "";
-          thinkingRef.current = "";
-          activityRef.current = null;
-          setActivity(null);
-          blockRepliesRef.current = [];
-          setBlockReplies([]);
-          updateSessionMessages(sessionKeyRef.current, (prev) => [...prev, { role: "assistant", content: `Error: ${event.payload?.error ?? "Unknown error"}`, timestamp: Date.now() }]);
-          refreshSessionStatus([0, 1200, 3500, 8000]);
+          scheduleTerminalRecovery(event.runId);
+          deferTerminalRunEvent(event);
           break;
         }
         case "run.cancelled": {
-          if (suppressNextFinalizationRef.current) {
-            suppressNextFinalizationRef.current = false;
-            clearTransientRunState();
-            break;
-          }
-          cancelAnimationFrame(rafHandleRef.current); rafPendingRef.current = false;
-          setSessionRunning(sessionKeyRef.current, false);
-          runIdRef.current = null;
-          const streamed = streamRef.current;
-          setSessionStream(sessionKeyRef.current, null);
-          setSessionThinking(sessionKeyRef.current, null);
-          setToolStream([]);
-          streamRef.current = "";
-          thinkingRef.current = "";
-          toolStreamRef.current = [];
-          activityRef.current = null;
-          setActivity(null);
-          blockRepliesRef.current = [];
-          setBlockReplies([]);
-          if (streamed) {
-            updateSessionMessages(sessionKeyRef.current, (prev) => [...prev, { role: "assistant", content: streamed, timestamp: Date.now() }]);
-          } else { loadHistory(); }
-          refreshSessionStatus([0, 1200, 3500, 8000]);
+          scheduleTerminalRecovery(event.runId);
+          deferTerminalRunEvent(event);
           break;
         }
       }
     },
-    [clearTransientRunState, loadHistory, refreshSessionStatus, setSessionRunning, setSessionStream, setSessionThinking, updateSessionMessages],
+    [
+      deferTerminalRunEvent,
+      refreshActiveSendTimeout,
+      refreshPendingTerminalCompletion,
+      scheduleTerminalRecovery,
+    ],
   );
 
   useWsEvent(Events.AGENT, handleAgentEvent);
@@ -456,6 +620,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   return {
     messages, streamText, thinkingText, toolStream, isRunning, isBusy,
-    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage, deleteMessageThread,
+    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage, removeLocalMessage, deleteMessageThread,
   };
 }

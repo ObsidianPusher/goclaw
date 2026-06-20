@@ -33,7 +33,7 @@ export class WsClient {
   private eventHandlers = new Map<string, Set<EventHandler>>()
   private reconnectDelay = RECONNECT_BASE_MS
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private connectionChangeHandler?: (connected: boolean) => void
+  private connectionChangeHandlers = new Set<(connected: boolean) => void>()
   private closed = false
   private queuedCalls: Array<() => void> = []
   private connectRequestId: string | null = null
@@ -47,12 +47,11 @@ export class WsClient {
     if (this.closed || this.connecting || this.connected) return
     this.connecting = true
 
-    console.info('[ws] connecting to', this.url)
     this.ws = new WebSocket(this.url)
     this.ws.onopen = () => this.handleOpen()
     this.ws.onmessage = (e) => this.handleMessage(e.data as string)
     this.ws.onclose = (e) => this.handleClose(e)
-    this.ws.onerror = () => console.warn('[ws] socket error')
+    this.ws.onerror = () => {}
   }
 
   private handleOpen(): void {
@@ -78,7 +77,6 @@ export class WsClient {
     try {
       frame = JSON.parse(data) as Frame
     } catch {
-      console.warn('[ws] invalid frame', data)
       return
     }
 
@@ -128,22 +126,23 @@ export class WsClient {
   }
 
   private onSessionConnected(): void {
-    console.info('[ws] session connected')
     this.connected = true
     this.reconnectDelay = RECONNECT_BASE_MS
-    this.connectionChangeHandler?.(true)
+    for (const handler of this.connectionChangeHandlers) handler(true)
 
     const queued = this.queuedCalls.splice(0)
     for (const fn of queued) fn()
   }
 
-  private handleClose(e: CloseEvent): void {
+  private handleClose(_e: CloseEvent): void {
     const wasConnected = this.connected
     this.connected = false
     this.connecting = false
     this.ws = null
 
-    if (wasConnected) this.connectionChangeHandler?.(false)
+    if (wasConnected) {
+      for (const handler of this.connectionChangeHandlers) handler(false)
+    }
 
     for (const [, pending] of this.pendingRequests) {
       clearTimeout(pending.timer)
@@ -152,7 +151,6 @@ export class WsClient {
     this.pendingRequests.clear()
 
     if (!this.closed) {
-      console.info(`[ws] closed (code=${e.code}), reconnecting in ${this.reconnectDelay}ms`)
       this.scheduleReconnect()
     }
   }
@@ -205,7 +203,11 @@ export class WsClient {
   }
 
   onConnectionChange(handler: (connected: boolean) => void): void {
-    this.connectionChangeHandler = handler
+    this.connectionChangeHandlers.add(handler)
+  }
+
+  offConnectionChange(handler: (connected: boolean) => void): void {
+    this.connectionChangeHandlers.delete(handler)
   }
 
   close(): void {

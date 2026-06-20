@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { getApiClient, isApiClientReady } from '../lib/api'
 import { toast } from '../stores/toast-store'
 import type { TraceData, SpanData } from '../types/trace'
@@ -11,9 +11,12 @@ export function useTraces() {
   const [loading, setLoading] = useState(true)
   const [agentFilter, setAgentFilter] = useState('')
   const [offset, setOffset] = useState(0)
+  const requestVersionRef = useRef(0)
 
   const fetchTraces = useCallback(async (reset = true) => {
     if (!isApiClientReady()) { setLoading(false); return }
+    const currentVersion = requestVersionRef.current + 1
+    requestVersionRef.current = currentVersion
     const currentOffset = reset ? 0 : offset
     if (reset) setOffset(0)
     try {
@@ -21,6 +24,7 @@ export function useTraces() {
       if (agentFilter) url += `&agent_id=${encodeURIComponent(agentFilter)}`
       const res = await getApiClient().get<{ traces: TraceData[] | null; total: number }>(url)
       const fetched = res.traces ?? []
+      if (currentVersion !== requestVersionRef.current) return
       if (reset) {
         setTraces(fetched)
       } else {
@@ -28,10 +32,11 @@ export function useTraces() {
       }
       setTotal(res.total ?? 0)
     } catch (err) {
-      console.error('Failed to fetch traces:', err)
       toast.error('Failed to load traces', (err as Error).message)
     } finally {
-      setLoading(false)
+      if (currentVersion === requestVersionRef.current) {
+        setLoading(false)
+      }
     }
   }, [agentFilter, offset])
 
@@ -44,16 +49,19 @@ export function useTraces() {
     if (!isApiClientReady()) return
     const newOffset = offset + PAGE_SIZE
     setOffset(newOffset)
+    const currentVersion = requestVersionRef.current + 1
+    requestVersionRef.current = currentVersion
     try {
       let url = `/v1/traces?limit=${PAGE_SIZE}&offset=${newOffset}`
       if (agentFilter) url += `&agent_id=${encodeURIComponent(agentFilter)}`
       const res = await getApiClient().get<{ traces: TraceData[] | null; total: number }>(url)
+      if (currentVersion !== requestVersionRef.current) return
       setTraces((prev) => [...prev, ...(res.traces ?? [])])
       setTotal(res.total ?? 0)
-    } catch (err) {
-      console.error('Failed to load more traces:', err)
     } finally {
-      setLoading(false)
+      if (currentVersion === requestVersionRef.current) {
+        setLoading(false)
+      }
     }
   }, [agentFilter, offset])
 

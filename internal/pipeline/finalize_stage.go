@@ -42,11 +42,6 @@ func (s *FinalizeStage) Execute(ctx context.Context, state *RunState) (StageResu
 	// Must run BEFORE session flush so the agent message is persisted even if suppressed.
 	isSilent := s.deps.IsSilentReply != nil && s.deps.IsSilentReply(state.Observe.FinalContent)
 
-	// 2b. Fallback for empty content (matching v2: channels need non-empty content to deliver).
-	if state.Observe.FinalContent == "" && !isSilent {
-		state.Observe.FinalContent = "..."
-	}
-
 	// 2c. Append content suffix (e.g. image markdown for WS) with dedup.
 	if state.Input.ContentSuffix != "" && s.deps.DeduplicateMediaSuffix != nil {
 		state.Observe.FinalContent += s.deps.DeduplicateMediaSuffix(state.Observe.FinalContent, state.Input.ContentSuffix)

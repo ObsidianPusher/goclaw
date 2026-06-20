@@ -95,7 +95,7 @@ type TailscaleConfig struct {
 type DatabaseConfig struct {
 	PostgresDSN    string `json:"postgres_dsn,omitempty"`
 	RedisDSN       string `json:"redis_dsn,omitempty"`       // optional, requires -tags redis
-	StorageBackend string `json:"storage_backend,omitempty"` // "postgres" or "sqlite"
+	StorageBackend string `json:"storage_backend,omitempty"` // "sqlite" (default) or legacy "postgres"
 	SQLitePath     string `json:"sqlite_path,omitempty"`     // default: {dataDir}/goclaw.db
 	EncryptionKey  string `json:"encryption_key,omitempty"`  // AES-256 key for encrypted config secrets
 }
@@ -114,6 +114,7 @@ type RuntimeConfig struct {
 	LogLevel      string `json:"log_level,omitempty"`
 	Edition       string `json:"edition,omitempty"`
 	MigrationsDir string `json:"migrations_dir,omitempty"`
+	MemoryLimitMB int    `json:"memory_limit_mb,omitempty"` // Go runtime soft memory limit in MB (default 256)
 	Desktop       *bool  `json:"desktop,omitempty"`
 	Debug         bool   `json:"debug,omitempty"`
 	TraceVerbose  bool   `json:"trace_verbose,omitempty"`

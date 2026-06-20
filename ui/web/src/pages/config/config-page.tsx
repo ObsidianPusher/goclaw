@@ -23,6 +23,7 @@ import { CronSection } from "./sections/cron-section";
 import { TelemetrySection } from "./sections/telemetry-section";
 import { BindingsSection } from "./sections/bindings-section";
 import { AppearanceSection } from "./sections/appearance-section";
+import type { ConfigRoot, QuotaConfig } from "./config.types";
 
 export function ConfigPage() {
   const { t } = useTranslation("config");
@@ -30,6 +31,7 @@ export function ConfigPage() {
   const isMobile = useIsMobile();
   const spinning = useMinLoading(loading);
   const showSkeleton = useDeferredLoading(loading && !config);
+  const typedConfig = config as ConfigRoot | null;
 
   if (showSkeleton) {
     return (
@@ -42,7 +44,7 @@ export function ConfigPage() {
     );
   }
 
-  if (!config) {
+  if (!typedConfig) {
     return (
       <PageShell contentClassName="space-y-4">
         <PageHeader title={t("title")} description={t("description")} />
@@ -105,15 +107,33 @@ export function ConfigPage() {
 
         <TabsContent value="server" className="space-y-4">
           <ServerSection
-            data={config.gateway as any}
-            onSave={(v) => patch({ gateway: v })}
+            data={{
+              ...typedConfig.gateway,
+              memory_limit_mb: typedConfig.runtime?.memory_limit_mb,
+            }}
+            onSave={(v) =>
+              patch({
+                gateway: {
+                  ...typedConfig.gateway,
+                  host: v.host,
+                  port: v.port,
+                  token: v.token,
+                  owner_ids: v.owner_ids,
+                  allowed_origins: v.allowed_origins,
+                },
+                runtime: {
+                  ...typedConfig.runtime,
+                  memory_limit_mb: v.memory_limit_mb,
+                },
+              })
+            }
             saving={saving}
           />
         </TabsContent>
 
         <TabsContent value="behavior" className="space-y-4">
           <BehaviorSection
-            config={config as any}
+            config={typedConfig}
             onPatch={patch}
             saving={saving}
           />
@@ -125,7 +145,7 @@ export function ConfigPage() {
 
         <TabsContent value="aiDefaults" className="space-y-4">
           <AiDefaultsSection
-            data={config.agents as any}
+            data={typedConfig.agents}
             onSave={(v) => patch({ agents: v })}
             saving={saving}
           />
@@ -133,44 +153,44 @@ export function ConfigPage() {
 
         <TabsContent value="quota" className="space-y-4">
           <QuotaSection
-            data={config.gateway as any}
-            onSave={(v) => patch({ gateway: v })}
+            data={{ quota: typedConfig.gateway?.quota as QuotaConfig | undefined }}
+            onSave={(v) => patch({ gateway: { ...typedConfig.gateway, quota: v.quota } })}
             saving={saving}
           />
         </TabsContent>
 
         <TabsContent value="tools" className="space-y-4">
           <ToolsProfileSection
-            data={config.tools as any}
+            data={typedConfig.tools}
             onSave={(v) => patch({ tools: v })}
             saving={saving}
           />
           <ToolsExecSection
-            data={config.tools as any}
+            data={typedConfig.tools}
             onSave={(v) => patch({ tools: v })}
             saving={saving}
           />
           <ShellSecuritySection
-            data={config.tools as any}
+            data={typedConfig.tools}
             onSave={(v) => patch({ tools: v })}
             saving={saving}
           />
         </TabsContent>
 
         <TabsContent value="integrations" className="space-y-4">
-          <TtsSection data={config.tts as any} />
+          <TtsSection data={typedConfig.tts} />
           <CronSection
-            data={config.cron as any}
+            data={typedConfig.cron}
             onSave={(v) => patch({ cron: v })}
             saving={saving}
           />
           <TelemetrySection
-            data={config.telemetry as any}
+            data={typedConfig.telemetry}
             onSave={(v) => patch({ telemetry: v })}
             saving={saving}
           />
           <BindingsSection
-            data={config.bindings as any}
+            data={typedConfig.bindings}
             onSave={(v) => patch({ bindings: v })}
             saving={saving}
           />

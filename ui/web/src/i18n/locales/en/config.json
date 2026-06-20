@@ -43,6 +43,8 @@
   "gateway.allowedOrigins": "Allowed Origins",
   "gateway.allowedOriginsTip": "CORS allowed origins for the HTTP API. Use * to allow all origins.",
   "gateway.allowedOriginsPlaceholder": "https://yourdomain.com",
+  "gateway.memoryLimitMb": "Memory Limit (MB)",
+  "gateway.memoryLimitMbTip": "Soft memory limit for the Go service process. Applied live after saving. Default 256MB.",
   "gateway.toolStatus": "Tool Status Messages",
   "gateway.blockReply": "Intermediate Replies",
   "gateway.maxMessageChars": "Max Message Chars",

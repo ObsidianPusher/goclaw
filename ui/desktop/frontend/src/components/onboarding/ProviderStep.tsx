@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getApiClient } from '../../lib/api'
-import { PROVIDER_TYPES } from '../../constants/providers'
+import { PROVIDER_TYPES, getProviderTypeInfo } from '../../constants/providers'
 import { slugify } from '../../lib/slug'
 import { Combobox } from '../common/Combobox'
 import type { ProviderData } from '../../types/provider'
@@ -24,12 +24,12 @@ export function ProviderStep({ existingProvider, onComplete }: ProviderStepProps
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const preset = PROVIDER_TYPES.find((t) => t.value === providerType)
+  const preset = getProviderTypeInfo(providerType)
   const needsKey = preset?.needsKey ?? true
 
   const handleTypeChange = (value: string) => {
     setProviderType(value)
-    const p = PROVIDER_TYPES.find((t) => t.value === value)
+    const p = getProviderTypeInfo(value)
     setName(slugify(value))
     setApiBase(p?.apiBase || '')
     setApiKey('')

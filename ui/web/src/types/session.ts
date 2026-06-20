@@ -12,6 +12,7 @@ export interface SessionInfo {
   messageCount: number;
   created: string;
   updated: string;
+  isRunning?: boolean;
   label?: string;
   model?: string;
   provider?: string;
@@ -39,6 +40,7 @@ export interface Message {
   role: "user" | "assistant" | "tool";
   content: string;
   thinking?: string;
+  phase?: "commentary" | "final_answer" | string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   is_error?: boolean;

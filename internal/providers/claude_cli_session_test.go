@@ -123,3 +123,21 @@ func TestBuildStreamJSONInput_NoText(t *testing.T) {
 		t.Errorf("content blocks = %d, want 1 (image only)", len(msg.Message.Content))
 	}
 }
+
+func TestChooseClaudeCLIContent_PrefersLongerAssistantText(t *testing.T) {
+	t.Parallel()
+
+	got := chooseClaudeCLIContent("short", "a much longer assistant response")
+	if got != "a much longer assistant response" {
+		t.Fatalf("chooseClaudeCLIContent() = %q, want longer assistant text", got)
+	}
+}
+
+func TestChooseClaudeCLIContent_FallsBackToResultWhenAssistantMissing(t *testing.T) {
+	t.Parallel()
+
+	got := chooseClaudeCLIContent("final result", "")
+	if got != "final result" {
+		t.Fatalf("chooseClaudeCLIContent() = %q, want result text", got)
+	}
+}

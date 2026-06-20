@@ -1,45 +1,12 @@
-import type { ChatGPTOAuthAvailability } from "../hooks/use-chatgpt-oauth-provider-statuses";
-import type { ChatGPTOAuthRoutingConfig } from "@/types/agent";
 import { normalizeReasoningEffort, normalizeReasoningFallback } from "@/types/provider";
 
-// Provider types that don't use API keys
-export const NO_API_KEY_TYPES = new Set(["claude_cli", "acp", "chatgpt_oauth"]);
+export const NO_API_KEY_TYPES = new Set<string>();
 
-// Provider types that don't support embedding
-export const NO_EMBEDDING_TYPES = new Set([
-  "claude_cli",
-  "acp",
-  "chatgpt_oauth",
-  "anthropic_native",
-]);
+export const NO_EMBEDDING_TYPES = new Set(["anthropic_native"]);
 
 export const SIMPLE_REASONING_LEVELS = new Set(["off", "low", "medium", "high"]);
 export const ADVANCED_REASONING_LEVELS = ["off", "auto", "none", "minimal", "low", "medium", "high", "xhigh"] as const;
 export const REASONING_FALLBACKS = ["downgrade", "provider_default", "off"] as const;
-
-/** Determine provider OAuth availability from status map */
-export function providerStatus(
-  providerName: string,
-  statusByName: Map<string, { availability: ChatGPTOAuthAvailability }>,
-  enabled?: boolean,
-): ChatGPTOAuthAvailability {
-  return (
-    statusByName.get(providerName)?.availability ??
-    (enabled === false ? "disabled" : "needs_sign_in")
-  );
-}
-
-/** Serialize routing config for dirty-check comparison */
-export function routingSignature(routing: ChatGPTOAuthRoutingConfig): string {
-  const extras = Array.from(
-    new Set((routing.extra_provider_names ?? []).map((name) => name.trim()).filter(Boolean)),
-  );
-  const strategy =
-    routing.strategy === "round_robin" || routing.strategy === "priority_order"
-      ? routing.strategy
-      : "priority_order";
-  return JSON.stringify({ strategy, extra_provider_names: extras });
-}
 
 /** Serialize reasoning config for dirty-check comparison */
 export function reasoningSignature(effort: string, fallback: string): string {
@@ -71,10 +38,8 @@ export function providerFormSignature(input: {
   embEnabled: boolean;
   embModel: string;
   embApiBase: string;
-  routing: ChatGPTOAuthRoutingConfig;
   reasoningEffort: string;
   reasoningFallback: string;
-  isOAuth: boolean;
 }): string {
   return JSON.stringify({
     displayName: input.displayName,
@@ -83,7 +48,64 @@ export function providerFormSignature(input: {
     embEnabled: input.embEnabled,
     embModel: input.embModel,
     embApiBase: input.embApiBase,
-    routing: input.isOAuth ? routingSignature(input.routing) : "",
     reasoning: reasoningSignature(input.reasoningEffort, input.reasoningFallback),
   });
+}
+
+export interface ProviderDraftState {
+  displayName: string;
+  apiKey: string;
+  enabled: boolean;
+  embEnabled: boolean;
+  embModel: string;
+  embApiBase: string;
+  reasoningEffort: string;
+  reasoningFallback: string;
+}
+
+export function isProviderDraftDirty(
+  draft: ProviderDraftState,
+  saved: ProviderDraftState & { savedAPIKey: string; showApiKey: boolean },
+): boolean {
+  return providerFormSignature({
+    displayName: draft.displayName,
+    apiKey: draft.apiKey,
+    savedAPIKey: saved.savedAPIKey,
+    showApiKey: saved.showApiKey,
+    enabled: draft.enabled,
+    embEnabled: draft.embEnabled,
+    embModel: draft.embModel,
+    embApiBase: draft.embApiBase,
+    reasoningEffort: draft.reasoningEffort,
+    reasoningFallback: draft.reasoningFallback,
+  }) !== providerFormSignature({
+    displayName: saved.displayName,
+    apiKey: saved.savedAPIKey,
+    savedAPIKey: saved.savedAPIKey,
+    showApiKey: saved.showApiKey,
+    enabled: saved.enabled,
+    embEnabled: saved.embEnabled,
+    embModel: saved.embModel,
+    embApiBase: saved.embApiBase,
+    reasoningEffort: saved.reasoningEffort,
+    reasoningFallback: saved.reasoningFallback,
+  });
+}
+
+export function getProviderDisplayName(provider: { display_name?: string; name: string }): string {
+  return provider.display_name || provider.name;
+}
+
+export function getProviderTypeLabel(
+  providerType: string,
+  fallbackLabel: string,
+): string {
+  return fallbackLabel || providerType;
+}
+
+export function getProviderKeySignature(
+  provider: { api_key?: string },
+  showApiKey: boolean,
+): string {
+  return comparableAPIKeyValue(provider.api_key || "", provider.api_key || "", showApiKey);
 }

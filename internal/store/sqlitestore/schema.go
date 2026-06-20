@@ -875,6 +875,19 @@ type sqliteTableRepair struct {
 	ddl  string
 }
 
+func EnsurePerformance(db *sql.DB) error {
+	perfStatements := []string{
+		`PRAGMA optimize`,
+		`ANALYZE`,
+	}
+	for _, stmt := range perfStatements {
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("sqlite performance statement %q: %w", stmt, err)
+		}
+	}
+	return nil
+}
+
 func repairCriticalSchema(db *sql.DB) error {
 	columns := []sqliteColumnRepair{
 		{table: "sessions", column: "context_messages", ddl: `ALTER TABLE sessions ADD COLUMN context_messages TEXT NOT NULL DEFAULT '[]'`},
@@ -927,6 +940,12 @@ SELECT
 		{name: "idx_mem_document", ddl: `CREATE INDEX IF NOT EXISTS idx_mem_document ON memory_chunks(document_id)`},
 		{name: "idx_memchunk_team", ddl: `CREATE INDEX IF NOT EXISTS idx_memchunk_team ON memory_chunks(team_id) WHERE team_id IS NOT NULL`},
 		{name: "idx_sessions_tenant_session_key", ddl: `CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_tenant_session_key ON sessions(tenant_id, session_key)`},
+		{name: "idx_sessions_tenant_updated_at", ddl: `CREATE INDEX IF NOT EXISTS idx_sessions_tenant_updated_at ON sessions(tenant_id, updated_at DESC)`},
+		{name: "idx_sessions_tenant_user_updated_at", ddl: `CREATE INDEX IF NOT EXISTS idx_sessions_tenant_user_updated_at ON sessions(tenant_id, user_id, updated_at DESC)`},
+		{name: "idx_sessions_tenant_agent_updated_at", ddl: `CREATE INDEX IF NOT EXISTS idx_sessions_tenant_agent_updated_at ON sessions(tenant_id, agent_id, updated_at DESC)`},
+		{name: "idx_sessions_tenant_channel_updated_at", ddl: `CREATE INDEX IF NOT EXISTS idx_sessions_tenant_channel_updated_at ON sessions(tenant_id, channel, updated_at DESC)`},
+		{name: "idx_pending_messages_tenant_channel_history_created", ddl: `CREATE INDEX IF NOT EXISTS idx_pending_messages_tenant_channel_history_created ON channel_pending_messages(tenant_id, channel_name, history_key, created_at DESC)`},
+		{name: "idx_pending_messages_tenant_channel_history_summary_created", ddl: `CREATE INDEX IF NOT EXISTS idx_pending_messages_tenant_channel_history_summary_created ON channel_pending_messages(tenant_id, channel_name, history_key, is_summary, created_at DESC)`},
 		{name: "idx_vault_docs_team_chat", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_docs_team_chat ON vault_documents(team_id, chat_id) WHERE team_id IS NOT NULL`},
 		{name: "idx_vault_docs_basename", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_docs_basename ON vault_documents(tenant_id, path_basename)`},
 		{name: "idx_vault_links_source", ddl: `CREATE INDEX IF NOT EXISTS idx_vault_links_source ON vault_links(json_extract(metadata, '$.source')) WHERE json_extract(metadata, '$.source') IS NOT NULL`},
@@ -934,7 +953,12 @@ SELECT
 		{name: "idx_tta_tenant_basename", ddl: `CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tenant_id, base_name)`},
 		{name: "idx_episodic_recall_unpromoted", ddl: `CREATE INDEX IF NOT EXISTS idx_episodic_recall_unpromoted ON episodic_summaries(agent_id, user_id, recall_score DESC) WHERE promoted_at IS NULL`},
 		{name: "idx_kg_entities_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_entities_current ON kg_entities(agent_id, user_id) WHERE valid_until IS NULL`},
+		{name: "idx_kg_entities_tenant_agent_user_type_updated", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_entities_tenant_agent_user_type_updated ON kg_entities(tenant_id, agent_id, user_id, entity_type, updated_at DESC) WHERE valid_until IS NULL`},
+		{name: "idx_kg_entities_tenant_agent_updated", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_entities_tenant_agent_updated ON kg_entities(tenant_id, agent_id, updated_at DESC) WHERE valid_until IS NULL`},
 		{name: "idx_kg_relations_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_relations_current ON kg_relations(agent_id, user_id) WHERE valid_until IS NULL`},
+		{name: "idx_kg_relations_tenant_agent_user_created", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_relations_tenant_agent_user_created ON kg_relations(tenant_id, agent_id, user_id, created_at DESC) WHERE valid_until IS NULL`},
+		{name: "idx_kg_relations_tenant_source_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_relations_tenant_source_current ON kg_relations(tenant_id, source_entity_id, created_at DESC) WHERE valid_until IS NULL`},
+		{name: "idx_kg_relations_tenant_target_current", ddl: `CREATE INDEX IF NOT EXISTS idx_kg_relations_tenant_target_current ON kg_relations(tenant_id, target_entity_id, created_at DESC) WHERE valid_until IS NULL`},
 	}
 	for _, repair := range indexes {
 		ok, err := sqliteIndexExists(db, repair.name)

@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConfigGroupHeader } from "@/components/shared/config-group-header";
-import { PROVIDER_TYPES } from "@/constants/providers";
+import { getProviderTypeInfo } from "@/constants/providers";
 import { CLISection } from "../provider-cli-section";
 import { OAuthSection } from "../provider-oauth-section";
 import type { ProviderData, ProviderInput } from "@/types/provider";
@@ -55,7 +55,7 @@ export function ProviderAdvancedDialog({
   const isOAuth = provider.provider_type === "chatgpt_oauth";
   const isStandard = !isACP && !isCLI && !isOAuth;
 
-  const typeInfo = PROVIDER_TYPES.find((pt) => pt.value === provider.provider_type);
+  const typeInfo = getProviderTypeInfo(provider.provider_type);
 
   const init = deriveState(provider);
   const [apiBase, setApiBase] = useState(init.apiBase);
@@ -75,8 +75,7 @@ export function ProviderAdvancedDialog({
     setAcpIdleTTL(s.acpIdleTTL);
     setAcpPermMode(s.acpPermMode);
     setAcpWorkDir(s.acpWorkDir);
-     
-  }, [open, provider]);
+  }, [open, provider.id, provider.updated_at, provider.provider_type, provider.api_base, provider.settings]);
 
   const [saving, setSaving] = useState(false);
 

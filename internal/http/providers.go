@@ -29,10 +29,10 @@ type ProvidersHandler struct {
 	store           store.ProviderStore
 	secretStore     store.ConfigSecretsStore
 	providerReg     *providers.Registry
-	gatewayAddr     string                           // for injecting MCP bridge into Claude CLI providers
-	mcpLookup       providers.MCPServerLookup        // optional: resolves per-agent MCP servers
+	gatewayAddr     string
+	mcpLookup       providers.MCPServerLookup
 	apiBaseFallback func(providerType string) string // optional: config/env fallback for api_base
-	cliMu           sync.Mutex                       // serializes Claude CLI provider create to prevent duplicates
+	cliMu           sync.Mutex
 	msgBus          *bus.MessageBus
 	sysConfigStore  store.SystemConfigStore
 	tracingStore    store.TracingStore      // optional: for provider-scoped pool activity
@@ -91,9 +91,6 @@ func (h *ProvidersHandler) SetDebug(enabled bool) {
 }
 
 // resolveAPIBase returns the provider's api_base, falling back to config/env if empty.
-// For Ollama/OllamaCloud providers, applies a safety-net normalization: if the stored
-// value is missing the /v1 suffix (pre-existing record before write-time normalization),
-// the suffix is appended so all downstream call sites receive a ready-to-use URL.
 func (h *ProvidersHandler) resolveAPIBase(p *store.LLMProviderData) string {
 	base := ""
 	if p.APIBase != "" {
@@ -101,7 +98,6 @@ func (h *ProvidersHandler) resolveAPIBase(p *store.LLMProviderData) string {
 	} else if h.apiBaseFallback != nil {
 		base = h.apiBaseFallback(p.ProviderType)
 	}
-	// Safety net: normalize Ollama URLs missing /v1 (pre-existing DB records).
 	if base != "" && (p.ProviderType == store.ProviderOllama || p.ProviderType == store.ProviderOllamaCloud) {
 		base = strings.TrimRight(base, "/")
 		if !strings.HasSuffix(base, "/v1") {
@@ -147,6 +143,7 @@ func (h *ProvidersHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Claude CLI auth status (global — not per-provider)
 	mux.HandleFunc("GET /v1/providers/claude-cli/auth-status", h.auth(h.handleClaudeCLIAuthStatus))
+
 }
 
 func (h *ProvidersHandler) auth(next http.HandlerFunc) http.HandlerFunc {
@@ -160,25 +157,19 @@ func maskAPIKey(p *store.LLMProviderData) {
 	}
 }
 
-// registerInMemory adds (or replaces) a provider in the in-memory registry
-// so it's immediately usable for verify/chat without a gateway restart.
+// registerInMemory adds (or replaces) a provider in the in-memory registry.
 func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 	if h.providerReg == nil || !p.Enabled {
 		return
 	}
-	// ACP agents don't need an API key — skip in-memory registration
-	// (ACP providers are registered via gateway_providers.go on startup or restart)
 	if p.ProviderType == store.ProviderACP {
 		return
 	}
-	// Claude CLI doesn't need an API key — register immediately
 	if p.ProviderType == store.ProviderClaudeCLI {
-		cliPath := p.APIBase // reuse APIBase field for CLI path
+		cliPath := p.APIBase
 		if cliPath == "" {
 			cliPath = "claude"
 		}
-		// Validate: only accept "claude" or absolute path (mirrors startup path in cmd/gateway_providers.go).
-		// Prevents DB-poisoning attacks where a relative path resolves against CWD.
 		if cliPath != "claude" && !filepath.IsAbs(cliPath) {
 			slog.Warn("security.claude_cli: invalid path, using default", "path", cliPath, "provider", p.Name)
 			cliPath = "claude"
@@ -202,9 +193,6 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		h.providerReg.RegisterForTenant(p.TenantID, providers.NewClaudeCLIProvider(cliPath, cliOpts...))
 		return
 	}
-	// Ollama doesn't need an API key — handle before the key guard (same as startup).
-	// In Docker, swap localhost → host.docker.internal so the container can reach the host.
-	// api_base is stored with /v1 (normalized at write time), so no suffix appending needed.
 	if p.ProviderType == store.ProviderOllama {
 		host := p.APIBase
 		if host == "" {
@@ -266,10 +254,10 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 	}
 }
 
-// normalizeOllamaAPIBase ensures Ollama and OllamaCloud api_base values include the
-// /v1 suffix required for OpenAI-compatible endpoints. Normalizing at write time means
-// resolveAPIBase() always returns a ready-to-use base URL.
 func normalizeOllamaAPIBase(p *store.LLMProviderData) {
+	if p == nil {
+		return
+	}
 	if p.ProviderType != store.ProviderOllama && p.ProviderType != store.ProviderOllamaCloud {
 		return
 	}
@@ -282,18 +270,17 @@ func normalizeOllamaAPIBase(p *store.LLMProviderData) {
 	}
 }
 
-// localProviderTypes are provider types that legitimately run on localhost
-// (e.g. Ollama, Claude CLI). SSRF checks are skipped for these.
-var localProviderTypes = map[string]bool{
-	store.ProviderOllama:    true,
-	store.ProviderClaudeCLI: true,
-	store.ProviderACP:       true,
+func normalizeProviderForWrite(p *store.LLMProviderData) {
+	if p == nil {
+		return
+	}
+	normalizeOllamaAPIBase(p)
 }
 
 // validateProviderURL rejects provider base URLs pointing to internal/private networks.
 // Defense-in-depth: prevents SSRF when providers are later used for API calls.
 func validateProviderURL(rawURL string, providerType string) error {
-	if rawURL == "" || localProviderTypes[providerType] {
+	if rawURL == "" || providerType == store.ProviderOllama || providerType == store.ProviderClaudeCLI || providerType == store.ProviderACP {
 		return nil
 	}
 	u, err := url.Parse(rawURL)
@@ -374,8 +361,6 @@ func (h *ProvidersHandler) handleCreateProvider(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Only one Claude CLI provider is allowed per instance (1 machine = 1 auth session).
-	// Mutex serializes check+create to prevent TOCTOU race.
 	if p.ProviderType == store.ProviderClaudeCLI {
 		h.cliMu.Lock()
 		defer h.cliMu.Unlock()
@@ -395,6 +380,7 @@ func (h *ProvidersHandler) handleCreateProvider(w http.ResponseWriter, r *http.R
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+
 	if err := validateProviderEmbeddingSettings(&p); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, err.Error())})
 		return
@@ -405,9 +391,7 @@ func (h *ProvidersHandler) handleCreateProvider(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Normalize Ollama base URL to include /v1 so all code paths
-	// (chat, model listing, embedding verify) use the same value from DB.
-	normalizeOllamaAPIBase(&p)
+	normalizeProviderForWrite(&p)
 
 	if err := h.store.CreateProvider(r.Context(), &p); err != nil {
 		slog.Error("providers.create", "error", err)
@@ -510,9 +494,12 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 		candidate.Settings = rawSettings
 	}
 
+	if pt, ok := updates["provider_type"].(string); ok && pt != "" && !store.ValidProviderTypes[pt] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, "unsupported provider_type")})
+		return
+	}
+
 	// Re-validate URLs against the (possibly new) provider type.
-	// When provider_type changes, existing api_base must also pass validation
-	// for the new type — prevents SSRF via ACP→non-ACP type switch.
 	typeChanged := candidate.ProviderType != currentProvider.ProviderType
 
 	if apiBase, ok := updates["api_base"]; ok {
@@ -537,18 +524,30 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	// Normalize Ollama base URL to include /v1 so all code paths use the same value.
-	normalizeOllamaAPIBase(&candidate)
-	if candidate.APIBase != currentProvider.APIBase {
-		updates["api_base"] = candidate.APIBase
+	if err := validateProviderEmbeddingSettings(&candidate); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, err.Error())})
+		return
+	}
+
+	normalizeProviderForWrite(&candidate)
+
+	if candidate.ProviderType == store.ProviderClaudeCLI {
+		h.cliMu.Lock()
+		defer h.cliMu.Unlock()
+
+		existing, _ := h.store.ListProviders(r.Context())
+		for _, ep := range existing {
+			if ep.ID != id && ep.ProviderType == store.ProviderClaudeCLI {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error": i18n.T(locale, i18n.MsgAlreadyExists, "Claude CLI provider", "only one is allowed per instance"),
+				})
+				return
+			}
+		}
 	}
 
 	if err := validateChatGPTOAuthProviderCandidate(r.Context(), h.store, id, &candidate); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if err := validateProviderEmbeddingSettings(&candidate); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, err.Error())})
 		return
 	}
 

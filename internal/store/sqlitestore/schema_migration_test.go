@@ -156,6 +156,49 @@ func TestEnsureSchema_RepairsMissingCriticalSessionSchema(t *testing.T) {
 	}
 }
 
+func TestEnsurePerformance_RepairsHotPathIndexesAndIsIdempotent(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	for _, idx := range []string{
+		"idx_sessions_tenant_updated_at",
+		"idx_pending_messages_tenant_channel_history_created",
+		"idx_kg_entities_tenant_agent_user_type_updated",
+		"idx_kg_relations_tenant_source_current",
+	} {
+		if _, err := db.Exec(`DROP INDEX IF EXISTS ` + idx); err != nil {
+			t.Fatalf("drop %s: %v", idx, err)
+		}
+	}
+
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema repair: %v", err)
+	}
+	if err := EnsurePerformance(db); err != nil {
+		t.Fatalf("EnsurePerformance first run: %v", err)
+	}
+	if err := EnsurePerformance(db); err != nil {
+		t.Fatalf("EnsurePerformance second run: %v", err)
+	}
+
+	for _, idx := range []string{
+		"idx_sessions_tenant_updated_at",
+		"idx_pending_messages_tenant_channel_history_created",
+		"idx_kg_entities_tenant_agent_user_type_updated",
+		"idx_kg_relations_tenant_source_current",
+	} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ? LIMIT 1`, idx).Scan(&name); err != nil {
+			t.Fatalf("read index %s: %v", idx, err)
+		}
+		if name != idx {
+			t.Fatalf("index %s missing after repair", idx)
+		}
+	}
+}
+
 // TestEnsureSchema_MigrationV11_SeedsAgentFiles verifies migration 11→12 seeds
 // AGENTS_CORE.md and AGENTS_TASK.md and removes AGENTS_MINIMAL.md.
 func TestEnsureSchema_MigrationV11_SeedsAgentFiles(t *testing.T) {

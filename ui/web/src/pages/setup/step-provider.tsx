@@ -6,7 +6,6 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InfoTip } from "@/pages/setup/info-tip";
-import { useHttp } from "@/hooks/use-ws";
 import {
   Select,
   SelectContent,
@@ -14,10 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PROVIDER_TYPES, suggestUniqueProviderAlias } from "@/constants/providers";
+import { PROVIDER_TYPES, getProviderTypeInfo, suggestUniqueProviderAlias } from "@/constants/providers";
 import { useProviders } from "@/pages/providers/hooks/use-providers";
-import { CLISection } from "@/pages/providers/provider-cli-section";
-import { OAuthSection } from "@/pages/providers/provider-oauth-section";
 import { slugify } from "@/lib/slug";
 import type { ProviderData, ProviderInput } from "@/types/provider";
 
@@ -28,76 +25,38 @@ interface StepProviderProps {
 
 export function StepProvider({ onComplete, existingProvider }: StepProviderProps) {
   const { t } = useTranslation("setup");
-  const http = useHttp();
   const { providers, createProvider, updateProvider } = useProviders();
 
   const isEditing = !!existingProvider;
 
-  const [providerType, setProviderType] = useState(existingProvider?.provider_type ?? "openrouter");
-  const [name, setName] = useState(existingProvider?.name ?? "openrouter");
-  const [oauthDisplayName, setOauthDisplayName] = useState(existingProvider?.display_name ?? "");
+  const defaultType = existingProvider?.provider_type ?? "openai_compat";
+  const [providerType, setProviderType] = useState(defaultType);
+  const [name, setName] = useState(existingProvider?.name ?? suggestUniqueProviderAlias(providers, { baseAlias: "openai" }));
   const [apiKey, setApiKey] = useState("");
   const [apiBase, setApiBase] = useState(
-    existingProvider?.api_base ?? "https://openrouter.ai/api/v1",
+    existingProvider?.api_base ?? getProviderTypeInfo(defaultType)?.apiBase ?? "https://api.openai.com/v1",
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const isOAuth = providerType === "chatgpt_oauth";
-  const isCLI = providerType === "claude_cli";
-  // Local Ollama uses no API key — the server accepts any non-empty Bearer value internally
-  const isOllama = providerType === "ollama";
-
   const handleTypeChange = (value: string) => {
     setProviderType(value);
-    const preset = PROVIDER_TYPES.find((t) => t.value === value);
-    setName(value === "chatgpt_oauth"
-      ? (providerType === "chatgpt_oauth"
-        ? name
-        : suggestUniqueProviderAlias(providers, { excludeName: existingProvider?.name }))
-      : slugify(value));
+    const preset = getProviderTypeInfo(value);
+    setName(existingProvider?.name ?? slugify(value.replace(/_compat|_native/g, "")));
     setApiBase(preset?.apiBase || "");
     setApiKey("");
     setError("");
   };
 
   const apiBasePlaceholder = useMemo(
-    () => PROVIDER_TYPES.find((t) => t.value === providerType)?.placeholder
-      || PROVIDER_TYPES.find((t) => t.value === providerType)?.apiBase
+    () => getProviderTypeInfo(providerType)?.placeholder
+      || getProviderTypeInfo(providerType)?.apiBase
       || "https://api.example.com/v1",
     [providerType],
   );
 
-  const handleOAuthSuccess = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      // Retry up to 3 times with 1 s delay — backend may not have committed
-      // the provider yet when the OAuth polling detects success.
-      let provider: ProviderData | undefined;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const res = await http.get<{ providers: ProviderData[] }>("/v1/providers");
-        provider = res.providers?.find(
-          (p) => p.provider_type === "chatgpt_oauth" && p.name === name.trim(),
-        );
-        if (provider) break;
-        if (attempt < 2) await new Promise((r) => setTimeout(r, 1000));
-      }
-      if (!provider) {
-        setError(t("provider.errors.oauthProviderNotFound"));
-        return;
-      }
-      onComplete(provider);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("provider.errors.oauthProviderNotFound"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSubmit = async () => {
-    if (isOAuth) return;
-    if (!isEditing && !isCLI && !isOllama && !apiKey.trim()) { setError(t("provider.errors.apiKeyRequired")); return; }
+    if (!isEditing && !apiKey.trim()) { setError(t("provider.errors.apiKeyRequired")); return; }
     setLoading(true);
     setError("");
     try {
@@ -116,7 +75,7 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
           name: name.trim(),
           provider_type: providerType,
           api_base: apiBase.trim() || undefined,
-          api_key: isCLI || isOllama || isOAuth ? undefined : apiKey.trim(),
+          api_key: apiKey.trim(),
           enabled: true,
         }) as ProviderData;
         onComplete(provider);
@@ -134,13 +93,7 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
         <TooltipProvider>
           <div className="space-y-1">
             <h2 className="text-lg font-semibold">{t("provider.title")}</h2>
-            <p className="text-sm text-muted-foreground">
-              {isOAuth
-                ? t("provider.descriptionOauth")
-                : isCLI
-                ? t("provider.descriptionCli")
-                : t("provider.description")}
-            </p>
+            <p className="text-sm text-muted-foreground">{t("provider.description")}</p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -160,81 +113,50 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
             </div>
             <div className="space-y-2">
               <Label className="inline-flex items-center gap-1.5">
-                {isOAuth ? t("provider.oauthAlias") : t("provider.name")}
-                <InfoTip text={isOAuth ? t("provider.oauthAliasHint") : t("provider.nameHint")} />
+                {t("provider.name")}
+                <InfoTip text={t("provider.nameHint")} />
               </Label>
               <Input
                 value={name}
                 onChange={(e) => setName(slugify(e.target.value))}
-                placeholder={isOAuth ? t("provider.oauthAliasPlaceholder") : undefined}
               />
             </div>
           </div>
 
-          {isOAuth ? (
-            <>
-              <div className="space-y-2">
-                <Label className="inline-flex items-center gap-1.5">
-                  {t("provider.displayName")}
-                  <InfoTip text={t("provider.displayNameHint")} />
-                </Label>
-                <Input
-                  value={oauthDisplayName}
-                  onChange={(e) => setOauthDisplayName(e.target.value)}
-                  placeholder={t("provider.displayNamePlaceholder")}
-                />
-              </div>
+          <div className="space-y-2">
+            <Label className="inline-flex items-center gap-1.5">
+              {t("provider.apiKey")}
+              <InfoTip text={t("provider.apiKeyHint")} />
+            </Label>
+            <Input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="sk-..."
+            />
+          </div>
 
-              <OAuthSection
-                providerName={name}
-                displayName={oauthDisplayName}
-                apiBase={apiBase}
-                onSuccess={handleOAuthSuccess}
-                authenticatedActionLabel={t("model.continue")}
-              />
-            </>
-          ) : isCLI ? (
-            <CLISection open={true} />
-          ) : (
-            <>
-              <div className="space-y-2">
-                <Label className="inline-flex items-center gap-1.5">
-                  {t("provider.apiKey")}
-                  <InfoTip text={t("provider.apiKeyHint")} />
-                </Label>
-                <Input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-..."
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label className="inline-flex items-center gap-1.5">
-                  {t("provider.apiBase")}
-                  <InfoTip text={t("provider.apiBaseHint")} />
-                </Label>
-                <Input
-                  value={apiBase}
-                  onChange={(e) => setApiBase(e.target.value)}
-                  placeholder={apiBasePlaceholder}
-                />
-              </div>
-            </>
-          )}
+          <div className="space-y-2">
+            <Label className="inline-flex items-center gap-1.5">
+              {t("provider.apiBase")}
+              <InfoTip text={t("provider.apiBaseHint")} />
+            </Label>
+            <Input
+              value={apiBase}
+              onChange={(e) => setApiBase(e.target.value)}
+              placeholder={apiBasePlaceholder}
+            />
+          </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 
-          {!isOAuth && (
-            <div className="flex justify-end">
-              <Button onClick={handleSubmit} disabled={loading || (!isEditing && !isCLI && !isOllama && !apiKey.trim())}>
-                {loading
-                  ? isEditing ? t("provider.updating", "Updating...") : t("provider.creating")
-                  : isEditing ? t("provider.update", "Update") : t("provider.create")}
-              </Button>
-            </div>
-          )}
+          <div className="flex justify-end">
+            <Button onClick={handleSubmit} disabled={loading || (!isEditing && !apiKey.trim())}>
+              {loading
+                ? isEditing ? t("provider.updating", "Updating...") : t("provider.creating")
+                : isEditing ? t("provider.update", "Update") : t("provider.create")}
+            </Button>
+          </div>
         </TooltipProvider>
       </CardContent>
     </Card>

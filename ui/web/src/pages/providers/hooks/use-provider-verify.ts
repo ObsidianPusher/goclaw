@@ -1,5 +1,7 @@
 import { useState, useCallback } from "react";
 import { useHttp } from "@/hooks/use-ws";
+import { userFriendlyError } from "@/lib/error-utils";
+import { useRequestGuard } from "@/hooks/use-request-guard";
 
 export interface VerifyResult {
   valid: boolean;
@@ -10,11 +12,14 @@ export interface VerifyResult {
 
 export function useProviderVerify() {
   const http = useHttp();
+  const verifyGuard = useRequestGuard();
+  const embeddingGuard = useRequestGuard();
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<VerifyResult | null>(null);
 
   const verify = useCallback(
     async (providerId: string, model: string) => {
+      const requestId = verifyGuard.begin();
       setVerifying(true);
       setResult(null);
       try {
@@ -22,20 +27,26 @@ export function useProviderVerify() {
           `/v1/providers/${providerId}/verify`,
           { model },
         );
-        setResult(res);
+        if (verifyGuard.isCurrent(requestId)) {
+          setResult(res);
+        }
         return res;
       } catch (err) {
         const r: VerifyResult = {
           valid: false,
-          error: err instanceof Error ? err.message : "Verification failed",
+          error: userFriendlyError(err),
         };
-        setResult(r);
+        if (verifyGuard.isCurrent(requestId)) {
+          setResult(r);
+        }
         return r;
       } finally {
-        setVerifying(false);
+        if (verifyGuard.isCurrent(requestId)) {
+          setVerifying(false);
+        }
       }
     },
-    [http],
+    [http, verifyGuard],
   );
 
   const reset = useCallback(() => setResult(null), []);
@@ -46,6 +57,7 @@ export function useProviderVerify() {
 
   const verifyEmbedding = useCallback(
     async (providerId: string, model?: string, dimensions?: number) => {
+      const requestId = embeddingGuard.begin();
       setEmbVerifying(true);
       setEmbResult(null);
       try {
@@ -56,20 +68,26 @@ export function useProviderVerify() {
           `/v1/providers/${providerId}/verify-embedding`,
           body,
         );
-        setEmbResult(res);
+        if (embeddingGuard.isCurrent(requestId)) {
+          setEmbResult(res);
+        }
         return res;
       } catch (err) {
         const r: VerifyResult = {
           valid: false,
-          error: err instanceof Error ? err.message : "Verification failed",
+          error: userFriendlyError(err),
         };
-        setEmbResult(r);
+        if (embeddingGuard.isCurrent(requestId)) {
+          setEmbResult(r);
+        }
         return r;
       } finally {
-        setEmbVerifying(false);
+        if (embeddingGuard.isCurrent(requestId)) {
+          setEmbVerifying(false);
+        }
       }
     },
-    [http],
+    [embeddingGuard, http],
   );
 
   const resetEmb = useCallback(() => setEmbResult(null), []);

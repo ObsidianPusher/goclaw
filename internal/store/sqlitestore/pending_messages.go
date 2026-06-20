@@ -161,27 +161,35 @@ func (s *SQLitePendingMessageStore) ListGroups(ctx context.Context) ([]store.Pen
 	if err != nil {
 		return nil, err
 	}
-	// SQLite: BOOL_OR → MAX(is_summary), EXISTS subquery logic preserved
-	q := `SELECT channel_name, history_key,
-		        COUNT(*) AS message_count,
-		        MAX(is_summary) AND NOT EXISTS (
-		            SELECT 1 FROM channel_pending_messages n
-		            WHERE n.channel_name = m.channel_name
-		              AND n.history_key  = m.history_key
-		              AND NOT n.is_summary
-		              AND n.created_at > (
-		                SELECT MAX(s.created_at)
-		                FROM channel_pending_messages s
-		                WHERE s.channel_name = m.channel_name
-		                  AND s.history_key  = m.history_key
-		                  AND s.is_summary
-		              )
-		          ) AS has_summary,
-		        MAX(created_at) AS last_activity
-		 FROM channel_pending_messages m
-		 WHERE 1=1` + tClause + `
-		 GROUP BY channel_name, history_key
-		 ORDER BY last_activity DESC`
+	q := `WITH filtered AS (
+			SELECT channel_name, history_key, is_summary, created_at
+			FROM channel_pending_messages
+			WHERE 1=1` + tClause + `
+		),
+		summary_stats AS (
+			SELECT channel_name,
+			       history_key,
+			       MAX(CASE WHEN is_summary THEN created_at END) AS last_summary_at,
+			       MAX(CASE WHEN is_summary THEN 1 ELSE 0 END) AS has_any_summary
+			FROM filtered
+			GROUP BY channel_name, history_key
+		)
+		SELECT f.channel_name,
+		       f.history_key,
+		       COUNT(*) AS message_count,
+		       CASE
+		           WHEN ss.has_any_summary = 1
+		                AND SUM(CASE WHEN NOT f.is_summary AND f.created_at > COALESCE(ss.last_summary_at, '') THEN 1 ELSE 0 END) = 0
+		           THEN 1
+		           ELSE 0
+		       END AS has_summary,
+		       MAX(f.created_at) AS last_activity
+		FROM filtered f
+		JOIN summary_stats ss
+		  ON ss.channel_name = f.channel_name
+		 AND ss.history_key = f.history_key
+		GROUP BY f.channel_name, f.history_key, ss.last_summary_at, ss.has_any_summary
+		ORDER BY last_activity DESC`
 
 	rows, err := s.db.QueryContext(ctx, q, tArgs...)
 	if err != nil {
@@ -232,32 +240,33 @@ func (s *SQLitePendingMessageStore) ResolveGroupTitles(ctx context.Context, grou
 		return nil, nil
 	}
 
-	// Build OR conditions using LIKE with ? placeholders
-	conditions := make([]string, 0, len(groups))
-	args := make([]any, 0, len(groups)*2)
+	valueRows := make([]string, 0, len(groups))
+	args := make([]any, 0, len(groups)*3)
 	for _, g := range groups {
-		conditions = append(conditions, "(session_key LIKE '%:' || ? || ':group:' || ? || '%')")
-		args = append(args, g.ChannelName, g.HistoryKey)
+		valueRows = append(valueRows, "(?, ?, ?)")
+		args = append(args, g.ChannelName, g.HistoryKey, g.ChannelName+":"+g.HistoryKey)
 	}
 
+	tenantFilter := ""
 	if !store.IsCrossTenant(ctx) {
 		tid := store.TenantIDFromContext(ctx)
 		if tid == uuid.Nil {
 			tid = store.MasterTenantID
 		}
 		args = append(args, tid)
-	}
-
-	tenantFilter := ""
-	if !store.IsCrossTenant(ctx) {
-		tenantFilter = " AND tenant_id = ?"
+		tenantFilter = " AND s.tenant_id = ?"
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT session_key, json_extract(metadata, '$.chat_title')"+
-			" FROM sessions"+
-			" WHERE json_extract(metadata, '$.chat_title') != ''"+
-			" AND ("+strings.Join(conditions, " OR ")+")"+tenantFilter,
+		`WITH target_groups(channel_name, history_key, map_key) AS (
+			VALUES `+strings.Join(valueRows, ",")+`
+		)
+		SELECT tg.map_key, json_extract(s.metadata, '$.chat_title')
+		FROM target_groups tg
+		JOIN sessions s
+		  ON s.session_key LIKE 'agent:%:' || tg.channel_name || ':group:' || tg.history_key || '%'
+		WHERE json_extract(s.metadata, '$.chat_title') != ''`+tenantFilter+`
+		ORDER BY s.updated_at DESC`,
 		args...,
 	)
 	if err != nil {
@@ -267,19 +276,12 @@ func (s *SQLitePendingMessageStore) ResolveGroupTitles(ctx context.Context, grou
 
 	result := make(map[string]string)
 	for rows.Next() {
-		var sessionKey, title string
-		if err := rows.Scan(&sessionKey, &title); err != nil {
+		var mapKey, title string
+		if err := rows.Scan(&mapKey, &title); err != nil {
 			return nil, err
 		}
-		for _, g := range groups {
-			pattern := ":" + g.ChannelName + ":group:" + g.HistoryKey
-			if strings.Contains(sessionKey, pattern) {
-				mapKey := g.ChannelName + ":" + g.HistoryKey
-				if _, exists := result[mapKey]; !exists {
-					result[mapKey] = title
-				}
-				break
-			}
+		if _, exists := result[mapKey]; !exists {
+			result[mapKey] = title
 		}
 	}
 	return result, rows.Err()

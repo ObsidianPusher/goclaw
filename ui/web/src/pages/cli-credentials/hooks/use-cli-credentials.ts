@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHttp } from "@/hooks/use-ws";
 import { toast } from "@/stores/use-toast-store";
 import i18n from "@/i18n";
+import { notifyError } from "@/lib/error-utils";
 import type { SecureCLIBinary, CLICredentialInput, CLIPreset, CLIAgentGrant, CLIAgentGrantInput } from "@/types/cli-credential";
 
 export type { SecureCLIBinary, CLICredentialInput, CLIPreset, CLIAgentGrant, CLIAgentGrantInput };
@@ -41,7 +42,7 @@ export function useCliCredentials() {
         );
         return res;
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:toast.createFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:toast.createFailed"), err);
         throw err;
       }
     },
@@ -55,7 +56,7 @@ export function useCliCredentials() {
         await invalidate();
         toast.success(i18n.t("cli-credentials:toast.updated"));
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:toast.updateFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:toast.updateFailed"), err);
         throw err;
       }
     },
@@ -69,7 +70,7 @@ export function useCliCredentials() {
         await invalidate();
         toast.success(i18n.t("cli-credentials:toast.deleted"));
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:toast.deleteFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:toast.deleteFailed"), err);
         throw err;
       }
     },
@@ -127,7 +128,7 @@ export function useCliCredentialGrants(binaryId: string) {
         toast.success(i18n.t("cli-credentials:grants.toast.granted"));
         return res;
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:grants.toast.grantFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:grants.toast.grantFailed"), err);
         throw err;
       }
     },
@@ -144,7 +145,7 @@ export function useCliCredentialGrants(binaryId: string) {
         await invalidate();
         toast.success(i18n.t("cli-credentials:grants.toast.updated"));
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:grants.toast.updateFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:grants.toast.updateFailed"), err);
         throw err;
       }
     },
@@ -158,7 +159,7 @@ export function useCliCredentialGrants(binaryId: string) {
         await invalidate();
         toast.success(i18n.t("cli-credentials:grants.toast.revoked"));
       } catch (err) {
-        toast.error(i18n.t("cli-credentials:grants.toast.revokeFailed"), err instanceof Error ? err.message : "");
+        notifyError(i18n.t("cli-credentials:grants.toast.revokeFailed"), err);
         throw err;
       }
     },

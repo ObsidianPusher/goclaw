@@ -15,7 +15,7 @@ type toolResultAction int
 
 const (
 	toolResultContinue toolResultAction = iota // proceed normally
-	toolResultWarning                          // injected warning message, continue
+	toolResultWarning                          // reserved for compatibility, continue
 	toolResultBreak                            // critical loop detected, break iteration
 )
 
@@ -23,7 +23,7 @@ const (
 // loop detection, event emission, media collection, deliverables, and message building.
 // Used by both single-tool and parallel-tool paths to eliminate duplication.
 //
-// Returns the tool message, an optional warning message to inject, and an action signal.
+// Returns the tool message, optional follow-up messages, and an action signal.
 // The caller must append toolMsg and warningMsg to messages/pendingMsgs, and break if action == toolResultBreak.
 func (l *Loop) processToolResult(
 	ctx context.Context,
@@ -121,9 +121,7 @@ func (l *Loop) processToolResult(
 			rs.loopKilled = true
 			return toolMsg, nil, toolResultBreak
 		}
-		slog.Warn("tool loop warning", "agent", l.id, "tool", registryName, "message", msg)
-		warningMsgs = append(warningMsgs, providers.Message{Role: "user", Content: msg})
-		action = toolResultWarning
+		slog.Debug("tool loop warning", "agent", l.id, "tool", registryName, "message", msg)
 	}
 
 	// Check for same tool returning identical results with different args.
@@ -136,8 +134,7 @@ func (l *Loop) processToolResult(
 				rs.loopKilled = true
 				return toolMsg, nil, toolResultBreak
 			}
-			warningMsgs = append(warningMsgs, providers.Message{Role: "user", Content: msg})
-			action = toolResultWarning
+			slog.Debug("tool loop warning: same result", "tool", registryName, "agent", l.id, "run", req.RunID, "message", msg)
 		}
 	}
 
@@ -145,11 +142,11 @@ func (l *Loop) processToolResult(
 }
 
 // checkReadOnlyStreak detects when the agent is stuck in a read-only loop.
-// Returns warning messages to inject and whether the loop should break.
-func (l *Loop) checkReadOnlyStreak(rs *runState, req *RunRequest) (warningMsg *providers.Message, shouldBreak bool) {
+// Returns whether the loop should break.
+func (l *Loop) checkReadOnlyStreak(rs *runState, req *RunRequest) (shouldBreak bool) {
 	level, msg := rs.loopDetector.detectReadOnlyStreak()
 	if level == "" {
-		return nil, false
+		return false
 	}
 	if level == "critical" {
 		slog.Warn("tool loop critical: read-only streak",
@@ -158,10 +155,9 @@ func (l *Loop) checkReadOnlyStreak(rs *runState, req *RunRequest) (warningMsg *p
 			"agent", l.id, "run", req.RunID)
 		rs.finalContent = msg
 		rs.loopKilled = true
-		return nil, true
+		return true
 	}
-	slog.Warn("tool loop warning: read-only streak",
-		"streak", rs.loopDetector.readOnlyStreak, "agent", l.id, "run", req.RunID)
-	warnMsg := providers.Message{Role: "user", Content: msg}
-	return &warnMsg, false
+	slog.Debug("tool loop warning: read-only streak",
+		"streak", rs.loopDetector.readOnlyStreak, "agent", l.id, "run", req.RunID, "message", msg)
+	return false
 }

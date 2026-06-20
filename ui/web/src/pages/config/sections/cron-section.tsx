@@ -8,25 +8,19 @@ import { Combobox } from "@/components/ui/combobox";
 import { InfoLabel } from "@/components/shared/info-label";
 import { getAllIanaTimezones, isValidIanaTimezone } from "@/lib/constants";
 import { toast } from "@/stores/use-toast-store";
+import type { CronConfig } from "../config.types";
 
-interface CronData {
-  max_retries?: number;
-  retry_base_delay?: string;
-  retry_max_delay?: string;
-  default_timezone?: string;
-}
-
-const DEFAULT: CronData = {};
+const DEFAULT: CronConfig = {};
 
 interface Props {
-  data: CronData | undefined;
-  onSave: (value: CronData) => Promise<void>;
+  data: CronConfig | undefined;
+  onSave: (value: CronConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function CronSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<CronData>(data ?? DEFAULT);
+  const [draft, setDraft] = useState<CronConfig>(data ?? DEFAULT);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -34,7 +28,7 @@ export function CronSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const update = (patch: Partial<CronData>) => {
+  const update = (patch: Partial<CronConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };

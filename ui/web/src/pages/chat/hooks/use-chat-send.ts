@@ -9,7 +9,8 @@ import { mediaKindFromMime } from "@/lib/file-helpers";
 interface UseChatSendOptions {
   agentId: string;
   onMessageAdded: (msg: ChatMessage, sessionKey?: string) => void;
-  onExpectRun: () => void;
+  onMessageRemoved: (messageId: string, sessionKey?: string) => void;
+  onExpectRun: (requestId?: string) => void;
 }
 
 interface MediaUploadResponse {
@@ -40,6 +41,7 @@ function guessMimeType(name: string): string {
 export function useChatSend({
   agentId,
   onMessageAdded,
+  onMessageRemoved,
   onExpectRun,
 }: UseChatSendOptions) {
   const { t } = useTranslation("chat");
@@ -82,8 +84,9 @@ export function useChatSend({
         displayContent = displayContent ? `${fileLabel}\n${displayContent}` : fileLabel;
       }
 
+      const optimisticMessageId = crypto.randomUUID();
       onMessageAdded({
-        id: crypto.randomUUID(),
+        id: optimisticMessageId,
         role: "user",
         content: displayContent,
         timestamp: Date.now(),
@@ -113,9 +116,7 @@ export function useChatSend({
         // Expect a new run BEFORE the call — run.started event fires during ws.call,
         // not after it returns. For injected sends (agent already running), this is
         // a no-op since events are already being listened to.
-        onExpectRun();
-
-        const res = await ws.call<{ runId?: string; content?: string; injected?: boolean }>(
+        const { promise, requestId } = ws.callWithId<{ runId?: string; content?: string; injected?: boolean }>(
           Methods.CHAT_SEND,
           {
             agentId,
@@ -126,6 +127,8 @@ export function useChatSend({
           },
           600_000,
         );
+        onExpectRun(requestId);
+        const res = await promise;
 
         // If message was injected into running agent, no new run was started.
         // The running agent will naturally process the injected message.
@@ -133,6 +136,7 @@ export function useChatSend({
           return;
         }
       } catch (err) {
+        onMessageRemoved(optimisticMessageId, sessionKey);
         setError(err instanceof Error ? err.message : "Failed to send message");
       } finally {
         optimisticMediaItems?.forEach((item) => {
@@ -143,7 +147,7 @@ export function useChatSend({
         setSending(false);
       }
     },
-    [ws, http, agentId, onMessageAdded, onExpectRun],
+    [ws, http, agentId, onMessageAdded, onMessageRemoved, onExpectRun],
   );
 
   const abort = useCallback(

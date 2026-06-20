@@ -21,6 +21,7 @@ func Default() *Config {
 		Runtime: RuntimeConfig{
 			LogLevel:      "info",
 			MigrationsDir: "./migrations",
+			MemoryLimitMB: 256,
 		},
 		Agents: AgentsConfig{
 			Defaults: AgentDefaults{
@@ -140,6 +141,9 @@ func (c *Config) normalizeLoadedConfig() {
 	}
 	if c.Runtime.MigrationsDir == "" {
 		c.Runtime.MigrationsDir = "./migrations"
+	}
+	if c.Runtime.MemoryLimitMB <= 0 {
+		c.Runtime.MemoryLimitMB = 256
 	}
 	if len(c.Scheduler.Lanes) == 0 {
 		c.Scheduler.Lanes = defaultSchedulerLanes()

@@ -21,6 +21,7 @@ interface SessionSwitcherProps {
   onDelete?: (key: string) => void;
   onRename?: (key: string, updates: { label?: string }) => Promise<void> | void;
   disabled?: boolean;
+  isSessionLocked?: (session: SessionInfo) => boolean;
   loading?: boolean;
 }
 
@@ -48,7 +49,7 @@ function sessionLabel(session: SessionInfo): string {
   return scope.length > 24 ? scope.slice(0, 21) + "…" : scope;
 }
 
-export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, onRename, disabled, loading }: SessionSwitcherProps) {
+export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeKey, onSelect, onDelete, onRename, disabled, isSessionLocked, loading }: SessionSwitcherProps) {
   const { t } = useTranslation("chat");
   const { t: tc } = useTranslation("common");
   const [deleteTarget, setDeleteTarget] = useState<SessionInfo | null>(null);
@@ -78,25 +79,34 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
         {sessions.map((session) => {
           const isActive = session.key === activeKey;
           const label = sessionLabel(session);
+          const isLocked = !!isSessionLocked?.(session);
+          const itemDisabled = !!disabled;
+          const mutationDisabled = !!disabled || isLocked;
 
           return (
             <button
               key={session.key}
               type="button"
-              onClick={() => { if (!disabled) onSelect(session.key); }}
-              disabled={disabled}
-              aria-disabled={disabled}
+              onClick={() => { if (!itemDisabled) onSelect(session.key); }}
+              disabled={itemDisabled}
+              aria-disabled={itemDisabled}
               className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
-                disabled ? "cursor-not-allowed opacity-60" : isActive ? "bg-accent text-accent-foreground shadow-sm" : "hover:bg-muted"
+                itemDisabled ? "cursor-not-allowed opacity-60" : isActive ? "bg-accent text-accent-foreground shadow-sm" : "hover:bg-muted"
               }`}
             >
-              <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <MessageSquare className={`h-4 w-4 shrink-0 text-muted-foreground${isLocked ? " opacity-70" : ""}`} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-[13px]">{label}</div>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs-plus text-muted-foreground">
                   <span>{session.messageCount} {tc("messages")}</span>
                   <span>·</span>
                   <span>{formatRelativeTime(session.updated)}</span>
+                  {isLocked && (
+                    <>
+                      <span>·</span>
+                      <span>{t("status.busy", { defaultValue: "运行中" })}</span>
+                    </>
+                  )}
                 </div>
               </div>
               {(onRename || onDelete) && (
@@ -104,10 +114,10 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
                   {onRename && (
                     <button
                       type="button"
-                      disabled={disabled}
+                      disabled={mutationDisabled}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (disabled) return;
+                        if (mutationDisabled) return;
                         setRenameTarget(session);
                       }}
                       className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-40 group-hover:opacity-100 max-sm:opacity-100"
@@ -120,10 +130,10 @@ export const SessionSwitcher = memo(function SessionSwitcher({ sessions, activeK
                   {onDelete && (
                     <button
                       type="button"
-                      disabled={disabled}
+                      disabled={mutationDisabled}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (disabled) return;
+                        if (mutationDisabled) return;
                         setDeleteTarget(session);
                       }}
                       className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 group-hover:opacity-100 max-sm:opacity-100"

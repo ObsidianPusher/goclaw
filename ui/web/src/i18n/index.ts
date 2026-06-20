@@ -147,9 +147,7 @@ i18n.use(initReactI18next).init({
   lng: getInitialLanguage(),
   fallbackLng: "en",
   interpolation: { escapeValue: false },
-  missingKeyHandler: import.meta.env.DEV
-    ? (_lngs, _ns, key) => console.warn(`[i18n] missing: ${key}`)
-    : undefined,
+  missingKeyHandler: undefined,
 });
 
 i18n.on("languageChanged", (lng) => {

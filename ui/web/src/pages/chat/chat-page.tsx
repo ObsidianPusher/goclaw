@@ -17,11 +17,10 @@ import { useChatSessions } from "./hooks/use-chat-sessions";
 import { useChatMessages } from "./hooks/use-chat-messages";
 import { useChatSend } from "./hooks/use-chat-send";
 import { isOwnSession, parseSessionKey } from "@/lib/session-key";
-import { useWsEvent } from "@/hooks/use-ws-event";
-import { Events } from "@/api/protocol";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
 import type { ChatMessage } from "@/types/chat";
 import { toast } from "@/stores/use-toast-store";
+import { useChatMessagesStore } from "@/stores/use-chat-messages-store";
 
 export function ChatPage() {
   const { t } = useTranslation(["chat", "sidebar"]);
@@ -90,8 +89,10 @@ export function ChatPage() {
     sessionUsage,
     expectRun,
     addLocalMessage,
+    removeLocalMessage,
     deleteMessageThread,
   } = useChatMessages(sessionKey, agentId);
+  const sessionStates = useChatMessagesStore((s) => s.sessions);
 
   const refreshTimersRef = useRef<number[]>([]);
 
@@ -124,17 +125,6 @@ export function ChatPage() {
     };
   }, []);
 
-  useWsEvent(
-    Events.AGENT,
-    useCallback((payload: unknown) => {
-      const event = payload as { type?: string; sessionKey?: string };
-      if (event?.sessionKey !== sessionKey) return;
-      if (event.type === "run.completed" || event.type === "run.failed" || event.type === "run.cancelled") {
-        scheduleSessionRefresh();
-      }
-    }, [sessionKey, scheduleSessionRefresh]),
-  );
-
   const isOwn = !sessionKey || isOwnSession(sessionKey, userId);
 
   const handleMessageAdded = useCallback(
@@ -147,36 +137,47 @@ export function ChatPage() {
   const { send, abort, error: sendError } = useChatSend({
     agentId,
     onMessageAdded: handleMessageAdded,
+    onMessageRemoved: useCallback((messageId: string, key?: string) => {
+      removeLocalMessage(messageId, key);
+    }, [removeLocalMessage]),
     onExpectRun: expectRun,
   });
 
-  const guardSessionMutationWhileBusy = useCallback(() => {
-    if (!isBusy) return false;
+  const activeSessionLocked = !!sessionKey && !!sessionStates[sessionKey]?.isRunning;
+
+  const isSessionLocked = useCallback((key: string) => {
+    return !!sessionStates[key]?.isRunning;
+  }, [sessionStates]);
+
+  const guardLockedSessionMutation = useCallback((key?: string) => {
+    if (!key || !isSessionLocked(key)) return false;
     toast.info(t("sessionMutationBusy"));
     return true;
-  }, [isBusy, t]);
+  }, [isSessionLocked, t]);
 
   const handleNewChat = useCallback(() => {
-    if (guardSessionMutationWhileBusy()) return;
+    if (!agentId) {
+      toast.info(t("selectAgent.title"));
+      return;
+    }
     startTransition(() => {
       navigate(`/chat/${encodeURIComponent(buildNewSessionKey())}`);
     });
-  }, [buildNewSessionKey, guardSessionMutationWhileBusy, navigate]);
+  }, [agentId, buildNewSessionKey, navigate, t]);
 
   const handleSessionSelect = useCallback(
     (key: string) => {
-      if (guardSessionMutationWhileBusy()) return;
       const { agentId: parsed } = parseSessionKey(key);
       if (parsed) setAgentIdFallback(parsed);
       startTransition(() => {
         navigate(`/chat/${encodeURIComponent(key)}`);
       });
     },
-    [guardSessionMutationWhileBusy, navigate],
+    [navigate],
   );
 
   const handleDeleteSession = useCallback(async (key: string) => {
-    if (guardSessionMutationWhileBusy()) return;
+    if (guardLockedSessionMutation(key)) return;
     await deleteSession(key);
     if (key === sessionKey) {
       const next = sessions.find((s) => s.key !== key);
@@ -186,11 +187,14 @@ export function ChatPage() {
         handleNewChat();
       }
     }
-  }, [deleteSession, guardSessionMutationWhileBusy, sessionKey, sessions, handleSessionSelect, handleNewChat]);
+  }, [deleteSession, guardLockedSessionMutation, sessionKey, sessions, handleSessionSelect, handleNewChat]);
 
   const handleAgentChange = useCallback(
     (newAgentId: string) => {
-      if (guardSessionMutationWhileBusy()) return;
+      if (activeSessionLocked) {
+        toast.info(t("sessionMutationBusy"));
+        return;
+      }
       startTransition(() => {
         setAgentIdFallback(newAgentId);
         if (sessionKey) {
@@ -198,11 +202,15 @@ export function ChatPage() {
         }
       });
     },
-    [guardSessionMutationWhileBusy, navigate],
+    [activeSessionLocked, navigate, sessionKey, t],
   );
 
   const handleSend = useCallback(
     (message: string, sendFiles?: AttachedFile[]) => {
+      if (!agentId) {
+        toast.info(t("selectAgent.title"));
+        return;
+      }
       let key = sessionKey;
       if (!key) {
         key = buildNewSessionKey();
@@ -212,7 +220,7 @@ export function ChatPage() {
       setDraftMessage(undefined);
       setScrollTrigger((n) => n + 1);
     },
-    [sessionKey, send, buildNewSessionKey, navigate],
+    [agentId, sessionKey, send, buildNewSessionKey, navigate, t],
   );
 
   const handleDropFiles = useCallback((dropped: File[]) => {
@@ -220,35 +228,34 @@ export function ChatPage() {
   }, []);
 
   const handleEditPrompt = useCallback((message: { content: string }) => {
-    if (isBusy) {
+    if (activeSessionLocked) {
       toast.info(t("deleteQuestionBusy"));
       return;
     }
     setDraftMessage(message.content);
     setFiles([]);
-  }, [isBusy, t]);
+  }, [activeSessionLocked, t]);
 
   const handleDeletePrompt = useCallback((message: ChatMessage, transcriptIndex: number) => {
     if (message.role !== "user") return;
-    if (isBusy) {
+    if (activeSessionLocked) {
       toast.info(t("deleteQuestionBusy"));
       return;
     }
     if (transcriptIndex < 0) return;
     setDeleteTarget({ transcriptIndex });
-  }, [isBusy, t]);
+  }, [activeSessionLocked, t]);
 
   const handleConfirmDelete = useCallback(async () => {
     if (!deleteTarget) {
       toast.error("删除失败", "未找到待删除目标");
       return;
     }
+    const target = deleteTarget;
+    setDeleteTarget(null);
     setDeleteLoading(true);
     try {
-      const ok = await deleteMessageThread(deleteTarget.transcriptIndex);
-      if (ok) {
-        setDeleteTarget(null);
-      }
+      await deleteMessageThread(target.transcriptIndex);
     } finally {
       setDeleteLoading(false);
     }
@@ -312,7 +319,7 @@ export function ChatPage() {
               onDeleteSession={handleDeleteSession}
               onRenameSession={patchSession}
               onNewChat={handleNewChatMobile}
-              disabled={isBusy}
+              isSessionLocked={(session) => isSessionLocked(session.key)}
             />
           </div>
         </>
@@ -327,7 +334,7 @@ export function ChatPage() {
           onDeleteSession={handleDeleteSession}
           onRenameSession={patchSession}
           onNewChat={handleNewChat}
-          disabled={isBusy}
+          isSessionLocked={(session) => isSessionLocked(session.key)}
         />
       )}
 
@@ -381,7 +388,7 @@ export function ChatPage() {
                     isBusy={isBusy}
                     loading={messagesLoading}
                     scrollTrigger={scrollTrigger}
-                    disablePromptMutations={isBusy}
+                    disablePromptMutations={activeSessionLocked}
                     onEditPrompt={handleEditPrompt}
                     onDeletePrompt={handleDeletePrompt}
                   />

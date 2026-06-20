@@ -18,19 +18,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { InfoLabel } from "@/components/shared/info-label";
-
- 
-type ToolsData = Record<string, any>;
+import type { ToolsConfig } from "../config.types";
 
 interface Props {
-  data: ToolsData | undefined;
-  onSave: (value: ToolsData) => Promise<void>;
+  data: ToolsConfig | undefined;
+  onSave: (value: ToolsConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function ToolsExecSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<ToolsData>(data ?? {});
+  const [draft, setDraft] = useState<ToolsConfig>(data ?? {});
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -38,10 +36,13 @@ export function ToolsExecSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const updateNested = (section: string, patch: Record<string, any>) => {
+  const updateNested = (section: keyof ToolsConfig, patch: Record<string, unknown>) => {
     setDraft((prev) => ({
       ...prev,
-      [section]: { ...(prev[section] ?? {}), ...patch },
+      [section]: {
+        ...((typeof prev[section] === "object" && prev[section] !== null ? prev[section] : {}) as Record<string, unknown>),
+        ...patch,
+      },
     }));
     setDirty(true);
   };

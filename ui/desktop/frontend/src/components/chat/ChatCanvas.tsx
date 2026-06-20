@@ -58,6 +58,10 @@ export function ChatCanvas() {
     setDeleteTarget({ id: message.id })
   }, [])
 
+  const handleEditPromptMessage = useCallback((message: { content: string }) => {
+    handleEditPrompt(message.content)
+  }, [handleEditPrompt])
+
   const handleConfirmDelete = useCallback(async () => {
     if (!deleteTarget) return
     setDeleteLoading(true)
@@ -101,7 +105,7 @@ export function ChatCanvas() {
                 key={msg.id}
                 message={msg}
                 isStreaming={isRunning && msg.id === lastAssistantId}
-                onEditPrompt={(m) => handleEditPrompt(m.content)}
+                onEditPrompt={handleEditPromptMessage}
                 onDeletePrompt={handleDeletePrompt}
               />
             ))}

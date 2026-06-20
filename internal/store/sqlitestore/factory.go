@@ -22,6 +22,10 @@ func NewSQLiteStores(cfg store.StoreConfig) (*store.Stores, error) {
 		db.Close()
 		return nil, fmt.Errorf("ensure schema: %w", err)
 	}
+	if err := EnsurePerformance(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ensure sqlite performance: %w", err)
+	}
 
 	initSqlx(db)
 
@@ -54,22 +58,22 @@ func NewSQLiteStores(cfg store.StoreConfig) (*store.Stores, error) {
 		Pairing:               NewSQLitePairingStore(db),
 		PendingMessages:       NewSQLitePendingMessageStore(db),
 		Contacts:              NewSQLiteContactStore(db),
-		Teams:  NewSQLiteTeamStore(db),
-		Skills: NewSQLiteSkillStore(db, cfg.SkillsStorageDir),
-		MCP:    NewSQLiteMCPServerStore(db, cfg.EncryptionKey),
-		Activity:         NewSQLiteActivityStore(db),
-		APIKeys:          NewSQLiteAPIKeyStore(db),
-		ConfigPermissions: NewSQLiteConfigPermissionStore(db),
-		Memory:         NewSQLiteMemoryStore(db),
-		SubagentTasks:   NewSQLiteSubagentTaskStore(db),
-		AgentLinks:      NewSQLiteAgentLinkStore(db),
-		SecureCLI:            secureCLI,
-		SecureCLIGrants:      NewSQLiteSecureCLIAgentGrantStore(db),
-		Episodic:             NewSQLiteEpisodicStore(db),
-		EvolutionMetrics:     NewSQLiteEvolutionMetricsStore(db),
-		EvolutionSuggestions: NewSQLiteEvolutionSuggestionStore(db),
-		KnowledgeGraph:       NewSQLiteKnowledgeGraphStore(db),
-		Vault:                NewSQLiteVaultStore(db),
-		Hooks:                NewSQLiteHookStore(db),
+		Teams:                 NewSQLiteTeamStore(db),
+		Skills:                NewSQLiteSkillStore(db, cfg.SkillsStorageDir),
+		MCP:                   NewSQLiteMCPServerStore(db, cfg.EncryptionKey),
+		Activity:              NewSQLiteActivityStore(db),
+		APIKeys:               NewSQLiteAPIKeyStore(db),
+		ConfigPermissions:     NewSQLiteConfigPermissionStore(db),
+		Memory:                NewSQLiteMemoryStore(db),
+		SubagentTasks:         NewSQLiteSubagentTaskStore(db),
+		AgentLinks:            NewSQLiteAgentLinkStore(db),
+		SecureCLI:             secureCLI,
+		SecureCLIGrants:       NewSQLiteSecureCLIAgentGrantStore(db),
+		Episodic:              NewSQLiteEpisodicStore(db),
+		EvolutionMetrics:      NewSQLiteEvolutionMetricsStore(db),
+		EvolutionSuggestions:  NewSQLiteEvolutionSuggestionStore(db),
+		KnowledgeGraph:        NewSQLiteKnowledgeGraphStore(db),
+		Vault:                 NewSQLiteVaultStore(db),
+		Hooks:                 NewSQLiteHookStore(db),
 	}, nil
 }

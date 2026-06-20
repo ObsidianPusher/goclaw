@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeDisplayContent, stripAssistantProcessLeakage } from "./chat-content";
+import { normalizeMarkdownForDisplay, sanitizeDisplayContent, stripAssistantProcessLeakage } from "./chat-content";
 
 describe("stripAssistantProcessLeakage", () => {
   it("strips think blocks and tool transcripts before the final answer", () => {
@@ -31,5 +31,23 @@ describe("sanitizeDisplayContent", () => {
   it("removes attachment placeholder header when gallery already renders it", () => {
     const raw = "[image.png]\n\n这里是正文";
     expect(sanitizeDisplayContent(raw, "assistant", ["image.png"])).toBe("这里是正文");
+  });
+});
+
+describe("normalizeMarkdownForDisplay", () => {
+  it("repairs collapsed headings and markdown tables", () => {
+    const raw = "##概率评估|情景 |发生概率 |依据 |\n|------|---------|------|\n|永远回不到 $4,939 |<5% |极端情况 |";
+
+    expect(normalizeMarkdownForDisplay(raw)).toBe(
+      "## 概率评估\n\n|情景 |发生概率 |依据 |\n|------|---------|------|\n|永远回不到 $4,939 |<5% |极端情况 |",
+    );
+  });
+
+  it("splits inline subheadings while preserving fenced code blocks", () => {
+    const raw = "##场景总览###1.长期高利率###2.美元走强\n\n```md\n##不要动###1\n|a|b|\n```";
+
+    expect(normalizeMarkdownForDisplay(raw)).toBe(
+      "## 场景总览\n\n### 1.长期高利率\n\n### 2.美元走强\n\n```md\n##不要动###1\n|a|b|\n```",
+    );
   });
 });

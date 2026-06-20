@@ -32,13 +32,12 @@ export function ModelVerifyStep({ provider, initialModel, onBack, onComplete }: 
     getApiClient()
       .get<{ models?: { id: string; name?: string }[] }>(`/v1/providers/${provider.id}/models`)
       .then((res) => {
-        console.info('[models] response:', res)
         const ids = (res.models ?? []).map((m) => m.id)
         setModels(ids)
         if (!model && ids.length > 0) setModel(ids[0])
       })
       .catch((err) => {
-        console.warn('[models] fetch failed:', err)
+        console.error('[models] fetch failed:', err)
       })
       .finally(() => setLoading(false))
   }, [provider.id])

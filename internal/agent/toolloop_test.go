@@ -21,7 +21,7 @@ func TestToolLoopDetection_NoLoop(t *testing.T) {
 	}
 }
 
-func TestToolLoopDetection_Warning(t *testing.T) {
+func TestToolLoopDetection_NoWarning(t *testing.T) {
 	var s toolLoopState
 
 	var lastLevel string
@@ -30,8 +30,8 @@ func TestToolLoopDetection_Warning(t *testing.T) {
 		s.recordResult(h, "access denied")
 		lastLevel, _ = s.detect("list_files", h)
 	}
-	if lastLevel != "warning" {
-		t.Fatalf("expected warning after %d calls, got %q", toolLoopWarningThreshold, lastLevel)
+	if lastLevel != "" {
+		t.Fatalf("expected no warning after %d calls, got %q", toolLoopWarningThreshold, lastLevel)
 	}
 }
 
@@ -197,14 +197,14 @@ func TestReadOnlyStreak_BoundaryRatio_Exploration(t *testing.T) {
 }
 
 func TestReadOnlyStreak_ExplorationWarning(t *testing.T) {
-	// A6: 24 unique reads �� exploration mode → warning at 24
+	// A6: 24 unique reads => exploration mode, but no user-visible warning anymore
 	var s toolLoopState
 	for i := range 24 {
 		s.recordMutation("read_file", map[string]any{"path": fmt.Sprintf("/file%d.txt", i)})
 	}
 	level, _ := s.detectReadOnlyStreak()
-	if level != "warning" {
-		t.Fatalf("24 unique reads should trigger exploration warning, got %q", level)
+	if level != "" {
+		t.Fatalf("24 unique reads should not trigger warning, got %q", level)
 	}
 }
 
@@ -477,8 +477,7 @@ func TestReadOnlyStreak_TraceReplay_StuckLoop(t *testing.T) {
 }
 
 func TestReadOnlyStreak_ExactBoundaryRatio(t *testing.T) {
-	// E4: Exactly 0.6 ratio → stuck mode (strict greater-than check)
-	// 6 unique out of 10 = 0.6 → NOT > 0.6 → stuck mode → warning at 10
+	// E4: Exactly 0.6 ratio remains silent; only critical should surface.
 	var s toolLoopState
 	for i := range 6 {
 		s.recordMutation("read_file", map[string]any{"path": fmt.Sprintf("/u%d.txt", i)})
@@ -493,23 +492,21 @@ func TestReadOnlyStreak_ExactBoundaryRatio(t *testing.T) {
 		t.Fatalf("expected unique=6, got %d", s.readOnlyUnique)
 	}
 	level, _ := s.detectReadOnlyStreak()
-	// ratio=0.6, NOT > 0.6, so stuck mode. Streak=10 >= warning=8 → warning.
-	if level != "warning" {
-		t.Fatalf("exact 0.6 ratio should be stuck mode → warning at 10, got %q", level)
+	if level != "" {
+		t.Fatalf("exact 0.6 ratio should remain silent at 10, got %q", level)
 	}
 }
 
 // ===== Existing tests — updated for new recordMutation(toolName, args) signature =====
 
-func TestReadOnlyStreak_Warning(t *testing.T) {
+func TestReadOnlyStreak_NoWarning(t *testing.T) {
 	var s toolLoopState
 	for range readOnlyStreakWarning {
 		s.recordMutation("read_file", nil)
 	}
 	level, _ := s.detectReadOnlyStreak()
-	// With nil args, all hashes are identical → unique=1 → ratio=1/8=0.125 → stuck mode
-	if level != "warning" {
-		t.Fatalf("expected warning after %d read-only calls, got %q", readOnlyStreakWarning, level)
+	if level != "" {
+		t.Fatalf("expected no warning after %d read-only calls, got %q", readOnlyStreakWarning, level)
 	}
 }
 
@@ -565,8 +562,8 @@ func TestReadOnlyStreak_ExecNeutral(t *testing.T) {
 		t.Fatalf("expected streak 10, got %d", s.readOnlyStreak)
 	}
 	level, _ := s.detectReadOnlyStreak()
-	if level != "warning" {
-		t.Fatalf("expected warning at streak 10, got %q", level)
+	if level != "" {
+		t.Fatalf("expected no warning at streak 10, got %q", level)
 	}
 }
 
@@ -611,7 +608,7 @@ func TestReadOnlyStreak_MCPOnlyNeverTriggers(t *testing.T) {
 
 // ===== Layer 2: Same-result cross-args detection =====
 
-func TestSameResult_Warning(t *testing.T) {
+func TestSameResult_NoWarning(t *testing.T) {
 	var s toolLoopState
 	sameResult := "directory listing output"
 	for i := range sameResultWarning {
@@ -621,8 +618,8 @@ func TestSameResult_Warning(t *testing.T) {
 	}
 	rh := hashResult(sameResult)
 	level, _ := s.detectSameResult("list_files", rh)
-	if level != "warning" {
-		t.Fatalf("expected warning after %d same-result calls, got %q", sameResultWarning, level)
+	if level != "" {
+		t.Fatalf("expected no warning after %d same-result calls, got %q", sameResultWarning, level)
 	}
 }
 

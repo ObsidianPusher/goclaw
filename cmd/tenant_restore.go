@@ -160,9 +160,6 @@ func validateTenantRestoreFlags(mode, tenant, tenantID, newTenantSlug string) er
 		if tenant == "" && tenantID == "" {
 			return fmt.Errorf("--tenant <slug> or --tenant-id <uuid> is required for mode=%s", mode)
 		}
-		if strings.TrimSpace(newTenantSlug) != "" {
-			fmt.Fprintf(os.Stderr, "warning: --new-tenant-slug is ignored for mode=%s\n", mode)
-		}
 	default:
 		return fmt.Errorf("invalid --mode=%q (allowed: upsert, replace, new)", mode)
 	}

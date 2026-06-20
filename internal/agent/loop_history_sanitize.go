@@ -167,6 +167,13 @@ func sanitizeHistory(msgs []providers.Message) ([]providers.Message, int) {
 				slog.Debug("sanitizeHistory: merging consecutive same-role messages",
 					"role", curr.Role, "index", j)
 				prev.Content += "\n\n" + curr.Content
+				if curr.Thinking != "" {
+					if prev.Thinking != "" {
+						prev.Thinking += "\n\n" + curr.Thinking
+					} else {
+						prev.Thinking = curr.Thinking
+					}
+				}
 				// Preserve media refs from merged message so compaction
 				// summary retains knowledge of shared media files.
 				if len(curr.MediaRefs) > 0 {

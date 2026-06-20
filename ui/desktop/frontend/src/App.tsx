@@ -75,7 +75,7 @@ function App() {
 
       let token = ''
       try { token = await wails.getGatewayToken() } catch (e) {
-        console.warn('[app] failed to get token:', e)
+        console.error('[app] failed to get token:', e)
       }
 
       const gatewayUrl = await wails.getGatewayURL()

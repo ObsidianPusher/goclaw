@@ -8,6 +8,7 @@ import { toast } from "@/stores/use-toast-store";
 import i18next from "i18next";
 import { userFriendlyError } from "@/lib/error-utils";
 import { uniqueId } from "@/lib/utils";
+import { useRequestGuard } from "@/hooks/use-request-guard";
 
 /**
  * Manages the session list for the chat sidebar.
@@ -19,9 +20,12 @@ export function useChatSessions(agentId: string) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadGuard = useRequestGuard();
+  const { begin: beginLoad, isCurrent: isCurrentLoad } = loadGuard;
 
   const loadSessions = useCallback(async () => {
     if (!connected) return;
+    const requestId = beginLoad();
     setLoading(true);
     setError(null);
     try {
@@ -29,17 +33,21 @@ export function useChatSessions(agentId: string) {
         "/v1/sessions",
         { agentId, channel: "ws" },
       );
+      if (!isCurrentLoad(requestId)) return;
       const sorted = (res.sessions ?? []).sort(
         (a: SessionInfo, b: SessionInfo) =>
           new Date(b.updated).getTime() - new Date(a.updated).getTime(),
       );
       setSessions(sorted);
     } catch (err) {
+      if (!isCurrentLoad(requestId)) return;
       setError(err instanceof Error ? err.message : "Failed to load sessions");
     } finally {
-      setLoading(false);
+      if (isCurrentLoad(requestId)) {
+        setLoading(false);
+      }
     }
-  }, [http, agentId, connected]);
+  }, [agentId, beginLoad, connected, http, isCurrentLoad]);
 
   useEffect(() => {
     loadSessions();

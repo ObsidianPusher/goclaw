@@ -201,7 +201,7 @@ export function Combobox({
     <div
       ref={dropdownRef}
       style={dropdownStyle}
-      className="bg-popover text-popover-foreground pointer-events-auto max-h-60 overflow-y-auto rounded-md border p-1 shadow-md"
+      className="bg-popover text-popover-foreground pointer-events-auto max-h-[min(24rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain rounded-xl border p-1.5 shadow-lg"
     >
       {filtered.map((o) => (
         <button
@@ -209,7 +209,7 @@ export function Combobox({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => handleSelect(o.value)}
-          className="hover:bg-accent hover:text-accent-foreground relative flex w-full cursor-pointer items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none"
+          className="hover:bg-accent hover:text-accent-foreground relative flex min-h-11 w-full cursor-pointer items-center rounded-lg py-2.5 pr-8 pl-3 text-base outline-none select-none sm:min-h-9 sm:py-1.5 sm:text-sm"
         >
           <span className="truncate">{o.label || o.value}</span>
           {o.value === value && (
@@ -222,7 +222,7 @@ export function Combobox({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => handleSelect(search.trim())}
-          className="hover:bg-accent hover:text-accent-foreground text-muted-foreground flex w-full cursor-pointer items-center rounded-sm py-1.5 pl-2 text-sm italic outline-hidden select-none"
+          className="hover:bg-accent hover:text-accent-foreground text-muted-foreground flex min-h-11 w-full cursor-pointer items-center rounded-lg py-2.5 pl-3 text-base italic outline-none select-none sm:min-h-9 sm:py-1.5 sm:text-sm"
         >
           {customLabel} <span className="text-foreground ml-1 font-medium not-italic">{search.trim()}</span>
         </button>
@@ -239,13 +239,13 @@ export function Combobox({
         onFocus={handleFocus}
         placeholder={placeholder}
         className={cn(
-          "border-input placeholder:text-muted-foreground dark:bg-input/30 h-9 w-full rounded-md border bg-transparent px-3 py-1 pr-8 text-base md:text-sm shadow-xs outline-none transition-[color,box-shadow]",
-          "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-1",
+          "border-input placeholder:text-muted-foreground dark:bg-input/30 h-11 w-full rounded-md border bg-transparent px-3.5 py-2.5 pr-10 text-base shadow-xs outline-none transition-[color,box-shadow] sm:h-9 sm:px-3 sm:py-1 sm:pr-8 sm:text-sm",
+          "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-2",
         )}
       />
       {options.length > 0 && (
         <ChevronDownIcon
-          className="text-muted-foreground absolute top-1/2 right-2.5 size-4 -translate-y-1/2 cursor-pointer opacity-50"
+          className="text-muted-foreground absolute top-1/2 right-3 size-4 -translate-y-1/2 cursor-pointer opacity-50"
           onClick={() => setOpen(!open)}
         />
       )}

@@ -80,7 +80,6 @@ export function VaultPage({ embedded = false }: VaultPageProps) {
     setSelectedPath(path);
     const entry = meta.get(path);
     if (!entry?.docId) {
-      console.warn("[vault] meta missing docId for path:", path);
       return;
     }
     setSelectedDocId(entry.docId);

@@ -148,10 +148,6 @@ func (l *Loop) makeInjectContext(req *RunRequest) func(ctx context.Context, inpu
 		}
 		// Sync message truncation from req back to pipeline input.
 		input.Message = req.Message
-		// Cache context window on session (first run only).
-		if l.sessions.GetContextWindow(result.ctx, req.SessionKey) <= 0 {
-			l.sessions.SetContextWindow(result.ctx, req.SessionKey, l.contextWindow)
-		}
 		return result.ctx, nil
 	}
 }
@@ -417,6 +413,11 @@ func (l *Loop) makeUpdateMetadata(req *RunRequest) func(ctx context.Context, ses
 	return func(ctx context.Context, sessionKey string, usage providers.Usage) error {
 		l.sessions.UpdateMetadata(ctx, sessionKey, l.model, l.provider.Name(), req.Channel)
 		l.sessions.AccumulateTokens(ctx, sessionKey, int64(usage.PromptTokens), int64(usage.CompletionTokens))
+		// Sync the latest agent context window after the turn finishes so the
+		// session reflects the agent's current setting on the next request.
+		if l.contextWindow > 0 {
+			l.sessions.SetContextWindow(ctx, sessionKey, l.contextWindow)
+		}
 		// Persist session to DB (matching v2 finalizeRun behavior).
 		// FlushMessages already ran, so all pending messages are in the cache.
 		l.sessions.Save(ctx, sessionKey)

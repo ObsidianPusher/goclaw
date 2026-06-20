@@ -6,31 +6,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-
-interface BindingMatch {
-  channel?: string;
-  accountId?: string;
-  peer?: { kind?: string; id?: string };
-  guildId?: string;
-}
-
-interface Binding {
-  agentId?: string;
-  match?: BindingMatch;
-}
+import type { BindingConfig, BindingMatch } from "../config.types";
 
 interface Props {
-  data: Binding[] | undefined;
-  onSave: (value: Binding[]) => Promise<void>;
+  data: BindingConfig[] | undefined;
+  onSave: (value: BindingConfig[]) => Promise<void>;
   saving: boolean;
 }
 
-const EMPTY_BINDING: Binding = { agentId: "", match: { channel: "", peer: { kind: "", id: "" } } };
+const EMPTY_BINDING: BindingConfig = { agentId: "", match: { channel: "", peer: { kind: "", id: "" } } };
 
 export function BindingsSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
   const { t: tc } = useTranslation("common");
-  const [draft, setDraft] = useState<Binding[]>(data ?? []);
+  const [draft, setDraft] = useState<BindingConfig[]>(data ?? []);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -38,7 +27,7 @@ export function BindingsSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const updateBinding = (idx: number, patch: Partial<Binding>) => {
+  const updateBinding = (idx: number, patch: Partial<BindingConfig>) => {
     setDraft((prev) => prev.map((b, i) => (i === idx ? { ...b, ...patch } : b)));
     setDirty(true);
   };

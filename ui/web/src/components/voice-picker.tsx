@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { useAnchoredDropdownStyle } from "@/hooks/use-anchored-dropdown-style";
 import { useVoices, useRefreshVoices } from "@/api/voices";
 import { VoicePreviewButton } from "@/components/voice-preview-button";
 import { useTtsCapabilities, type VoiceOption } from "@/api/tts-capabilities";
@@ -165,7 +166,7 @@ function EmptyStatePicker({ placeholder }: { placeholder?: string }) {
       type="button"
       disabled
       className={cn(
-        "border-input dark:bg-input/30 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-base md:text-sm shadow-xs outline-none",
+        "border-input dark:bg-input/30 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3.5 py-2.5 text-base shadow-xs outline-none sm:min-h-9 sm:px-3 sm:py-2 sm:text-sm",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "text-muted-foreground",
       )}
@@ -265,6 +266,13 @@ export function PortalVoicePicker({
   const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
+  const dropdownStyle = useAnchoredDropdownStyle({
+    open,
+    triggerRef,
+    viewportPadding: 8,
+    mobileMinWidth: 320,
+    maxHeight: 384,
+  });
 
   const selected = voices.find((v) => v.voice_id === value);
 
@@ -304,25 +312,16 @@ export function PortalVoicePicker({
       id={listboxId}
       role="listbox"
       aria-label={placeholder ?? t("voice_placeholder")}
-      className="pointer-events-auto z-50 min-w-[280px] rounded-md border bg-popover text-popover-foreground shadow-md"
-      style={(() => {
-        if (!triggerRef.current) return {};
-        const rect = triggerRef.current.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - rect.bottom;
-        const dropH = 280;
-        if (spaceBelow < dropH && rect.top > dropH) {
-          return { position: "fixed" as const, bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width };
-        }
-        return { position: "fixed" as const, top: rect.bottom + 4, left: rect.left, width: rect.width };
-      })()}
+      className="pointer-events-auto z-50 rounded-xl border bg-popover text-popover-foreground shadow-lg"
+      style={dropdownStyle}
     >
-      <div className="flex items-center gap-1 border-b px-2 py-1.5">
+      <div className="flex items-center gap-1 border-b px-3 py-2">
         <input
           autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={placeholder ?? t("voice_placeholder")}
-          className="flex-1 bg-transparent text-base md:text-sm outline-none placeholder:text-muted-foreground"
+          className="flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
         />
         {onRefresh && (
           <Button
@@ -339,12 +338,12 @@ export function PortalVoicePicker({
         )}
       </div>
 
-      <div className="max-h-60 overflow-y-auto p-1">
+      <div className="max-h-[min(24rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain p-1.5">
         {isLoading ? (
           <div className="space-y-1 p-1">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-10 w-full sm:h-8" />
+            <Skeleton className="h-10 w-full sm:h-8" />
+            <Skeleton className="h-10 w-full sm:h-8" />
           </div>
         ) : filtered.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
@@ -374,8 +373,8 @@ export function PortalVoicePicker({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         className={cn(
-          "border-input dark:bg-input/30 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-base md:text-sm shadow-xs transition-[color,box-shadow] outline-none",
-          "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-1",
+          "border-input dark:bg-input/30 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3.5 py-2.5 text-base shadow-xs transition-[color,box-shadow] outline-none sm:min-h-9 sm:px-3 sm:py-2 sm:text-sm",
+          "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-2",
           "disabled:cursor-not-allowed disabled:opacity-50",
           !selected && "text-muted-foreground",
         )}

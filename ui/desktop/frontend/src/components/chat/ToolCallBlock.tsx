@@ -73,14 +73,17 @@ export function ToolCallBlock({ toolCall, compact }: ToolCallBlockProps) {
     : toolCall.toolName
   const summary = buildToolSummary(toolCall.arguments)
   const canExpand = Object.keys(toolCall.arguments).length > 0 || toolCall.result || toolCall.error
+  const isCompactView = compact ?? true
 
   return (
-    <div className={compact ? '' : 'rounded-md border border-border bg-surface-tertiary/30'}>
+    <div className={isCompactView ? '' : 'rounded-md border border-border bg-surface-tertiary/30'}>
       <button
         type="button"
         onClick={() => canExpand && setExpanded(!expanded)}
         disabled={!canExpand}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-surface-tertiary/50 transition-colors"
+        className={`flex w-full items-center gap-2 text-left text-xs transition-colors ${
+          isCompactView ? 'px-2.5 py-1 hover:bg-surface-tertiary/40' : 'px-3 py-1.5 hover:bg-surface-tertiary/50'
+        }`}
       >
         <ToolIcon state={toolCall.state} isSkill={skill} />
         <span className="font-medium text-text-primary shrink-0">{displayName}</span>
@@ -96,7 +99,7 @@ export function ToolCallBlock({ toolCall, compact }: ToolCallBlockProps) {
       </button>
 
       {expanded && canExpand && (
-        <div className="border-t border-border px-3 py-2 space-y-2">
+        <div className={`border-t border-border space-y-2 ${isCompactView ? 'px-2.5 py-2' : 'px-3 py-2'}`}>
           {toolCall.error && (
             <pre className="text-xs text-error whitespace-pre-wrap">{toolCall.error}</pre>
           )}

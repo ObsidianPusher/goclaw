@@ -7,9 +7,10 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/stores/use-toast-store";
 import i18n from "@/i18n";
 import { userFriendlyError } from "@/lib/error-utils";
+import type { ConfigRoot } from "../config.types";
 
 interface ConfigData {
-  config: Record<string, unknown>;
+  config: ConfigRoot;
   hash: string;
   path: string;
 }
@@ -67,7 +68,7 @@ export function useConfig() {
   );
 
   const patch = useCallback(
-    async (updates: Record<string, unknown>) => {
+    async (updates: Partial<ConfigRoot>) => {
       setSaving(true);
       setError(null);
       try {

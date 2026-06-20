@@ -17,6 +17,7 @@ interface ChatSidebarProps {
   onRenameSession?: (key: string, updates: { label?: string }) => Promise<void> | void;
   onNewChat: () => void;
   disabled?: boolean;
+  isSessionLocked?: (session: SessionInfo) => boolean;
 }
 
 export const ChatSidebar = memo(function ChatSidebar({
@@ -30,6 +31,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   onRenameSession,
   onNewChat,
   disabled,
+  isSessionLocked,
 }: ChatSidebarProps) {
   const { t } = useTranslation("chat");
   return (
@@ -63,6 +65,7 @@ export const ChatSidebar = memo(function ChatSidebar({
           onDelete={onDeleteSession}
           onRename={onRenameSession}
           disabled={disabled}
+          isSessionLocked={isSessionLocked}
           loading={sessionsLoading}
         />
       </div>

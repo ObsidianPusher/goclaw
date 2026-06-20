@@ -15,8 +15,8 @@ import (
 
 // ModelInfo is a normalized model entry returned by the list-models endpoint.
 type ModelInfo struct {
-	ID        string                        `json:"id"`
-	Name      string                        `json:"name,omitempty"`
+	ID        string                         `json:"id"`
+	Name      string                         `json:"name,omitempty"`
 	Reasoning *providers.ReasoningCapability `json:"reasoning,omitempty"`
 }
 
@@ -50,39 +50,47 @@ func (h *ProvidersHandler) handleListProviderModels(w http.ResponseWriter, r *ht
 		})
 	}
 
-	// Claude CLI doesn't need an API key — return hardcoded models
-	if p.ProviderType == store.ProviderClaudeCLI {
+	var models []ModelInfo
+
+	switch p.ProviderType {
+	case store.ProviderClaudeCLI:
 		respond(claudeCLIModels())
 		return
-	}
-
-	if p.ProviderType == store.ProviderChatGPTOAuth {
+	case store.ProviderChatGPTOAuth:
 		respond(chatGPTOAuthModels())
 		return
-	}
-
-	// ACP agents don't need an API key — return hardcoded models
-	if p.ProviderType == store.ProviderACP {
+	case store.ProviderACP:
 		respond(acpModels())
+		return
+	case store.ProviderBailian:
+		respond(bailianModels())
+		return
+	case store.ProviderDashScope:
+		respond(dashScopeModels())
+		return
+	case store.ProviderMiniMax:
+		respond(minimaxModels())
 		return
 	}
 
-	// Ollama: use native /api/tags for richer metadata (parameter size, quantization, family).
-	// ProviderOllama has no API key; ProviderOllamaCloud requires one but both use the same endpoint.
 	if p.ProviderType == store.ProviderOllama || p.ProviderType == store.ProviderOllamaCloud {
+		if p.ProviderType == store.ProviderOllamaCloud && p.APIKey == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		apiBase := h.resolveAPIBase(p)
 		if apiBase == "" {
 			apiBase = "http://localhost:11434"
 		}
-		models, err := h.fetchOllamaModels(ctx, apiBase, p.APIKey)
+		models, err = h.fetchOllamaModels(ctx, apiBase, p.APIKey)
 		if err != nil {
 			slog.Warn("providers.models.ollama", "provider", p.Name, "error", err)
 			respond([]ModelInfo{})
 			return
 		}
-		respond(models)
+		respond(withReasoningCapabilities(models))
 		return
 	}
 
@@ -94,21 +102,12 @@ func (h *ProvidersHandler) handleListProviderModels(w http.ResponseWriter, r *ht
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	var models []ModelInfo
-
 	switch p.ProviderType {
-	case "anthropic_native":
+	case store.ProviderAnthropicNative:
 		models, err = fetchAnthropicModels(ctx, p.APIKey, h.resolveAPIBase(p))
-	case "gemini_native":
+	case store.ProviderGeminiNative:
 		models, err = fetchGeminiModels(ctx, p.APIKey)
-	case "bailian":
-		models = bailianModels()
-	case "dashscope":
-		models = dashScopeModels()
-	case "minimax_native":
-		models = minimaxModels()
 	default:
-		// All other types use OpenAI-compatible /models endpoint
 		apiBase := strings.TrimRight(h.resolveAPIBase(p), "/")
 		if apiBase == "" {
 			apiBase = "https://api.openai.com/v1"

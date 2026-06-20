@@ -3,6 +3,23 @@ const THINK_TAG_RE = /<\/?think\b[^>]*>/gi;
 const TOOL_TRACE_START_RE = /^(web_search|web_fetch|search_query|image_query|open|click|find|screenshot|finance|weather|sports|time)\s*$/im;
 const TOOL_TRACE_BLOCK_RE = /(?:^|\n)\s*(?:思考中(?:\.\.\.)?\s*\n+)?(?:web_search|web_fetch|search_query|image_query|open|click|find|screenshot|finance|weather|sports|time)\s*\n[\s\S]*?\n\s*完成\s*(?=\n|$)/gi;
 const LEADING_META_LINES_RE = /^(?:(?:\s*(?:思考中(?:\.\.\.)?|完成|复制|\d{1,2}:\d{2})\s*)\n)+/i;
+const FENCED_CODE_BLOCK_RE = /```[\s\S]*?```/g;
+const INLINE_HEADING_RE = /([^\n])\s*(#{2,6})(?=\S)/g;
+const LINE_HEADING_RE = /(^|\n)(#{1,6})(?=\S)/g;
+const HEADING_WITH_TABLE_RE = /^(#{1,6}\s+[^\n|]+?)\s*(\|.+)$/gm;
+const TABLE_HEADER_SEPARATOR_RE = /(\|[^\n]+?\|)\s+(\|(?:\s*[-:]+\s*\|){2,})/g;
+const TABLE_SEPARATOR_ROW_RE = /(\|(?:\s*[-:]+\s*\|){2,})\s+(\|[^|\n][^\n]*\|)/g;
+
+function withProtectedCodeBlocks(content: string, formatter: (text: string) => string): string {
+  const codeBlocks: string[] = [];
+  const protectedText = content.replace(FENCED_CODE_BLOCK_RE, (block) => {
+    const token = `@@CODE_BLOCK_${codeBlocks.length}@@`;
+    codeBlocks.push(block);
+    return token;
+  });
+
+  return formatter(protectedText).replace(/@@CODE_BLOCK_(\d+)@@/g, (_match, index: string) => codeBlocks[Number(index)] ?? "");
+}
 
 export function sanitizeDisplayContent(content: string, role: string, mediaBasenames: string[] = []): string {
   let cleaned = role === "assistant" ? stripAssistantProcessLeakage(content) : content;
@@ -39,6 +56,23 @@ export function stripAssistantProcessLeakage(content: string): string {
   }
 
   return lines.join("\n").trimStart();
+}
+
+export function normalizeMarkdownForDisplay(content: string): string {
+  if (!content.trim()) return content;
+
+  return withProtectedCodeBlocks(content, (text) => {
+    let normalized = text.replace(/\r\n?/g, "\n");
+
+    normalized = normalized.replace(INLINE_HEADING_RE, "$1\n\n$2 ");
+    normalized = normalized.replace(LINE_HEADING_RE, "$1$2 ");
+    normalized = normalized.replace(HEADING_WITH_TABLE_RE, "$1\n\n$2");
+    normalized = normalized.replace(TABLE_HEADER_SEPARATOR_RE, "$1\n$2");
+    normalized = normalized.replace(TABLE_SEPARATOR_ROW_RE, "$1\n$2");
+    normalized = normalized.replace(/\n{3,}/g, "\n\n");
+
+    return normalized.trim();
+  });
 }
 
 function stripAttachmentHeader(content: string, basenames: string[]): string {

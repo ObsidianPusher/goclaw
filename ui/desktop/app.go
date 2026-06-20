@@ -97,7 +97,7 @@ func (a *App) waitForGateway() {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	slog.Warn("gateway not responding after 15s")
+	slog.Info("gateway not responding after 15s")
 }
 
 // shutdown is called by Wails when the application is closing.
@@ -298,7 +298,7 @@ func (a *App) ResetDatabase() error {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		p := dbPath + suffix
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			slog.Warn("database reset: failed to remove", "path", p, "error", err)
+			slog.Info("database reset: failed to remove", "path", p, "error", err)
 		}
 	}
 	slog.Info("database reset: files deleted, restarting app", "path", dbPath)

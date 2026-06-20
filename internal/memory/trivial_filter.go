@@ -29,6 +29,8 @@ var recallFollowUpMarkers = []string{
 	"继续", "然后呢", "还有呢", "详细", "具体", "展开", "说下", "说说",
 	"刚才", "之前", "上次", "那个", "这个", "那件", "这件", "项目",
 	"方案", "问题", "进度", "结果", "原因", "它", "他", "她", "呢", "吗", "么",
+	"什么", "啥", "谁", "哪", "几", "叫", "名字", "名称", "记得", "偏好", "习惯",
+	"多久", "多少", "为什么", "为啥", "怎么", "如何", "何时", "什么时候", "哪儿", "哪里",
 }
 
 // isTrivialMessage returns true if the message has fewer than 3 meaningful words.
@@ -37,6 +39,9 @@ func isTrivialMessage(msg string) bool {
 	normalized := normalizeTrivialMessage(msg)
 	if trivialExactMessages[normalized] {
 		return true
+	}
+	if hasQuestionPunctuation(msg) {
+		return false
 	}
 	if shouldForceRecallForFollowUp(normalized) {
 		return false
@@ -74,6 +79,10 @@ func shouldForceRecallForFollowUp(msg string) bool {
 		}
 	}
 	return false
+}
+
+func hasQuestionPunctuation(msg string) bool {
+	return strings.ContainsAny(msg, "?？")
 }
 
 func containsCJK(msg string) bool {

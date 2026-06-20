@@ -29,6 +29,8 @@ prompt.md
 ui/web/node_modules/
 ui/web/dist/
 ui/web/.vite/
+ui/web/.tmp-home/
+ui/web/.tmp-pnpm/
 *.tsbuildinfo
 
 # UI Desktop (Wails + React)

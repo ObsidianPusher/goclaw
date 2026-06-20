@@ -67,15 +67,6 @@ func (l *Loop) finalizeRun(
 		rs.finalContent += "\n\n---\n_" + i18n.T(locale, i18n.MsgSkillNudgePostscript) + "_"
 	}
 
-	// 7. Fallback for empty content
-	if rs.finalContent == "" {
-		if len(rs.asyncToolCalls) > 0 {
-			rs.finalContent = "..."
-		} else {
-			rs.finalContent = "..."
-		}
-	}
-
 	// Append content suffix (e.g. image markdown for WS) before saving to session.
 	// Dedup by basename: skip suffix lines whose file already appears in the agent's text.
 	if req.ContentSuffix != "" {

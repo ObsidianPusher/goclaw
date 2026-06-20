@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { PROVIDER_TYPES } from "@/constants/providers";
+import { getProviderTypeInfo } from "@/constants/providers";
 import type { ProviderData } from "@/types/provider";
 
 interface ProviderHeaderProps {
@@ -17,12 +17,10 @@ interface ProviderHeaderProps {
 export function ProviderHeader({ provider, onBack, onAdvanced, onDelete }: ProviderHeaderProps) {
   const { t } = useTranslation("providers");
   const { t: tc } = useTranslation("common");
-  const typeInfo = PROVIDER_TYPES.find((pt) => pt.value === provider.provider_type);
+  const typeInfo = getProviderTypeInfo(provider.provider_type);
   const typeLabel = typeInfo?.label ?? provider.provider_type;
   const displayTitle = provider.display_name || provider.name;
-  const subtitle = provider.provider_type === "chatgpt_oauth"
-    ? t("card.oauthAlias", { name: provider.name })
-    : provider.name;
+  const subtitle = provider.name;
 
   return (
     <TooltipProvider>

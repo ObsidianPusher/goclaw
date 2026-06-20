@@ -11,7 +11,7 @@ import (
 // Tool loop detection thresholds (per-run, not per-session).
 const (
 	toolLoopHistorySize       = 30
-	toolLoopWarningThreshold  = 3 // inject warning into conversation
+	toolLoopWarningThreshold  = 3 // retained for loop tracking, no user-visible warning
 	toolLoopCriticalThreshold = 5 // force stop the iteration loop
 
 	// Read-only streak: consecutive non-mutating tool calls without any write/edit.
@@ -38,7 +38,7 @@ const (
 // team_tasks is excluded: action-level classification in recordMutation.
 var mutatingTools = map[string]bool{
 	"write_file": true, "edit": true, "edit_file": true,
-	"message": true,
+	"message":      true,
 	"create_image": true, "create_video": true, "create_audio": true,
 	"tts": true, "cron": true, "publish_skill": true, "install_skill": true,
 	"sessions_send": true,
@@ -98,7 +98,7 @@ func (s *toolLoopState) recordResult(argsHash, resultContent string) {
 }
 
 // detect checks for repeated no-progress tool calls.
-// Returns level ("warning", "critical", or "") and a human-readable message.
+// Returns level ("critical" or "") and a human-readable message.
 func (s *toolLoopState) detect(toolName string, argsHash string) (level, message string) {
 	if len(s.history) < toolLoopWarningThreshold {
 		return "", ""
@@ -129,13 +129,6 @@ func (s *toolLoopState) detect(toolName string, argsHash string) (level, message
 		return "critical", fmt.Sprintf(
 			"CRITICAL: %s has been called %d times with identical arguments and results. "+
 				"Stopping to prevent runaway loop.", toolName, noProgressCount)
-	}
-
-	if noProgressCount >= toolLoopWarningThreshold {
-		return "warning", fmt.Sprintf(
-			"[System: WARNING — %s has been called %d times with the same arguments and identical results. "+
-				"This is not making progress. Try a completely different approach, use different tools, "+
-				"or respond directly to the user with what you know.]", toolName, noProgressCount)
 	}
 
 	return "", ""
@@ -217,10 +210,7 @@ func (s *toolLoopState) detectReadOnlyStreak() (level, message string) {
 					"Stopping — write your findings before reading more.", s.readOnlyStreak, s.readOnlyUnique)
 		}
 		if s.readOnlyStreak >= readOnlyExplorationWarning {
-			return "warning", fmt.Sprintf(
-				"[System: You have read %d files (%d unique). "+
-					"Summarize what you have learned so far using write_file, then continue reading if needed.]",
-				s.readOnlyStreak, s.readOnlyUnique)
+			return "", ""
 		}
 		return "", ""
 	}
@@ -232,10 +222,7 @@ func (s *toolLoopState) detectReadOnlyStreak() (level, message string) {
 				"Stopping — you are re-reading the same files without making progress.", s.readOnlyStreak, s.readOnlyUnique)
 	}
 	if s.readOnlyStreak >= readOnlyStreakWarning {
-		return "warning", fmt.Sprintf(
-			"[System: WARNING — You have made %d consecutive read-only tool calls (only %d unique files). "+
-				"Stop re-reading and take action with what you have — use edit or write_file, "+
-				"or respond to the user if you are stuck.]", s.readOnlyStreak, s.readOnlyUnique)
+		return "", ""
 	}
 	return "", ""
 }
@@ -257,13 +244,6 @@ func (s *toolLoopState) detectSameResult(toolName, resultHash string) (level, me
 		return "critical", fmt.Sprintf(
 			"CRITICAL: %s returned identical results %d times (with different arguments). "+
 				"Stopping to prevent runaway loop.", toolName, count)
-	}
-	if count >= sameResultWarning {
-		return "warning", fmt.Sprintf(
-			"[System: WARNING — %s has returned the same result %d times with different arguments. "+
-				"The information is already in your context. Stop re-reading and take action — "+
-				"use edit/write_file to modify files, or respond to the user if you are stuck.]",
-			toolName, count)
 	}
 	return "", ""
 }

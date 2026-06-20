@@ -95,11 +95,7 @@ func parseJSONArray(data []byte) *ChatResponse {
 		}
 	}
 
-	// Prefer "result" text, fall back to concatenated assistant text blocks
-	content := resultText
-	if content == "" {
-		content = assistantText.String()
-	}
+	content := chooseClaudeCLIContent(resultText, assistantText.String())
 	if content == "" {
 		return nil
 	}
@@ -149,4 +145,22 @@ func extractStreamContent(msg *cliStreamMsg) (text, thinking string) {
 		}
 	}
 	return textBuf.String(), thinkBuf.String()
+}
+
+// chooseClaudeCLIContent selects the most complete text payload from the
+// CLI stream. Claude Code emits both assistant text blocks and a terminal
+// result event; in practice the assistant text can be longer when the result
+// event is a summary or a shorter terminal payload. Prefer the longer
+// non-empty text so we do not truncate the visible answer.
+func chooseClaudeCLIContent(resultText, assistantText string) string {
+	switch {
+	case assistantText == "":
+		return resultText
+	case resultText == "":
+		return assistantText
+	case len(assistantText) >= len(resultText):
+		return assistantText
+	default:
+		return resultText
+	}
 }

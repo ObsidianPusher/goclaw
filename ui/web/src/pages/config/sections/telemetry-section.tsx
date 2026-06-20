@@ -8,27 +8,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { InfoLabel } from "@/components/shared/info-label";
 import { KeyValueEditor } from "@/components/shared/key-value-editor";
+import type { TelemetryConfig } from "../config.types";
 
-interface TelemetryData {
-  enabled?: boolean;
-  endpoint?: string;
-  protocol?: string;
-  insecure?: boolean;
-  service_name?: string;
-  headers?: Record<string, string>;
-}
-
-const DEFAULT: TelemetryData = {};
+const DEFAULT: TelemetryConfig = {};
 
 interface Props {
-  data: TelemetryData | undefined;
-  onSave: (value: TelemetryData) => Promise<void>;
+  data: TelemetryConfig | undefined;
+  onSave: (value: TelemetryConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function TelemetrySection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<TelemetryData>(data ?? DEFAULT);
+  const [draft, setDraft] = useState<TelemetryConfig>(data ?? DEFAULT);
   const [headers, setHeaders] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
 
@@ -38,7 +30,7 @@ export function TelemetrySection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const update = (patch: Partial<TelemetryData>) => {
+  const update = (patch: Partial<TelemetryConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };

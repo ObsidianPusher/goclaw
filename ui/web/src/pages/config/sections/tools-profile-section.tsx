@@ -19,19 +19,17 @@ import {
 } from "@/components/ui/select";
 import { InfoLabel } from "@/components/shared/info-label";
 import { ToolNameSelect } from "@/components/shared/tool-name-select";
-
- 
-type ToolsData = Record<string, any>;
+import type { ToolsConfig } from "../config.types";
 
 interface Props {
-  data: ToolsData | undefined;
-  onSave: (value: ToolsData) => Promise<void>;
+  data: ToolsConfig | undefined;
+  onSave: (value: ToolsConfig) => Promise<void>;
   saving: boolean;
 }
 
 export function ToolsProfileSection({ data, onSave, saving }: Props) {
   const { t } = useTranslation("config");
-  const [draft, setDraft] = useState<ToolsData>(data ?? {});
+  const [draft, setDraft] = useState<ToolsConfig>(data ?? {});
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -39,7 +37,7 @@ export function ToolsProfileSection({ data, onSave, saving }: Props) {
     setDirty(false);
   }, [data]);
 
-  const update = (patch: Partial<ToolsData>) => {
+  const update = (patch: Partial<ToolsConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };

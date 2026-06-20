@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { PROVIDER_TYPES } from "@/constants/providers";
+import { getProviderTypeInfo } from "@/constants/providers";
 import type { ProviderCreateFormData } from "@/schemas/provider.schema";
 
 interface ProviderStandardFormFieldsProps {
@@ -34,8 +34,8 @@ export function ProviderStandardFormFields({
           id="apiBase"
           {...register("apiBase")}
           placeholder={
-            PROVIDER_TYPES.find((pt) => pt.value === providerType)?.placeholder ||
-            PROVIDER_TYPES.find((pt) => pt.value === providerType)?.apiBase ||
+            getProviderTypeInfo(providerType)?.placeholder ||
+            getProviderTypeInfo(providerType)?.apiBase ||
             "https://api.example.com/v1"
           }
           className="text-base md:text-sm"

@@ -206,6 +206,30 @@ func TestSanitizeHistory_DropsOrphanedToolMidHistory(t *testing.T) {
 	}
 }
 
+func TestSanitizeHistory_MergeConsecutiveAssistantPreservesThinking(t *testing.T) {
+	msgs := []providers.Message{
+		{Role: "user", Content: "hello"},
+		{Role: "assistant", Content: "first answer", Thinking: "first reasoning"},
+		{Role: "assistant", Content: "second answer", Thinking: "second reasoning"},
+		{Role: "user", Content: "next"},
+	}
+
+	got, dropped := sanitizeHistory(msgs)
+
+	if dropped != 1 {
+		t.Fatalf("expected 1 merged message, got %d", dropped)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 messages after merge, got %d", len(got))
+	}
+	if got[1].Role != "assistant" {
+		t.Fatalf("expected merged assistant message, got %q", got[1].Role)
+	}
+	if got[1].Thinking != "first reasoning\n\nsecond reasoning" {
+		t.Fatalf("unexpected merged thinking: %q", got[1].Thinking)
+	}
+}
+
 func TestSanitizeHistory_DedupsDuplicateIDsAcrossTurns(t *testing.T) {
 	msgs := []providers.Message{
 		{Role: "user", Content: "turn 1"},

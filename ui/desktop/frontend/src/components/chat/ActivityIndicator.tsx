@@ -45,12 +45,18 @@ export function ActivityIndicator({ phase, tool, iteration }: ActivityIndicatorP
   }
 
   return (
-    <div className="flex items-center gap-2 py-2 text-xs text-text-muted">
-      <PhaseIcon phase={phase} color={color} />
-      <span className={color}>{label}</span>
-      {phase !== 'retrying' && iteration && iteration > 1 && (
-        <span className="text-text-muted">· {t('activity.step', { n: iteration })}</span>
-      )}
+    <div className="flex items-center justify-end py-1 text-[11px] text-text-muted">
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-secondary/80 px-2 py-1 hover:bg-surface-secondary"
+        title={label}
+      >
+        <PhaseIcon phase={phase} color={color} />
+        <span className={`truncate ${color}`}>{label}</span>
+        {phase !== 'retrying' && iteration && iteration > 1 && (
+          <span className="text-text-muted">· {t('activity.step', { n: iteration })}</span>
+        )}
+      </button>
     </div>
   )
 }

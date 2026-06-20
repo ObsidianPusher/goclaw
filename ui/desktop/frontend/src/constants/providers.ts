@@ -1,11 +1,14 @@
+import type { ProviderAliasSource, SupportedProviderType } from "../../../../shared/src/providers";
+import { suggestUniqueProviderAlias } from "../../../../shared/src/providers";
+
 export interface ProviderTypeInfo {
-  value: string
+  value: SupportedProviderType
   label: string
   apiBase: string
   needsKey: boolean
 }
 
-export const PROVIDER_TYPES: ProviderTypeInfo[] = [
+export const PROVIDER_TYPES = [
   { value: 'anthropic_native', label: 'Anthropic (Native)', apiBase: '', needsKey: true },
   { value: 'openai_compat', label: 'OpenAI Compatible', apiBase: '', needsKey: true },
   { value: 'gemini_native', label: 'Google Gemini', apiBase: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true },
@@ -29,4 +32,11 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
   { value: 'ollama_cloud', label: 'Ollama Cloud', apiBase: 'https://ollama.com/v1', needsKey: true },
   { value: 'claude_cli', label: 'Claude CLI (Local)', apiBase: '', needsKey: false },
   { value: 'acp', label: 'ACP Agent (Subprocess)', apiBase: '', needsKey: false },
-]
+] as const satisfies readonly ProviderTypeInfo[]
+
+export function getProviderTypeInfo(value: string): ProviderTypeInfo | undefined {
+  return PROVIDER_TYPES.find((item) => item.value === value);
+}
+
+export type { ProviderAliasSource, SupportedProviderType }
+export { suggestUniqueProviderAlias }

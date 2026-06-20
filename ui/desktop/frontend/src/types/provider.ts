@@ -1,8 +1,10 @@
+import type { SupportedProviderType } from "../../../../shared/src/providers";
+
 export interface ProviderData {
   id: string
   name: string
   display_name?: string
-  provider_type: string
+  provider_type: SupportedProviderType | string
   api_base?: string
   api_key?: string
   enabled: boolean
@@ -14,7 +16,7 @@ export interface ProviderData {
 export interface ProviderInput {
   name: string
   display_name?: string
-  provider_type: string
+  provider_type: SupportedProviderType | string
   api_base?: string
   api_key?: string
   enabled?: boolean

@@ -51,7 +51,7 @@ func getOrCreateSecret(key string, numBytes int) (string, error) {
 
 	// Persist to keyring; fall back to file if keyring unavailable.
 	if kerr := keyring.Set(serviceName, key, val); kerr != nil {
-		slog.Warn("keyring unavailable, using file fallback", "key", key, "error", kerr)
+		slog.Info("keyring unavailable, using file fallback", "key", key, "error", kerr)
 		if ferr := writeSecretFile(key, val); ferr != nil {
 			return "", fmt.Errorf("failed to store secret: %w", ferr)
 		}

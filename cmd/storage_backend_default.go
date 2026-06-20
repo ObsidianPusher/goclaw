@@ -3,5 +3,5 @@
 package cmd
 
 func defaultStorageBackend() string {
-	return "postgres"
+	return "sqlite"
 }

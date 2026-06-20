@@ -98,7 +98,7 @@ func runOnboard() {
 	// ── Step 5: Seed placeholder providers for UI ──
 	fmt.Print("  Seeding placeholder providers... ")
 	if err := seedOnboardPlaceholders(postgresDSN, encryptionKey); err != nil {
-		fmt.Printf("warning: %v\n", err)
+		fmt.Printf("FAILED: %v\n", err)
 	} else {
 		fmt.Println("OK")
 	}

@@ -2,6 +2,10 @@ import { ApiError, parseApiError } from "./errors";
 
 export class HttpClient {
   onAuthFailure: (() => void) | null = null;
+  private readonly defaultTimeoutMs = 30_000;
+  private readonly uploadTimeoutMs = 120_000;
+  private readonly downloadTimeoutMs = 60_000;
+  private static readonly timeoutErrorName = "AbortError";
 
   constructor(
     private baseUrl: string,
@@ -41,10 +45,10 @@ export class HttpClient {
   }
 
   async downloadBlob(path: string): Promise<Blob> {
-    const res = await fetch(this.buildUrl(path), {
+    const res = await this.fetchWithTimeout(this.buildUrl(path), {
       method: "GET",
       headers: this.headers(),
-    });
+    }, this.downloadTimeoutMs);
     if (!res.ok) {
       throw await parseApiError(res);
     }
@@ -53,11 +57,11 @@ export class HttpClient {
 
   /** Fetch a streaming response (SSE). Returns the raw Response for manual reading. */
   async streamFetch(path: string, signal?: AbortSignal): Promise<Response> {
-    const res = await fetch(this.buildUrl(path), {
+    const res = await this.fetchWithTimeout(this.buildUrl(path), {
       method: "GET",
       headers: this.authHeaders(),
       signal,
-    });
+    }, this.downloadTimeoutMs, signal);
     if (!res.ok) throw await parseApiError(res);
     return res;
   }
@@ -70,17 +74,20 @@ export class HttpClient {
   /** Fetch raw blob with auth headers (for images, binary files). */
   async fetchBlob(path: string, params?: Record<string, string>): Promise<Blob> {
     const url = this.buildUrl(path, params);
-    const res = await fetch(url, { method: "GET", headers: this.authHeaders() });
+    const res = await this.fetchWithTimeout(url, {
+      method: "GET",
+      headers: this.authHeaders(),
+    }, this.downloadTimeoutMs);
     if (!res.ok) throw await parseApiError(res);
     return res.blob();
   }
 
   async upload<T>(path: string, formData: FormData): Promise<T> {
-    const res = await fetch(this.buildUrl(path), {
+    const res = await this.fetchWithTimeout(this.buildUrl(path), {
       method: "POST",
       headers: this.authHeaders(),
       body: formData,
-    });
+    }, this.uploadTimeoutMs);
 
     if (!res.ok) {
       throw await parseApiError(res);
@@ -126,11 +133,17 @@ export class HttpClient {
   private async request<T>(url: string, init: RequestInit): Promise<T> {
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await this.fetchWithTimeout(url, {
         ...init,
         headers: { ...this.headers(), ...(init.headers as Record<string, string>) },
-      });
-    } catch {
+      }, this.defaultTimeoutMs);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        throw err;
+      }
+      if (err instanceof DOMException && err.name === HttpClient.timeoutErrorName) {
+        throw err;
+      }
       throw new ApiError("NETWORK_ERROR", "Cannot connect to server. Check if the gateway is running.");
     }
 
@@ -156,5 +169,54 @@ export class HttpClient {
     }
 
     return JSON.parse(text) as T;
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+    externalSignal?: AbortSignal,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException("Request timed out", HttpClient.timeoutErrorName));
+    }, timeoutMs);
+    const abortExternal = () => controller.abort(externalSignal?.reason);
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort(externalSignal.reason);
+      } else {
+        externalSignal.addEventListener("abort", abortExternal, { once: true });
+      }
+    }
+
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        if (timedOut) {
+          throw new ApiError("NETWORK_TIMEOUT", `Request timed out after ${timeoutMs}ms`);
+        }
+        if (externalSignal?.aborted) {
+          throw new DOMException("Request aborted", HttpClient.timeoutErrorName);
+        }
+        throw new ApiError("NETWORK_ERROR", "Cannot connect to server. Check if the gateway is running.");
+      }
+      if (err instanceof DOMException && err.name === HttpClient.timeoutErrorName) {
+        throw new ApiError("NETWORK_TIMEOUT", `Request timed out after ${timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timeout);
+      if (externalSignal) {
+        externalSignal.removeEventListener("abort", abortExternal);
+      }
+    }
   }
 }

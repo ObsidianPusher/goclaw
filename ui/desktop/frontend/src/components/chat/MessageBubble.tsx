@@ -1,3 +1,4 @@
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatMessage as Message } from '../../stores/chat-store'
 import { formatTimestamp } from '../../lib/format'
@@ -76,7 +77,7 @@ function MessageActions({
   )
 }
 
-export function MessageBubble({ message, isStreaming, onEditPrompt, onDeletePrompt }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({ message, isStreaming, onEditPrompt, onDeletePrompt }: MessageBubbleProps) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end mb-4">
@@ -96,9 +97,25 @@ export function MessageBubble({ message, isStreaming, onEditPrompt, onDeleteProm
   const outputTokens = message.usage?.outputTokens ?? 0
   const toolCalls = message.toolCalls ?? []
   const hasTools = toolCalls.length > 0
+  const hasContent = !!message.content.trim()
+  const hasMedia = !!message.media?.length
+  const showFooter = hasContent || hasMedia
+  const handleEditPrompt = useCallback(() => {
+    if (onEditPrompt) onEditPrompt(message)
+  }, [message, onEditPrompt])
+  const handleDeletePrompt = useCallback(() => {
+    if (onDeletePrompt) onDeletePrompt(message)
+  }, [message, onDeletePrompt])
+  const actions = useMemo(() => (
+    <MessageActions
+      message={message}
+      onEditPrompt={onEditPrompt ? handleEditPrompt : undefined}
+      onDeletePrompt={onDeletePrompt ? handleDeletePrompt : undefined}
+    />
+  ), [handleDeletePrompt, handleEditPrompt, message, onDeletePrompt, onEditPrompt])
 
   return (
-    <div className="mb-6 min-w-0">
+    <div className={`min-w-0 ${showFooter ? 'mb-6' : 'mb-2'}`}>
       {message.thinkingText && (
         <ThinkingBlock text={message.thinkingText} isStreaming={isStreaming && !message.content} />
       )}
@@ -126,15 +143,24 @@ export function MessageBubble({ message, isStreaming, onEditPrompt, onDeleteProm
 
       {message.media?.length ? <MediaBlock items={message.media} /> : null}
 
-      <div className="flex items-center justify-between gap-2 mt-1.5 text-[10px] text-text-muted">
-        <time>{formatTimestamp(message.timestamp)}</time>
-        <div className="flex items-center gap-2">
-          {outputTokens > 0 && (
-            <span>· {outputTokens.toLocaleString()} tokens</span>
-          )}
-          <MessageActions message={message} onEditPrompt={onEditPrompt} onDeletePrompt={onDeletePrompt} />
+      {showFooter && (
+        <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-text-muted">
+          <time>{formatTimestamp(message.timestamp)}</time>
+          <div className="flex items-center gap-2">
+            {outputTokens > 0 && (
+              <span>· {outputTokens.toLocaleString()} tokens</span>
+            )}
+            {actions}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
-}
+}, (prev, next) => {
+  return (
+    prev.message === next.message &&
+    prev.isStreaming === next.isStreaming &&
+    prev.onEditPrompt === next.onEditPrompt &&
+    prev.onDeletePrompt === next.onDeletePrompt
+  )
+})

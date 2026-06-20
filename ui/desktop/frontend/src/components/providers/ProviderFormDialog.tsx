@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useTranslation } from 'react-i18next'
 import { Combobox } from '../common/Combobox'
 import { Switch } from '../common/Switch'
-import { PROVIDER_TYPES } from '../../constants/providers'
+import { PROVIDER_TYPES, getProviderTypeInfo } from '../../constants/providers'
 import { slugify } from '../../lib/slug'
 import { providerFormSchema, type ProviderFormData } from '../../schemas/provider.schema'
 import type { ProviderData, ProviderInput } from '../../types/provider'
@@ -44,7 +44,7 @@ export function ProviderFormDialog({ open, onOpenChange, provider, onSubmit }: P
   const apiBase = watch('apiBase')
 
   // Auto-set api_base from provider type
-  const typeInfo = useMemo(() => PROVIDER_TYPES.find((t) => t.value === providerType), [providerType])
+  const typeInfo = useMemo(() => getProviderTypeInfo(providerType), [providerType])
   useEffect(() => {
     if (!isEditing && typeInfo?.apiBase && !apiBase) {
       setValue('apiBase', typeInfo.apiBase)

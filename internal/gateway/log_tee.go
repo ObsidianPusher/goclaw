@@ -53,6 +53,9 @@ func NewLogTee(inner slog.Handler) *LogTee {
 }
 
 func (t *LogTee) Enabled(ctx context.Context, level slog.Level) bool {
+	if level == slog.LevelWarn {
+		return false
+	}
 	// Always accept if inner handler wants it.
 	if t.inner.Enabled(ctx, level) {
 		return true
@@ -69,6 +72,9 @@ func (t *LogTee) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (t *LogTee) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		return nil
+	}
 	// Build entry for WS clients.
 	t.mu.RLock()
 	n := len(t.clients)

@@ -1215,6 +1215,48 @@ func TestObserveStage_FinalContent_NotSetWhenToolCalls(t *testing.T) {
 	}
 }
 
+func TestThinkStage_TruncationRetryPreservesThinking(t *testing.T) {
+	t.Parallel()
+
+	deps := &PipelineDeps{
+		Config: PipelineConfig{
+			MaxTokens: 1024,
+		},
+		CallLLM: func(_ context.Context, _ *RunState, _ providers.ChatRequest) (*providers.ChatResponse, error) {
+			return &providers.ChatResponse{
+				Content:      "partial assistant reply",
+				Thinking:     "must be replayed to DeepSeek",
+				FinishReason: "length",
+				ToolCalls: []providers.ToolCall{
+					{ID: "tc-1", Name: "write_file", Arguments: map[string]any{}},
+				},
+			}, nil
+		},
+	}
+
+	stage := NewThinkStage(deps)
+	state := defaultState()
+
+	result, err := stage.Execute(context.Background(), state)
+	if err != nil {
+		t.Fatalf("Execute() error: %v", err)
+	}
+	if result != Continue {
+		t.Fatalf("result = %v, want Continue", result)
+	}
+
+	pending := state.Messages.Pending()
+	if len(pending) != 2 {
+		t.Fatalf("pending len = %d, want 2", len(pending))
+	}
+	if pending[0].Role != "assistant" {
+		t.Fatalf("pending[0].Role = %q, want assistant", pending[0].Role)
+	}
+	if pending[0].Thinking != "must be replayed to DeepSeek" {
+		t.Fatalf("pending[0].Thinking = %q, want preserved reasoning", pending[0].Thinking)
+	}
+}
+
 func TestObserveStage_BlockReplies_IncrementedOnlyWithToolCalls(t *testing.T) {
 	t.Parallel()
 	deps := &PipelineDeps{}
@@ -1595,6 +1637,37 @@ func TestFinalizeStage_SanitizesContent(t *testing.T) {
 	}
 	if state.Observe.FinalContent != "sanitized:raw content" {
 		t.Errorf("FinalContent = %q, want sanitized:raw content", state.Observe.FinalContent)
+	}
+}
+
+func TestFinalizeStage_EmptyContentDoesNotFakeEllipsis(t *testing.T) {
+	t.Parallel()
+	var flushedMsgs []providers.Message
+	deps := &PipelineDeps{
+		FlushMessages: func(_ context.Context, _ string, msgs []providers.Message) error {
+			flushedMsgs = append(flushedMsgs, msgs...)
+			return nil
+		},
+	}
+	stage := NewFinalizeStage(deps)
+	state := defaultState()
+	state.Observe.FinalContent = ""
+
+	_, err := stage.Execute(context.Background(), state)
+	if err != nil {
+		t.Fatalf("Execute() error: %v", err)
+	}
+	if state.Observe.FinalContent != "" {
+		t.Fatalf("FinalContent = %q, want empty", state.Observe.FinalContent)
+	}
+	if len(flushedMsgs) != 1 {
+		t.Fatalf("flushed %d messages, want 1 assistant message", len(flushedMsgs))
+	}
+	if flushedMsgs[0].Role != "assistant" {
+		t.Fatalf("flushed[0].Role = %q, want assistant", flushedMsgs[0].Role)
+	}
+	if flushedMsgs[0].Content != "" {
+		t.Fatalf("flushed[0].Content = %q, want empty", flushedMsgs[0].Content)
 	}
 }
 

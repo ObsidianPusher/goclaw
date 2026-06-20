@@ -9,7 +9,10 @@ import { getWsClient } from '../lib/ws'
 let didFetchAgents = false
 
 export function useAgents() {
-  const { agents, selectedAgentId, setAgents, selectAgent } = useAgentStore()
+  const agents = useAgentStore((s) => s.agents)
+  const selectedAgentId = useAgentStore((s) => s.selectedAgentId)
+  const setAgents = useAgentStore((s) => s.setAgents)
+  const selectAgent = useAgentStore((s) => s.selectAgent)
   const [connected, setConnected] = useState(() => {
     try {
       return getWsClient().isConnected
@@ -19,14 +22,20 @@ export function useAgents() {
   })
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      try {
-        setConnected(getWsClient().isConnected)
-      } catch {
-        setConnected(false)
-      }
-    }, 500)
-    return () => window.clearInterval(timer)
+    let ws: ReturnType<typeof getWsClient> | null = null
+    const handleConnectionChange = (nextConnected: boolean) => setConnected(nextConnected)
+    try {
+      ws = getWsClient()
+    } catch {
+      setConnected(false)
+      return
+    }
+
+    setConnected(ws.isConnected)
+    ws.onConnectionChange(handleConnectionChange)
+    return () => {
+      ws?.offConnectionChange(handleConnectionChange)
+    }
   }, [])
 
   const fetchAgents = useCallback(async () => {
@@ -56,7 +65,7 @@ export function useAgents() {
       didFetchAgents = false
       return []
     }
-  }, [setAgents])
+  }, [setAgents, selectAgent])
 
   // Fetch once globally, auto-select first agent only if none selected
   useEffect(() => {

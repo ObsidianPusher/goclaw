@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SessionRenameDialog } from "./session-rename-dialog";
 import { useWsEvent } from "@/hooks/use-ws-event";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import { useRequestGuard } from "@/hooks/use-request-guard";
 import { Events } from "@/api/protocol";
 import { parseSessionKey } from "@/lib/session-key";
 import { formatDate, formatTokens } from "@/lib/format";
@@ -59,6 +60,7 @@ export function SessionDetailPage({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const loadGuard = useRequestGuard();
 
   const parsed = parseSessionKey(session.key);
   const displayTitle = useMemo(
@@ -66,48 +68,52 @@ export function SessionDetailPage({
     [parsed.scope, session.label, session.metadata?.chat_title, session.metadata?.display_name],
   );
 
-  const loadMessages = useCallback(() => {
-    onPreview(session.key)
-      .then((preview) => {
-        if (preview) {
-          const allMsgs = preview.messages;
-          // Build a map of tool_call_id -> tool message for result lookup
-          const toolResultMap = new Map<string, Message>();
-          for (const m of allMsgs) {
-            if (m.role === "tool" && m.tool_call_id) {
-              toolResultMap.set(m.tool_call_id, m);
-            }
-          }
-          setMessages(
-            allMsgs.map((m, i) => {
-              const chatMsg: ChatMessage = {
-                ...m,
-                timestamp: messageToTimestamp(m, i, allMsgs.length),
-              };
-              // Reconstruct toolDetails for assistant messages with tool_calls
-              if (m.role === "assistant" && m.tool_calls && m.tool_calls.length > 0) {
-                chatMsg.toolDetails = m.tool_calls.map((tc) => {
-                  const toolMsg = toolResultMap.get(tc.id);
-                  return {
-                    toolCallId: tc.id,
-                    runId: "",
-                    name: tc.name,
-                    phase: (toolMsg ? "completed" : "calling") as ToolStreamEntry["phase"],
-                    startedAt: 0,
-                    updatedAt: 0,
-                    arguments: tc.arguments,
-                    result: toolMsg?.content,
-                  };
-                });
-              }
-              return chatMsg;
-            }),
-          );
-          setSummary(preview.summary ?? null);
+  const loadMessages = useCallback(async () => {
+    const requestId = loadGuard.begin();
+    try {
+      const preview = await onPreview(session.key);
+      if (!loadGuard.isCurrent(requestId)) return;
+      if (!preview) return;
+      const allMsgs = preview.messages;
+      // Build a map of tool_call_id -> tool message for result lookup
+      const toolResultMap = new Map<string, Message>();
+      for (const m of allMsgs) {
+        if (m.role === "tool" && m.tool_call_id) {
+          toolResultMap.set(m.tool_call_id, m);
         }
-      })
-      .finally(() => setLoading(false));
-  }, [session.key, onPreview]);
+      }
+      setMessages(
+        allMsgs.map((m, i) => {
+          const chatMsg: ChatMessage = {
+            ...m,
+            timestamp: messageToTimestamp(m, i, allMsgs.length),
+          };
+          // Reconstruct toolDetails for assistant messages with tool_calls
+          if (m.role === "assistant" && m.tool_calls && m.tool_calls.length > 0) {
+            chatMsg.toolDetails = m.tool_calls.map((tc) => {
+              const toolMsg = toolResultMap.get(tc.id);
+              return {
+                toolCallId: tc.id,
+                runId: "",
+                name: tc.name,
+                phase: (toolMsg ? "completed" : "calling") as ToolStreamEntry["phase"],
+                startedAt: 0,
+                updatedAt: 0,
+                arguments: tc.arguments,
+                result: toolMsg?.content,
+              };
+            });
+          }
+          return chatMsg;
+        }),
+      );
+      setSummary(preview.summary ?? null);
+    } finally {
+      if (loadGuard.isCurrent(requestId)) {
+        setLoading(false);
+      }
+    }
+  }, [loadGuard, onPreview, session.key]);
 
   useEffect(() => {
     setLoading(true);
@@ -115,12 +121,15 @@ export function SessionDetailPage({
   }, [loadMessages]);
 
   // Auto-refresh when the agent for this session completes a run
-  const debouncedRefresh = useDebouncedCallback(loadMessages, 2000);
+  const debouncedRefresh = useDebouncedCallback(() => {
+    void loadMessages();
+  }, 2000);
 
   const handleAgentEvent = useCallback(
     (payload: unknown) => {
       const event = payload as AgentEventPayload;
       if (!event) return;
+      if (event.sessionKey !== session.key) return;
       if (
         (event.type === "run.completed" || event.type === "run.failed" || event.type === "run.cancelled") &&
         event.agentId === parsed.agentId
@@ -128,7 +137,7 @@ export function SessionDetailPage({
         debouncedRefresh();
       }
     },
-    [debouncedRefresh, parsed.agentId],
+    [debouncedRefresh, parsed.agentId, session.key],
   );
 
   useWsEvent(Events.AGENT, handleAgentEvent);

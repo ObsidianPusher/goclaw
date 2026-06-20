@@ -22,8 +22,10 @@ export function SidebarFooter() {
   useEffect(() => {
     let ws: ReturnType<typeof getWsClient>
     try { ws = getWsClient() } catch { return }
-    ws.onConnectionChange(setConnected)
-    return () => { ws.onConnectionChange(() => {}) }
+    const handleConnectionChange = (nextConnected: boolean) => setConnected(nextConnected)
+    ws.onConnectionChange(handleConnectionChange)
+    setConnected(ws.isConnected)
+    return () => { ws.offConnectionChange(handleConnectionChange) }
   }, [])
 
   return (
