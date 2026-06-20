@@ -5,6 +5,7 @@ import { ProviderHeader } from "./provider-header";
 import { ProviderOverview } from "./provider-overview";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { DetailPageSkeleton } from "@/components/shared/loading-skeleton";
+import { useMemo } from "react";
 
 const ProviderAdvancedDialog = lazy(() =>
   import("./provider-advanced-dialog").then((m) => ({ default: m.ProviderAdvancedDialog }))
@@ -21,7 +22,10 @@ export function ProviderDetailPage({ providerId, onBack }: ProviderDetailPagePro
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const provider = providers.find((p) => p.id === providerId);
+  const provider = useMemo(
+    () => providers.find((p) => p.id === providerId),
+    [providers, providerId],
+  );
 
   if (loading || !provider) {
     return <DetailPageSkeleton tabs={0} />;
@@ -40,11 +44,7 @@ export function ProviderDetailPage({ providerId, onBack }: ProviderDetailPagePro
 
       <div className="p-3 sm:p-4">
         <div className="max-w-4xl">
-          <ProviderOverview
-            key={provider.id + "-" + provider.updated_at}
-            provider={provider}
-            onUpdate={updateProvider}
-          />
+          <ProviderOverview provider={provider} onUpdate={updateProvider} />
         </div>
       </div>
 
