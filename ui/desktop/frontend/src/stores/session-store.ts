@@ -7,6 +7,10 @@ interface Session {
   title: string
   lastMessageAt: number
   messageCount: number
+  label?: string
+  created: string | number | Date
+  updated: string | number | Date
+  metadata?: Record<string, string>
 }
 
 interface SessionState {

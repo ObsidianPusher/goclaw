@@ -132,6 +132,7 @@ type SessionMetadataStore interface {
 	SetMemoryFlushDone(ctx context.Context, key string)
 	GetSessionMetadata(ctx context.Context, key string) map[string]string
 	SetSessionMetadata(ctx context.Context, key string, metadata map[string]string)
+	DeleteSessionMetadataKeys(ctx context.Context, key string, keys []string)
 	SetSpawnInfo(ctx context.Context, key, spawnedBy string, depth int)
 	SetContextWindow(ctx context.Context, key string, cw int)
 	GetContextWindow(ctx context.Context, key string) int

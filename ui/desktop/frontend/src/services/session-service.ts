@@ -8,6 +8,7 @@ export interface SessionInfoResponse {
   updated: string
   label?: string
   channel?: string
+  metadata?: Record<string, string>
 }
 
 export const sessionService = {
@@ -15,8 +16,8 @@ export const sessionService = {
     return getWsClient().call('sessions.list', { agentId, limit }) as Promise<{ sessions?: SessionInfoResponse[] }>
   },
 
-  patch(key: string, label: string): Promise<unknown> {
-    return getWsClient().call('sessions.patch', { key, label })
+  patch(key: string, payload: { label?: string; metadata?: Record<string, string> }): Promise<unknown> {
+    return getWsClient().call('sessions.patch', { key, ...payload })
   },
 
   delete(key: string): Promise<unknown> {

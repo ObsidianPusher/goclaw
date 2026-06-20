@@ -171,7 +171,24 @@ func (m *SessionsMethods) handlePatch(ctx context.Context, client *gateway.Clien
 
 	// Apply metadata patch
 	if len(params.Metadata) > 0 {
-		m.sessions.SetSessionMetadata(ctx, params.Key, params.Metadata)
+		filtered := make(map[string]string, len(params.Metadata))
+		var deleteKeys []string
+		for k, v := range params.Metadata {
+			if k == "" {
+				continue
+			}
+			if v == "" {
+				deleteKeys = append(deleteKeys, k)
+				continue
+			}
+			filtered[k] = v
+		}
+		if len(filtered) > 0 {
+			m.sessions.SetSessionMetadata(ctx, params.Key, filtered)
+		}
+		if len(deleteKeys) > 0 {
+			m.sessions.DeleteSessionMetadataKeys(ctx, params.Key, deleteKeys)
+		}
 	}
 
 	// Save changes to DB

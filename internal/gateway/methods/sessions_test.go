@@ -66,6 +66,7 @@ func (s *stubSessionStore) SetLabel(_ context.Context, key, label string) {
 func (s *stubSessionStore) UpdateMetadata(_ context.Context, _, _, _, _ string) {}
 
 func (s *stubSessionStore) SetSessionMetadata(_ context.Context, _ string, _ map[string]string) {}
+func (s *stubSessionStore) DeleteSessionMetadataKeys(_ context.Context, _ string, _ []string) {}
 
 func (s *stubSessionStore) Save(_ context.Context, _ string) error { return nil }
 

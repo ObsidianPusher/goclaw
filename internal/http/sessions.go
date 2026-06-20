@@ -151,7 +151,24 @@ func (h *SessionsHandler) handlePatch(w http.ResponseWriter, r *http.Request) {
 		h.sessions.UpdateMetadata(r.Context(), key, *body.Model, "", "")
 	}
 	if len(body.Metadata) > 0 {
-		h.sessions.SetSessionMetadata(r.Context(), key, body.Metadata)
+		var deleteKeys []string
+		filtered := make(map[string]string, len(body.Metadata))
+		for k, v := range body.Metadata {
+			if k == "" {
+				continue
+			}
+			if v == "" {
+				deleteKeys = append(deleteKeys, k)
+				continue
+			}
+			filtered[k] = v
+		}
+		if len(filtered) > 0 {
+			h.sessions.SetSessionMetadata(r.Context(), key, filtered)
+		}
+		if len(deleteKeys) > 0 {
+			h.sessions.DeleteSessionMetadataKeys(r.Context(), key, deleteKeys)
+		}
 	}
 	if err := h.sessions.Save(r.Context(), key); err != nil {
 		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, err.Error())

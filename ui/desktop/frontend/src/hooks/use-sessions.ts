@@ -4,6 +4,7 @@ import { useSessionStore } from '../stores/session-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useChatMessageStore } from '../stores/chat-message-store'
 import { useChatActivityStore } from '../stores/chat-activity-store'
+import { sortSessionsByPinnedAndUpdated } from '../../../../shared/src/session-listing'
 
 export function useSessions() {
   const sessions = useSessionStore((s) => s.sessions)
@@ -28,10 +29,14 @@ export function useSessions() {
           key: s.key,
           agentId: selectedAgentId,
           title: s.label || 'Untitled',
+          label: s.label,
           lastMessageAt: new Date(s.updated || s.created).getTime(),
           messageCount: s.messageCount || 0,
+          created: s.created,
+          updated: s.updated,
+          metadata: s.metadata,
         }))
-        setSessions(list)
+        setSessions(sortSessionsByPinnedAndUpdated(list))
       })
       .catch(console.error)
     return () => { cancelled = true }
@@ -60,9 +65,16 @@ export function useSessions() {
   const renameSession = useCallback(async (key: string, label: string) => {
     const nextLabel = label.trim()
     if (!nextLabel) return
-    await sessionService.patch(key, nextLabel)
+    await sessionService.patch(key, { label: nextLabel })
     updateSession(key, { title: nextLabel })
   }, [updateSession])
 
-  return { sessions, activeSessionKey, setActiveSession, createSession, deleteSession, renameSession }
+  const togglePinned = useCallback(async (key: string, pinned: boolean) => {
+    await sessionService.patch(key, {
+      metadata: pinned ? { pinned: '1' } : { pinned: '' },
+    })
+    updateSession(key, { metadata: pinned ? { pinned: '1' } : undefined })
+  }, [updateSession])
+
+  return { sessions, activeSessionKey, setActiveSession, createSession, deleteSession, renameSession, togglePinned }
 }

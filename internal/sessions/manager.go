@@ -33,6 +33,7 @@ type Session struct {
 	Label                      string `json:"label,omitempty"`
 	SpawnedBy       string `json:"spawnedBy,omitempty"`
 	SpawnDepth      int    `json:"spawnDepth,omitempty"`
+	Metadata                   map[string]string `json:"metadata,omitempty"`
 
 	ContextWindow    int `json:"contextWindow,omitempty"`
 	LastPromptTokens int `json:"lastPromptTokens,omitempty"`
@@ -144,6 +145,54 @@ func (m *Manager) SetLabel(_ context.Context, key, label string) {
 		s.Label = label
 		s.Updated = time.Now()
 	}
+}
+
+func (m *Manager) GetSessionMetadata(_ context.Context, key string) map[string]string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if s, ok := m.sessions[key]; ok && s.Metadata != nil {
+		out := make(map[string]string, len(s.Metadata))
+		for k, v := range s.Metadata {
+			out[k] = v
+		}
+		return out
+	}
+	return nil
+}
+
+func (m *Manager) SetSessionMetadata(_ context.Context, key string, metadata map[string]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[key]
+	if !ok {
+		return
+	}
+	if s.Metadata == nil {
+		s.Metadata = make(map[string]string)
+	}
+	for k, v := range metadata {
+		if k == "" {
+			continue
+		}
+		s.Metadata[k] = v
+	}
+	s.Updated = time.Now()
+}
+
+func (m *Manager) DeleteSessionMetadataKeys(_ context.Context, key string, keys []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[key]
+	if !ok || len(keys) == 0 || s.Metadata == nil {
+		return
+	}
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		delete(s.Metadata, k)
+	}
+	s.Updated = time.Now()
 }
 
 // UpdateMetadata sets model/provider/channel metadata on a session.
@@ -333,14 +382,15 @@ func (m *Manager) List(_ context.Context, agentID string) []SessionInfo {
 		if prefix != "" && !strings.HasPrefix(key, prefix) {
 			continue
 		}
-		result = append(result, SessionInfo{
-			Key:          key,
-			MessageCount: len(s.Messages),
-			Created:      s.Created,
-			Updated:      s.Updated,
-			Label:        s.Label,
-			Channel:      s.Channel,
-		})
+	result = append(result, SessionInfo{
+		Key:          key,
+		MessageCount: len(s.Messages),
+		Created:      s.Created,
+		Updated:      s.Updated,
+		Label:        s.Label,
+		Channel:      s.Channel,
+		Metadata:     cloneStringMap(s.Metadata),
+	})
 	}
 	return result
 }
@@ -390,6 +440,7 @@ type SessionInfo struct {
 	Updated      time.Time `json:"updated"`
 	Label        string    `json:"label,omitempty"`
 	Channel      string    `json:"channel,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
 }
 
 // Save persists a session to disk atomically.
@@ -422,6 +473,7 @@ func (m *Manager) Save(_ context.Context, key string) error {
 		Label:           s.Label,
 		SpawnedBy:       s.SpawnedBy,
 		SpawnDepth:      s.SpawnDepth,
+		Metadata:        cloneStringMap(s.Metadata),
 		ContextWindow:    s.ContextWindow,
 		LastPromptTokens: s.LastPromptTokens,
 		LastMessageCount: s.LastMessageCount,
@@ -497,10 +549,24 @@ func (m *Manager) loadAll() {
 			continue
 		}
 
+		if s.Metadata == nil {
+			s.Metadata = make(map[string]string)
+		}
 		m.sessions[s.Key] = &s
 	}
 }
 
 func sanitizeFilename(key string) string {
 	return strings.ReplaceAll(key, ":", "_")
+}
+
+func cloneStringMap(src map[string]string) map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
 }

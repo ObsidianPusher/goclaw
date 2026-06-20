@@ -125,6 +125,7 @@ func (m *mockSessionStore) GetMemoryFlushCompactionCount(context.Context, string
 func (m *mockSessionStore) SetMemoryFlushDone(context.Context, string)                     {}
 func (m *mockSessionStore) GetSessionMetadata(context.Context, string) map[string]string   { return nil }
 func (m *mockSessionStore) SetSessionMetadata(context.Context, string, map[string]string)  {}
+func (m *mockSessionStore) DeleteSessionMetadataKeys(context.Context, string, []string)     {}
 func (m *mockSessionStore) SetSpawnInfo(context.Context, string, string, int)              {}
 func (m *mockSessionStore) SetContextWindow(context.Context, string, int)                  {}
 func (m *mockSessionStore) GetContextWindow(context.Context, string) int                   { return 0 }

@@ -62,6 +62,7 @@ func (s *testSessionStore) SetMemoryFlushDone(context.Context, string)          
 func (s *testSessionStore) GetSessionMetadata(context.Context, string) map[string]string { return nil }
 func (s *testSessionStore) SetSessionMetadata(context.Context, string, map[string]string) {
 }
+func (s *testSessionStore) DeleteSessionMetadataKeys(context.Context, string, []string) {}
 func (s *testSessionStore) SetSpawnInfo(context.Context, string, string, int) {}
 func (s *testSessionStore) SetContextWindow(context.Context, string, int)     {}
 func (s *testSessionStore) GetContextWindow(context.Context, string) int      { return 0 }

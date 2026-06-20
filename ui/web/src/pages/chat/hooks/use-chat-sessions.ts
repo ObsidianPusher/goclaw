@@ -9,6 +9,7 @@ import i18next from "i18next";
 import { userFriendlyError } from "@/lib/error-utils";
 import { uniqueId } from "@/lib/utils";
 import { useRequestGuard } from "@/hooks/use-request-guard";
+import { sortSessionsByPinnedAndUpdated } from "../../../../shared/src/session-listing";
 
 /**
  * Manages the session list for the chat sidebar.
@@ -34,11 +35,7 @@ export function useChatSessions(agentId: string) {
         { agentId, channel: "ws" },
       );
       if (!isCurrentLoad(requestId)) return;
-      const sorted = (res.sessions ?? []).sort(
-        (a: SessionInfo, b: SessionInfo) =>
-          new Date(b.updated).getTime() - new Date(a.updated).getTime(),
-      );
-      setSessions(sorted);
+      setSessions(sortSessionsByPinnedAndUpdated(res.sessions ?? []));
     } catch (err) {
       if (!isCurrentLoad(requestId)) return;
       setError(err instanceof Error ? err.message : "Failed to load sessions");
@@ -85,6 +82,12 @@ export function useChatSessions(agentId: string) {
     [http, connected, loadSessions],
   );
 
+  const setPinned = useCallback(async (key: string, pinned: boolean) => {
+    await patchSession(key, {
+      metadata: pinned ? { pinned: "1" } : { pinned: "" },
+    });
+  }, [patchSession]);
+
   // Update session label in-place when backend generates a title.
   const handleSessionUpdated = useCallback((payload: unknown) => {
     const event = payload as { sessionKey?: string; label?: string };
@@ -105,5 +108,6 @@ export function useChatSessions(agentId: string) {
     buildNewSessionKey,
     deleteSession,
     patchSession,
+    setPinned,
   };
 }

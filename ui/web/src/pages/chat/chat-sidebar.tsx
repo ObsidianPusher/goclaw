@@ -15,6 +15,7 @@ interface ChatSidebarProps {
   onSessionSelect: (key: string) => void;
   onDeleteSession?: (key: string) => void;
   onRenameSession?: (key: string, updates: { label?: string }) => Promise<void> | void;
+  onTogglePinSession?: (key: string, pinned: boolean) => Promise<void> | void;
   onNewChat: () => void;
   disabled?: boolean;
   isSessionLocked?: (session: SessionInfo) => boolean;
@@ -29,6 +30,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   onSessionSelect,
   onDeleteSession,
   onRenameSession,
+  onTogglePinSession,
   onNewChat,
   disabled,
   isSessionLocked,
@@ -64,6 +66,7 @@ export const ChatSidebar = memo(function ChatSidebar({
           onSelect={onSessionSelect}
           onDelete={onDeleteSession}
           onRename={onRenameSession}
+          onTogglePin={onTogglePinSession}
           disabled={disabled}
           isSessionLocked={isSessionLocked}
           loading={sessionsLoading}

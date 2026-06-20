@@ -13,6 +13,18 @@
     "messages": "消息",
     "updated": "更新时间"
   },
+  "groups": {
+    "pinned": "置顶",
+    "today": "今天",
+    "yesterday": "昨天",
+    "last7Days": "7 天内",
+    "last30Days": "30 天内",
+    "older": "更早"
+  },
+  "menu": {
+    "pin": "置顶",
+    "unpin": "取消置顶"
+  },
   "contextBar": {
     "compacted": "已压缩 {{count}} 次"
   },

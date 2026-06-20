@@ -74,6 +74,7 @@ export function ChatPage() {
     buildNewSessionKey,
     deleteSession,
     patchSession,
+    setPinned,
   } = useChatSessions(agentId);
 
   const {
@@ -318,6 +319,7 @@ export function ChatPage() {
               onSessionSelect={handleSessionSelectMobile}
               onDeleteSession={handleDeleteSession}
               onRenameSession={patchSession}
+              onTogglePinSession={setPinned}
               onNewChat={handleNewChatMobile}
               isSessionLocked={(session) => isSessionLocked(session.key)}
             />
@@ -333,6 +335,7 @@ export function ChatPage() {
           onSessionSelect={handleSessionSelect}
           onDeleteSession={handleDeleteSession}
           onRenameSession={patchSession}
+          onTogglePinSession={setPinned}
           onNewChat={handleNewChat}
           isSessionLocked={(session) => isSessionLocked(session.key)}
         />

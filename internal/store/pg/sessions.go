@@ -333,6 +333,25 @@ func (s *PGSessionStore) SetSessionMetadata(ctx context.Context, key string, met
 	data.Updated = time.Now()
 }
 
+func (s *PGSessionStore) DeleteSessionMetadataKeys(ctx context.Context, key string, keys []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(keys) == 0 {
+		return
+	}
+	data := s.getOrInit(ctx, key)
+	if data.Metadata == nil {
+		return
+	}
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		delete(data.Metadata, k)
+	}
+	data.Updated = time.Now()
+}
+
 func (s *PGSessionStore) SetAgentInfo(ctx context.Context, key string, agentUUID uuid.UUID, userID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

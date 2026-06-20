@@ -168,7 +168,16 @@ export function useChat() {
       if (!sessionKey) {
         sessionKey = `agent:${agentId}:ws:direct:system:${crypto.randomUUID().slice(0, 8)}`
         const { useSessionStore } = await import('../stores/session-store')
-        useSessionStore.getState().addSession({ key: sessionKey, agentId, title: text.trim().slice(0, 40) || 'New Chat', lastMessageAt: Date.now(), messageCount: 0 })
+        const now = new Date().toISOString()
+        useSessionStore.getState().addSession({
+          key: sessionKey,
+          agentId,
+          title: text.trim().slice(0, 40) || 'New Chat',
+          lastMessageAt: Date.now(),
+          messageCount: 0,
+          created: now,
+          updated: now,
+        })
         useSessionStore.getState().setActiveSession(sessionKey)
       }
 
