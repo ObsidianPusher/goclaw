@@ -104,7 +104,7 @@ func jsonToStringMap(data json.RawMessage) map[string]string {
 	return result
 }
 
-// registerProvidersFromDB loads providers from Postgres and registers them.
+// registerProvidersFromDB loads providers from the database and registers them.
 // DB providers are registered after config providers, so they take precedence (overwrite).
 // gatewayAddr is used to inject GoClaw MCP bridge for Claude CLI providers.
 // mcpStore is optional; when provided, per-agent MCP servers are injected into CLI config.

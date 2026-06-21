@@ -81,7 +81,7 @@ func RunPendingHooks(ctx context.Context, db *sql.DB) (int, error) {
 
 		// Record completion.
 		_, err := db.ExecContext(ctx,
-			"INSERT INTO data_migrations (name, version, applied_at) VALUES ($1, $2, NOW())",
+			"INSERT INTO data_migrations (name, version, applied_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
 			hook.Name, hook.SchemaVersion,
 		)
 		if err != nil {
@@ -103,7 +103,7 @@ func ensureDataMigrationsTable(ctx context.Context, db *sql.DB) error {
 		CREATE TABLE IF NOT EXISTS data_migrations (
 			name       VARCHAR(255) PRIMARY KEY,
 			version    INT NOT NULL,
-			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)
 	`)
 	return err

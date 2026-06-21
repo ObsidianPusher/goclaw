@@ -85,7 +85,7 @@ func wireExtraTools(
 	bindPathAllowableTools(toolsReg, []string{"write_file", "edit"}, userAllowPaths...)
 	bindPathAllowableTools(toolsReg, []string{"send_file"}, append(append([]string{}, skillsAllowPaths...), userAllowPaths...)...)
 
-	// Memory tools are PG-backed; always available.
+	// Memory tools are always available.
 	hasMemory = true
 
 	// Wire SessionStoreAware + BusAware on session tools

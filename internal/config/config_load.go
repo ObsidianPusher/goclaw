@@ -52,8 +52,7 @@ func Default() *Config {
 			RateLimitRPM:    20,
 		},
 		Database: DatabaseConfig{
-			StorageBackend: "sqlite",
-			SQLitePath:     "./data/goclaw.db",
+			SQLitePath: "./data/goclaw.db",
 		},
 		Tools: ToolsConfig{
 			Browser: BrowserToolConfig{
@@ -130,9 +129,6 @@ func Load(path string) (*Config, error) {
 }
 
 func (c *Config) normalizeLoadedConfig() {
-	if c.Database.StorageBackend == "" {
-		c.Database.StorageBackend = "sqlite"
-	}
 	if c.Database.SQLitePath == "" {
 		c.Database.SQLitePath = "./data/goclaw.db"
 	}

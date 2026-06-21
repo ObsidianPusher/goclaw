@@ -6,59 +6,28 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 )
 
-// NewPGStores creates all stores backed by Postgres.
+// NewPGStores creates all stores backed by SQLite.
 func NewPGStores(cfg store.StoreConfig) (*store.Stores, error) {
-	db, err := OpenDB(cfg.PostgresDSN)
-	if err != nil {
-		return nil, fmt.Errorf("open postgres: %w", err)
+	sqlitePath := cfg.SQLitePath
+	if sqlitePath == "" {
+		sqlitePath = filepath.Join(config.ExecutableDir(), "data", "goclaw.db")
 	}
-
-	initSqlx(db)
-
-	memCfg := DefaultPGMemoryConfig()
 
 	skillsDir := cfg.SkillsStorageDir
 	if skillsDir == "" {
 		skillsDir = filepath.Join(config.ExecutableDir(), "data", "skills-store")
 	}
 
-	return &store.Stores{
-		DB:        db,
-		Sessions:  NewPGSessionStore(db),
-		Memory:    NewPGMemoryStore(db, memCfg),
-		Cron:      NewPGCronStore(db),
-		Pairing:   NewPGPairingStore(db),
-		Skills:    NewPGSkillStore(db, skillsDir),
-		Agents:    NewPGAgentStore(db),
-		Providers: NewPGProviderStore(db, cfg.EncryptionKey),
-		Tracing:   NewPGTracingStore(db),
-		MCP:              NewPGMCPServerStore(db, cfg.EncryptionKey),
-		ChannelInstances: NewPGChannelInstanceStore(db, cfg.EncryptionKey),
-		ConfigSecrets:    NewPGConfigSecretsStore(db, cfg.EncryptionKey),
-		AgentLinks:       NewPGAgentLinkStore(db),
-		Teams:            NewPGTeamStore(db),
-		BuiltinTools:     NewPGBuiltinToolStore(db),
-		PendingMessages:  NewPGPendingMessageStore(db),
-		KnowledgeGraph:   NewPGKnowledgeGraphStore(db),
-		Contacts:         NewPGContactStore(db),
-		Activity:         NewPGActivityStore(db),
-		Snapshots:        NewPGSnapshotStore(db),
-		SecureCLI:           NewPGSecureCLIStore(db, cfg.EncryptionKey),
-		SecureCLIGrants:     NewPGSecureCLIAgentGrantStore(db),
-		APIKeys:             NewPGAPIKeyStore(db),
-		Heartbeats:        NewPGHeartbeatStore(db),
-		ConfigPermissions:     NewPGConfigPermissionStore(db),
-		Tenants:               NewPGTenantStore(db),
-		BuiltinToolTenantCfgs: NewPGBuiltinToolTenantConfigStore(db),
-		SkillTenantCfgs:       NewPGSkillTenantConfigStore(db),
-		SystemConfigs:         NewPGSystemConfigStore(db),
-		SubagentTasks:         NewPGSubagentTaskStore(db),
-		Vault:                 NewPGVaultStore(db),
-		Episodic:              NewPGEpisodicStore(db),
-		EvolutionMetrics:      NewPGEvolutionMetricsStore(db),
-		EvolutionSuggestions:  NewPGEvolutionSuggestionStore(db),
-		Hooks:                 NewPGHookStore(db),
-	}, nil
+	stores, err := sqlitestore.NewSQLiteStores(store.StoreConfig{
+		SQLitePath:       sqlitePath,
+		EncryptionKey:    cfg.EncryptionKey,
+		SkillsStorageDir: skillsDir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	return stores, nil
 }

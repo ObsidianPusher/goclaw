@@ -72,7 +72,7 @@ func (h *AgentsHandler) doMergeImport(ctx context.Context, ag *store.AgentData, 
 		h.importEvolution(ctx, ag, arc, summary, progressFn)
 	}
 
-	// Section: episodic summaries (Tier 2 memory) — PG only, nil-guarded
+	// Section: episodic summaries (Tier 2 memory) — nil-guarded
 	if sections["episodic"] && h.episodicStore != nil && len(arc.episodicSummaries) > 0 {
 		h.importEpisodic(ctx, ag, arc, summary, progressFn)
 	}

@@ -2,28 +2,21 @@ package cmd
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 )
 
-// systemDatabaseDSN resolves the active database connection string/path for
-// backup and restore operations. SQLite gets the resolved file path, while
-// PostgreSQL keeps the configured DSN.
-func systemDatabaseDSN(cfg *config.Config, dataDir string) string {
-	backend := strings.TrimSpace(cfg.Database.StorageBackend)
-	if backend == "" {
-		backend = defaultStorageBackend()
+// sqliteDatabasePath resolves the active SQLite database file path.
+func sqliteDatabasePath(cfg *config.Config, dataDir string) string {
+	sqlitePath := cfg.Database.SQLitePath
+	if sqlitePath == "" {
+		sqlitePath = filepath.Join(dataDir, "goclaw.db")
 	}
+	return sqlitePath
+}
 
-	switch backend {
-	case "sqlite":
-		sqlitePath := strings.TrimSpace(cfg.Database.SQLitePath)
-		if sqlitePath == "" {
-			sqlitePath = filepath.Join(dataDir, "goclaw.db")
-		}
-		return sqlitePath
-	default:
-		return strings.TrimSpace(cfg.Database.PostgresDSN)
-	}
+// systemDatabaseDSN resolves the active SQLite database path for backup and
+// restore operations.
+func systemDatabaseDSN(cfg *config.Config, dataDir string) string {
+	return sqliteDatabasePath(cfg, dataDir)
 }

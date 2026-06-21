@@ -21,21 +21,12 @@ var (
 	ErrSchemaAhead    = errors.New("database schema is newer than this binary")
 )
 
-// CheckSchema queries the schema_migrations table and compares
+// CheckSchema queries the SQLite schema_version table and compares
 // against RequiredSchemaVersion to determine compatibility.
 func CheckSchema(db *sql.DB) (*SchemaStatus, error) {
 	var version uint
-	var dirty bool
-
-	err := db.QueryRow("SELECT version, dirty FROM schema_migrations LIMIT 1").Scan(&version, &dirty)
+	err := db.QueryRow("SELECT version FROM schema_version LIMIT 1").Scan(&version)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return &SchemaStatus{
-				RequiredVersion: RequiredSchemaVersion,
-				NeedsMigration:  true,
-			}, nil
-		}
-		// Table might not exist (fresh DB).
 		return &SchemaStatus{
 			RequiredVersion: RequiredSchemaVersion,
 			NeedsMigration:  true,
@@ -45,11 +36,6 @@ func CheckSchema(db *sql.DB) (*SchemaStatus, error) {
 	s := &SchemaStatus{
 		CurrentVersion:  version,
 		RequiredVersion: RequiredSchemaVersion,
-		Dirty:           dirty,
-	}
-
-	if dirty {
-		return s, nil
 	}
 
 	switch {

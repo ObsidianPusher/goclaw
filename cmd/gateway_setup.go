@@ -20,7 +20,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
-	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 	"github.com/nextlevelbuilder/goclaw/internal/tracing"
@@ -81,7 +80,7 @@ func setupToolRegistry(
 		return mounts
 	}
 
-	// Memory tools — PG-backed; always registered (PG memory is always available)
+	// Memory tools are always registered; availability depends on the active store implementation.
 	toolsReg.Register(tools.NewMemoryListTool())
 	toolsReg.Register(tools.NewMemorySearchTool())
 	toolsReg.Register(tools.NewMemoryGetTool())
@@ -89,7 +88,7 @@ func setupToolRegistry(
 	toolsReg.Register(tools.NewMemoryDeleteTool())
 	toolsReg.Register(tools.NewMemoryExpandTool())
 	toolsReg.Register(tools.NewKnowledgeGraphSearchTool())
-	slog.Info("memory + knowledge graph tools registered (PG-backed)")
+	slog.Info("memory + knowledge graph tools registered")
 
 	// Browser automation tool
 	if cfg.Tools.Browser.Enabled {
@@ -300,7 +299,7 @@ func setupToolRegistry(
 }
 
 // wireTracingAndCron sets up tracing collector, snapshot worker, and cron config
-// on an already-created store set. Shared between PG and SQLite build variants.
+// on an already-created store set. Shared across the current store implementations.
 func wireTracingAndCron(
 	cfg *config.Config,
 	stores *store.Stores,
@@ -370,17 +369,13 @@ func wireTracingAndCron(
 	return traceCollector, snapshotWorker
 }
 
-// setupMemoryEmbeddings wires embedding provider to PGMemoryStore and triggers backfill.
-// Resolves embedding provider from DB providers with settings.embedding.enabled.
+// setupMemoryEmbeddings wires embedding provider and triggers best-effort backfills
+// when the active store implementation supports them.
 func setupMemoryEmbeddings(
 	pgStores *store.Stores,
 	providerRegistry *providers.Registry,
 ) {
 	if pgStores.Memory == nil {
-		return
-	}
-	if _, ok := pgStores.Memory.(*pg.PGMemoryStore); !ok {
-		slog.Info("memory embeddings skipped for sqlite/fts5 backend")
 		return
 	}
 
@@ -389,10 +384,7 @@ func setupMemoryEmbeddings(
 		slog.Info("memory embeddings enabled", "provider", embProvider.Name(), "model", embProvider.Model())
 
 		// Backfill embeddings for existing chunks that were stored without vectors.
-		type backfiller interface {
-			BackfillEmbeddings(ctx context.Context) (int, error)
-		}
-		if bf, ok := pgStores.Memory.(backfiller); ok {
+		if bf, ok := pgStores.Memory.(embeddingBackfiller); ok {
 			go func() {
 				bgCtx := context.Background()
 				count, err := bf.BackfillEmbeddings(bgCtx)
@@ -405,10 +397,10 @@ func setupMemoryEmbeddings(
 		}
 
 		// Wire embedding provider into team store for semantic task search.
-		if pgTeamStore, ok := pgStores.Teams.(*pg.PGTeamStore); ok {
-			pgTeamStore.SetEmbeddingProvider(embProvider)
+		if teamStore, ok := pgStores.Teams.(taskEmbeddingBackfiller); ok {
+			teamStore.SetEmbeddingProvider(embProvider)
 			go func() {
-				if count, err := pgTeamStore.BackfillTaskEmbeddings(context.Background()); err != nil {
+				if count, err := teamStore.BackfillTaskEmbeddings(context.Background()); err != nil {
 					slog.Warn("task embeddings backfill failed", "error", err)
 				} else if count > 0 {
 					slog.Info("task embeddings backfill complete", "tasks_updated", count)
@@ -417,10 +409,10 @@ func setupMemoryEmbeddings(
 		}
 
 		// Wire embedding provider into KG store for entity semantic search.
-		if pgKG, ok := pgStores.KnowledgeGraph.(*pg.PGKnowledgeGraphStore); ok {
-			pgKG.SetEmbeddingProvider(embProvider)
+		if kgStore, ok := pgStores.KnowledgeGraph.(kgEmbeddingBackfiller); ok {
+			kgStore.SetEmbeddingProvider(embProvider)
 			go func() {
-				if count, err := pgKG.BackfillKGEmbeddings(context.Background()); err != nil {
+				if count, err := kgStore.BackfillKGEmbeddings(context.Background()); err != nil {
 					slog.Warn("KG embeddings backfill failed", "error", err)
 				} else if count > 0 {
 					slog.Info("KG embeddings backfill complete", "entities_updated", count)
@@ -434,7 +426,7 @@ func setupMemoryEmbeddings(
 			slog.Info("vault embeddings enabled", "provider", embProvider.Name())
 		}
 
-		// V3: Wire embedding provider into episodic store for semantic search.
+		// Wire embedding provider into episodic store for semantic search.
 		if pgStores.Episodic != nil {
 			pgStores.Episodic.SetEmbeddingProvider(embProvider)
 			slog.Info("episodic embeddings enabled", "provider", embProvider.Name())
@@ -588,15 +580,14 @@ func setupSkillsSystem(
 		if sas, ok := pgStores.Skills.(store.SkillAccessStore); ok {
 			skillSearchTool.SetSkillAccessStore(sas)
 		}
-		if pgSkills, ok := pgStores.Skills.(*pg.PGSkillStore); ok {
+		if embSearcher, ok := pgStores.Skills.(store.EmbeddingSkillSearcher); ok {
 			if embProvider := resolveEmbeddingProvider(pgStores.Providers, providerRegistry, pgStores.SystemConfigs); embProvider != nil {
-				pgSkills.SetEmbeddingProvider(embProvider)
-				skillSearchTool.SetEmbeddingSearcher(pgSkills, embProvider)
+				embSearcher.SetEmbeddingProvider(embProvider)
+				skillSearchTool.SetEmbeddingSearcher(embSearcher, embProvider)
 				slog.Info("skill embeddings enabled", "provider", embProvider.Name())
 
-				// Backfill embeddings for existing skills
 				go func() {
-					count, err := pgSkills.BackfillSkillEmbeddings(context.Background())
+					count, err := embSearcher.BackfillSkillEmbeddings(context.Background())
 					if err != nil {
 						slog.Warn("skill embeddings backfill failed", "error", err)
 					} else if count > 0 {

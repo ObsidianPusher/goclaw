@@ -1,5 +1,3 @@
-//go:build sqlite || sqliteonly
-
 package sqlitestore
 
 import "github.com/nextlevelbuilder/goclaw/internal/store/base"

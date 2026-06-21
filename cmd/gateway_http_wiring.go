@@ -12,7 +12,6 @@ import (
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	"github.com/nextlevelbuilder/goclaw/internal/media"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
-	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 )
 
 // httpHandlers bundles the results of wireHTTP() for passing to wireHTTPHandlersOnServer.
@@ -118,10 +117,10 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 			if sysConfigs, err := d.pgStores.SystemConfigs.List(ctx); err == nil && len(sysConfigs) > 0 {
 				d.cfg.ApplySystemConfigs(sysConfigs)
 				applyRuntimeMemoryLimit(d.cfg)
-				// Update PGMemoryStore chunk config so new documents use updated settings
+				// Update the memory store chunk config so new documents use updated settings.
 				if mem := d.cfg.Agents.Defaults.Memory; mem != nil {
-					if pgMem, ok := d.pgStores.Memory.(*pg.PGMemoryStore); ok {
-						pgMem.UpdateChunkConfig(mem.MaxChunkLen, mem.ChunkOverlap)
+					if memStore, ok := d.pgStores.Memory.(chunkConfigUpdater); ok {
+						memStore.UpdateChunkConfig(mem.MaxChunkLen, mem.ChunkOverlap)
 					}
 				}
 				// Note: vault enrichment provider is resolved per-tenant at runtime,

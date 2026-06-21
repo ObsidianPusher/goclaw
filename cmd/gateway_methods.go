@@ -37,7 +37,7 @@ func registerAllMethods(server *gateway.Server, agents *agent.Router, sessStore 
 	}
 	configMethods.Register(router)
 
-	// Phase 2: Skills (uses SkillStore interface — PG or File)
+	// Phase 2: Skills (uses SkillStore interface)
 	methods.NewSkillsMethods(skillStore, skillTenantCfgStore).Register(router)
 
 	// Phase 2: Config permissions

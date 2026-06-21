@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 
 	"github.com/nextlevelbuilder/goclaw/internal/backup"
@@ -60,25 +59,6 @@ func (h *RestoreHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 	skipDB := q.Get("skip_db") == "true" || q.Get("skip_db") == "1"
 	skipFiles := q.Get("skip_files") == "true" || q.Get("skip_files") == "1"
 	dryRun := q.Get("dry_run") == "true" || q.Get("dry_run") == "1"
-
-	// Preflight: verify psql is available for PostgreSQL restores only.
-	if !skipDB && h.dsn != "" && backup.DetectDatabaseMode(h.dsn) == backup.DatabaseModePostgres {
-		if err := checkPsqlAvailable(); err != nil {
-			writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest,
-				fmt.Sprintf("psql not found on PATH: %v", err))
-			return
-		}
-	}
-
-	// Check active connections before accepting upload (only meaningful for PG).
-	if !dryRun && !skipDB && h.dsn != "" && backup.DetectDatabaseMode(h.dsn) == backup.DatabaseModePostgres {
-		conns, connErr := backup.CheckActiveConnections(r.Context(), h.dsn)
-		if connErr == nil && conns > 0 {
-			writeError(w, http.StatusConflict, protocol.ErrInvalidRequest,
-				fmt.Sprintf("%d active DB connection(s) detected; stop the gateway and all clients before restoring", conns))
-			return
-		}
-	}
 
 	// Parse multipart upload.
 	r.Body = http.MaxBytesReader(w, r.Body, maxRestoreSize)
@@ -164,13 +144,6 @@ func (h *RestoreHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 // isOwnerUser returns true if userID belongs to a configured system owner.
 func (h *RestoreHandler) isOwnerUser(userID string) bool {
 	return userID != "" && h.isOwner != nil && h.isOwner(userID)
-}
-
-// checkPsqlAvailable verifies that psql is on PATH (PG builds only).
-// For SQLite builds this is a no-op returning nil.
-func checkPsqlAvailable() error {
-	_, err := exec.LookPath("psql")
-	return err
 }
 
 // copyWithLimit copies at most limit bytes from src to dst.

@@ -6,8 +6,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// Provider-level embedding settings are used by the memory system, whose
-// PostgreSQL schema currently stores fixed vector(1536) embeddings.
+// Provider-level embedding settings are used by the memory system.
 func validateProviderEmbeddingSettings(p *store.LLMProviderData) error {
 	es := store.ParseEmbeddingSettings(p.Settings)
 	if es == nil || !es.Enabled {

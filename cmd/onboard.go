@@ -8,12 +8,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 )
 
 func onboardCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "onboard",
-		Short: "Quick setup — configure database, generate keys, run migrations",
+		Short: "Quick setup — configure SQLite, generate keys, run migrations",
 		Run: func(cmd *cobra.Command, args []string) {
 			runOnboard()
 		},
@@ -28,42 +29,23 @@ func runOnboard() {
 
 	cfgPath := resolveConfigPath()
 	cfg := config.Default()
-
-	// Load existing config if present (preserve gateway port, etc.)
 	if _, err := os.Stat(cfgPath); err == nil {
 		if loaded, err := config.Load(cfgPath); err == nil {
 			cfg = loaded
 		}
 	}
 
-	// ── Step 1: Postgres connection ──
-	postgresDSN := cfg.Database.PostgresDSN
-	if postgresDSN == "" {
-		fmt.Println("── Database Connection ──")
-		fmt.Println("  Enter your PostgreSQL connection details (press Enter for defaults).")
-		fmt.Println()
-
-		dsn, err := promptPostgresFields()
-		if err != nil {
-			fmt.Println("Cancelled.")
-			return
-		}
-		postgresDSN = dsn
-	} else {
-		fmt.Printf("  Using Postgres DSN from config\n")
-	}
-
-	// ── Step 2: Test connection ──
-	fmt.Print("  Testing Postgres connection... ")
-	if err := testPostgresConnection(postgresDSN); err != nil {
+	sqlitePath := sqliteDatabasePath(cfg, cfg.ResolvedDataDir())
+	fmt.Printf("  Using SQLite database: %s\n", sqlitePath)
+	fmt.Print("  Testing SQLite connection... ")
+	if err := testSQLiteConnection(sqlitePath); err != nil {
 		fmt.Println("FAILED")
 		fmt.Printf("  Error: %v\n", err)
-		fmt.Println("  Please check your DSN and try again: ./goclaw onboard")
+		fmt.Println("  Please check your configuration and try again: ./goclaw onboard")
 		return
 	}
 	fmt.Println("OK")
 
-	// ── Step 3: Generate keys ──
 	gatewayToken := cfg.Gateway.Token
 	generatedToken := false
 	if gatewayToken == "" {
@@ -78,39 +60,35 @@ func runOnboard() {
 		generatedEncKey = true
 	}
 
-	// ── Step 4: Migrations ──
 	fmt.Print("  Running migrations... ")
-	m, err := newMigrator(postgresDSN)
+	db, err := sqlitestore.OpenDB(sqlitePath)
 	if err != nil {
 		fmt.Printf("FAILED: %v\n", err)
 		fmt.Println("  You can run it manually later: ./goclaw migrate up")
 	} else {
-		if err := m.Up(); err != nil && err.Error() != "no change" {
+		if err := sqlitestore.EnsureSchema(db); err != nil {
 			fmt.Printf("FAILED: %v\n", err)
 			fmt.Println("  You can run it manually later: ./goclaw migrate up")
 		} else {
-			v, _, _ := m.Version()
-			fmt.Printf("OK (version: %d)\n", v)
+			fmt.Println("OK")
 		}
-		m.Close()
+		_ = db.Close()
 	}
 
-	// ── Step 5: Seed placeholder providers for UI ──
 	fmt.Print("  Seeding placeholder providers... ")
-	if err := seedOnboardPlaceholders(postgresDSN, encryptionKey); err != nil {
+	if err := seedOnboardPlaceholders(sqlitePath, encryptionKey); err != nil {
 		fmt.Printf("FAILED: %v\n", err)
 	} else {
 		fmt.Println("OK")
 	}
 
-	// ── Step 6: Save config ──
 	if cfg.Gateway.Host == "" {
 		cfg.Gateway.Host = "0.0.0.0"
 	}
 	if cfg.Gateway.Port == 0 {
 		cfg.Gateway.Port = 18790
 	}
-	cfg.Database.PostgresDSN = postgresDSN
+	cfg.Database.SQLitePath = sqlitePath
 	cfg.Gateway.Token = gatewayToken
 	cfg.Database.EncryptionKey = encryptionKey
 
@@ -119,9 +97,7 @@ func runOnboard() {
 		os.Exit(1)
 	}
 
-	// ── Summary ──
 	port := strconv.Itoa(cfg.Gateway.Port)
-
 	fmt.Println()
 	fmt.Println("╔══════════════════════════════════════════════╗")
 	fmt.Println("║           Setup Complete!                    ║")

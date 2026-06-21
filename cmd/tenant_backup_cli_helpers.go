@@ -6,20 +6,18 @@ import (
 	"os"
 
 	"github.com/google/uuid"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/spf13/cobra"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
-	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 )
 
 func openTenantBackupDB(cfg *config.Config) (*sql.DB, error) {
-	dsn := cfg.Database.PostgresDSN
-	if dsn == "" {
-		return nil, fmt.Errorf("GOCLAW_POSTGRES_DSN not configured")
+	path := cfg.Database.SQLitePath
+	if path == "" {
+		path = cfg.ResolvedDataDir() + "/goclaw.db"
 	}
-
-	db, err := sql.Open("pgx", dsn)
+	db, err := sqlitestore.OpenDB(path)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
@@ -38,7 +36,7 @@ func resolveTenantForCLI(cmd *cobra.Command, cfg *config.Config, rawID, slug str
 		return uuid.Nil, "", nil, err
 	}
 
-	ts := pg.NewPGTenantStore(db)
+	ts := sqlitestore.NewSQLiteTenantStore(db)
 
 	if rawID != "" {
 		tid, err := uuid.Parse(rawID)

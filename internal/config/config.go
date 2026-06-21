@@ -93,11 +93,9 @@ type TailscaleConfig struct {
 
 // DatabaseConfig configures the database connection and optional Redis cache.
 type DatabaseConfig struct {
-	PostgresDSN    string `json:"postgres_dsn,omitempty"`
-	RedisDSN       string `json:"redis_dsn,omitempty"`       // optional, requires -tags redis
-	StorageBackend string `json:"storage_backend,omitempty"` // "sqlite" (default) or legacy "postgres"
-	SQLitePath     string `json:"sqlite_path,omitempty"`     // default: {dataDir}/goclaw.db
-	EncryptionKey  string `json:"encryption_key,omitempty"`  // AES-256 key for encrypted config secrets
+	RedisDSN      string `json:"redis_dsn,omitempty"`      // optional, requires -tags redis
+	SQLitePath    string `json:"sqlite_path,omitempty"`    // default: {dataDir}/goclaw.db
+	EncryptionKey string `json:"encryption_key,omitempty"` // AES-256 key for encrypted config secrets
 }
 
 // SkillsConfig configures the skills storage system.

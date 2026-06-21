@@ -64,6 +64,7 @@ func (n *nopSessionStore) GetSessionMetadata(_ context.Context, _ string) map[st
 	return nil
 }
 func (n *nopSessionStore) SetSessionMetadata(_ context.Context, _ string, _ map[string]string) {}
+func (n *nopSessionStore) DeleteSessionMetadataKeys(_ context.Context, _ string, _ []string)    {}
 func (n *nopSessionStore) SetSpawnInfo(_ context.Context, _, _ string, _ int)                  {}
 func (n *nopSessionStore) SetContextWindow(_ context.Context, _ string, _ int)                 {}
 func (n *nopSessionStore) GetContextWindow(_ context.Context, _ string) int                    { return 0 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -181,10 +180,6 @@ func (d *gatewayDeps) runLifecycle(
 		slog.Info("Tailscale enabled. Consider setting GOCLAW_HOST=127.0.0.1 for localhost-only + Tailscale access")
 	}
 
-	// Security warnings
-	if strings.Contains(d.cfg.Database.PostgresDSN, ":goclaw@") {
-		slog.Warn("security.default_db_password: using default Postgres password — run ./prepare-env.sh to generate a strong one")
-	}
 	if len(d.cfg.Gateway.AllowedOrigins) > 0 {
 		slog.Info("cors: allowed_origins configured", "origins", d.cfg.Gateway.AllowedOrigins)
 	} else if !edition.Current().IsLimited() {

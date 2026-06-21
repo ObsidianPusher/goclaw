@@ -11,7 +11,6 @@
 //
 // Hook name: 055_web_search_legacy_keys_to_config_secrets
 // Idempotent: tracked in data_migrations table; re-runs are no-ops.
-// PG-only: SQLite/desktop edition never had inline legacy config path.
 package upgrade
 
 import (
@@ -99,7 +98,7 @@ func migrateConfigJSON5Keys(ctx context.Context, db *sql.DB, encKey string) {
 		// Check if secret already exists for MasterTenantID — do not overwrite.
 		var one int
 		checkErr := db.QueryRowContext(ctx,
-			`SELECT 1 FROM config_secrets WHERE key=$1 AND tenant_id=$2 LIMIT 1`,
+			`SELECT 1 FROM config_secrets WHERE key=? AND tenant_id=? LIMIT 1`,
 			secretKey, store.MasterTenantID).Scan(&one)
 		if checkErr == nil {
 			continue // row exists — skip
@@ -119,7 +118,7 @@ func migrateConfigJSON5Keys(ctx context.Context, db *sql.DB, encKey string) {
 
 		_, insErr := db.ExecContext(ctx,
 			`INSERT INTO config_secrets (key, value, updated_at, tenant_id)
-			 VALUES ($1, $2, NOW(), $3)
+			 VALUES (?, ?, CURRENT_TIMESTAMP, ?)
 			 ON CONFLICT (key, tenant_id) DO NOTHING`,
 			secretKey, []byte(enc), store.MasterTenantID)
 		if insErr != nil {
@@ -183,11 +182,11 @@ func migrateSettingsBlobKeys(ctx context.Context, db *sql.DB, encKey string) {
 
 			secretKey := "tools.web." + name + ".api_key"
 
-			// Check if secret already exists for this tenant.
-			var one int
-			checkErr := db.QueryRowContext(ctx,
-				`SELECT 1 FROM config_secrets WHERE key=$1 AND tenant_id=$2 LIMIT 1`,
-				secretKey, tenantID).Scan(&one)
+		// Check if secret already exists for this tenant.
+		var one int
+		checkErr := db.QueryRowContext(ctx,
+			`SELECT 1 FROM config_secrets WHERE key=? AND tenant_id=? LIMIT 1`,
+			secretKey, tenantID).Scan(&one)
 			if checkErr == nil {
 				// Existing secret wins — just strip the inline field from settings.
 				delete(sub, "api_key")
@@ -205,7 +204,7 @@ func migrateSettingsBlobKeys(ctx context.Context, db *sql.DB, encKey string) {
 
 			_, insErr := db.ExecContext(ctx,
 				`INSERT INTO config_secrets (key, value, updated_at, tenant_id)
-				 VALUES ($1, $2, NOW(), $3)
+				 VALUES (?, ?, CURRENT_TIMESTAMP, ?)
 				 ON CONFLICT (key, tenant_id) DO NOTHING`,
 				secretKey, []byte(enc), tenantID)
 			if insErr != nil {

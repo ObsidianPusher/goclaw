@@ -3,199 +3,92 @@ package cmd
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"strconv"
-	"strings"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/spf13/cobra"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 	"github.com/nextlevelbuilder/goclaw/internal/upgrade"
 )
-
-var migrationsDir string
-
-func resolveMigrationsDir() string {
-	if migrationsDir != "" {
-		return migrationsDir
-	}
-	cfg, err := config.Load(resolveConfigPath())
-	if err == nil {
-		if dir := cfg.ResolvedMigrationsDir(); dir != "" {
-			return dir
-		}
-	}
-	// Default: ./migrations relative to the executable directory.
-	return filepath.Join(config.ExecutableDir(), "migrations")
-}
-
-// absoluteToFileURI formats an already-absolute path into an RFC 8089-compliant
-// file:// URL. golang-migrate's file source driver rejects Windows paths like
-// "file://F:\\project\\migrations" because "F" is parsed as the host and
-// ":\\..." as the port. The fix is shape-driven (presence of a drive-letter
-// colon at index 1), so no runtime.GOOS branch is needed — the same code is
-// correct for POSIX inputs ("/app/x" → "file:///app/x") and for Windows inputs
-// on any OS ("F:\\x" → "file:///F:/x"). strings.ReplaceAll covers the case
-// where a Windows path is seen on a non-Windows runner (filepath.ToSlash is a
-// no-op outside Windows).
-func absoluteToFileURI(abs string) string {
-	abs = strings.ReplaceAll(filepath.ToSlash(abs), `\`, `/`)
-	if len(abs) >= 2 && abs[1] == ':' {
-		abs = "/" + abs
-	}
-	return "file://" + abs
-}
-
-// migrationsSourceURL resolves dir to an absolute path and formats it for
-// golang-migrate's file source driver.
-func migrationsSourceURL(dir string) string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		abs = dir
-	}
-	return absoluteToFileURI(abs)
-}
-
-func newMigrator(dsn string) (*migrate.Migrate, error) {
-	dir := resolveMigrationsDir()
-	m, err := migrate.New(migrationsSourceURL(dir), dsn)
-	if err != nil {
-		return nil, fmt.Errorf("create migrator: %w", err)
-	}
-	return m, nil
-}
-
-func resolveDSN() (string, error) {
-	cfg, err := config.Load(resolveConfigPath())
-	if err != nil {
-		return "", fmt.Errorf("load config: %w", err)
-	}
-	dsn := cfg.Database.PostgresDSN
-	if dsn == "" {
-		return "", fmt.Errorf("postgres_dsn is not configured in config.json")
-	}
-	return dsn, nil
-}
 
 func migrateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "migrate",
-		Short: "Database migration management",
+		Short: "SQLite schema management",
 	}
-
-	cmd.PersistentFlags().StringVar(&migrationsDir, "migrations-dir", "", "path to migrations directory (default: ./migrations)")
-
 	cmd.AddCommand(migrateUpCmd())
 	cmd.AddCommand(migrateDownCmd())
 	cmd.AddCommand(migrateVersionCmd())
 	cmd.AddCommand(migrateForceCmd())
 	cmd.AddCommand(migrateGotoCmd())
 	cmd.AddCommand(migrateDropCmd())
-
 	return cmd
+}
+
+func openMigrationDB() (*sql.DB, error) {
+	cfg, err := config.Load(resolveConfigPath())
+	if err != nil {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+	return sqlitestore.OpenDB(sqliteDatabasePath(cfg, cfg.ResolvedDataDir()))
 }
 
 func migrateUpCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "up",
-		Short: "Apply all pending migrations",
+		Short: "Apply all pending SQLite migrations",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dsn, err := resolveDSN()
+			db, err := openMigrationDB()
 			if err != nil {
 				return err
-			}
-			m, err := newMigrator(dsn)
-			if err != nil {
-				return err
-			}
-			defer m.Close()
-
-			if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-				return fmt.Errorf("migrate up: %w", err)
-			}
-
-			v, dirty, _ := m.Version()
-			slog.Info("migration complete", "version", v, "dirty", dirty)
-
-			// Run pending data hooks after SQL migrations.
-			db, dbErr := sql.Open("pgx", dsn)
-			if dbErr != nil {
-				slog.Warn("could not connect for data hooks", "error", dbErr)
-				return nil
 			}
 			defer db.Close()
-
+			if err := sqlitestore.EnsureSchema(db); err != nil {
+				return fmt.Errorf("ensure schema: %w", err)
+			}
+			if err := sqlitestore.EnsurePerformance(db); err != nil {
+				return fmt.Errorf("ensure performance: %w", err)
+			}
 			count, hookErr := upgrade.RunPendingHooks(context.Background(), db)
 			if hookErr != nil {
 				slog.Warn("data hooks failed", "error", hookErr)
 			} else if count > 0 {
 				slog.Info("data hooks applied", "count", count)
 			}
-
+			slog.Info("migration complete", "version", sqlitestore.SchemaVersion)
 			return nil
 		},
 	}
 }
 
 func migrateDownCmd() *cobra.Command {
-	var steps int
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "down",
-		Short: "Roll back migrations (default: 1 step)",
+		Short: "Roll back migrations (SQLite no-op)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dsn, err := resolveDSN()
-			if err != nil {
-				return err
-			}
-			m, err := newMigrator(dsn)
-			if err != nil {
-				return err
-			}
-			defer m.Close()
-
-			if steps <= 0 {
-				steps = 1
-			}
-			if err := m.Steps(-steps); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-				return fmt.Errorf("migrate down: %w", err)
-			}
-
-			v, dirty, _ := m.Version()
-			slog.Info("rollback complete", "version", v, "dirty", dirty)
-			return nil
+			return fmt.Errorf("SQLite-only builds do not support rollback; restore from backup instead")
 		},
 	}
-	cmd.Flags().IntVarP(&steps, "steps", "n", 1, "number of steps to roll back")
-	return cmd
 }
 
 func migrateVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "Show current migration version",
+		Short: "Show current SQLite schema version",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dsn, err := resolveDSN()
+			db, err := openMigrationDB()
 			if err != nil {
 				return err
 			}
-			m, err := newMigrator(dsn)
-			if err != nil {
+			defer db.Close()
+			var version int
+			if err := db.QueryRow(`SELECT version FROM schema_version LIMIT 1`).Scan(&version); err != nil {
 				return err
 			}
-			defer m.Close()
-
-			v, dirty, err := m.Version()
-			if err != nil {
-				return fmt.Errorf("get version: %w", err)
-			}
-			fmt.Printf("version: %d, dirty: %v\n", v, dirty)
+			fmt.Printf("version: %d\n", version)
 			return nil
 		},
 	}
@@ -204,24 +97,25 @@ func migrateVersionCmd() *cobra.Command {
 func migrateForceCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "force <version>",
-		Short: "Force set migration version (no migration applied)",
+		Short: "Force set SQLite schema version (no migration applied)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			version, err := strconv.Atoi(args[0])
 			if err != nil {
 				return fmt.Errorf("invalid version: %w", err)
 			}
-			dsn, err := resolveDSN()
+			db, err := openMigrationDB()
 			if err != nil {
 				return err
 			}
-			m, err := newMigrator(dsn)
-			if err != nil {
+			defer db.Close()
+			if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL PRIMARY KEY)`); err != nil {
 				return err
 			}
-			defer m.Close()
-
-			if err := m.Force(version); err != nil {
+			if _, err := db.Exec(`DELETE FROM schema_version`); err != nil {
+				return err
+			}
+			if _, err := db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, version); err != nil {
 				return fmt.Errorf("force version: %w", err)
 			}
 			slog.Info("forced version", "version", version)
@@ -233,24 +127,25 @@ func migrateForceCmd() *cobra.Command {
 func migrateGotoCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "goto <version>",
-		Short: "Migrate to a specific version",
+		Short: "Migrate schema version (SQLite: up to latest only)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			version, err := strconv.ParseUint(args[0], 10, 64)
+			version, err := strconv.Atoi(args[0])
 			if err != nil {
 				return fmt.Errorf("invalid version: %w", err)
 			}
-			dsn, err := resolveDSN()
+			if version > sqlitestore.SchemaVersion {
+				return fmt.Errorf("requested version %d is newer than SQLite schema version %d", version, sqlitestore.SchemaVersion)
+			}
+			db, err := openMigrationDB()
 			if err != nil {
 				return err
 			}
-			m, err := newMigrator(dsn)
-			if err != nil {
-				return err
+			defer db.Close()
+			if err := sqlitestore.EnsureSchema(db); err != nil {
+				return fmt.Errorf("ensure schema: %w", err)
 			}
-			defer m.Close()
-
-			if err := m.Migrate(uint(version)); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+			if _, err := db.Exec(`UPDATE schema_version SET version = ?`, version); err != nil {
 				return fmt.Errorf("migrate goto: %w", err)
 			}
 			slog.Info("migrated to version", "version", version)
@@ -262,23 +157,9 @@ func migrateGotoCmd() *cobra.Command {
 func migrateDropCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "drop",
-		Short: "Drop all tables (DANGEROUS)",
+		Short: "Drop all tables and reset the database",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dsn, err := resolveDSN()
-			if err != nil {
-				return err
-			}
-			m, err := newMigrator(dsn)
-			if err != nil {
-				return err
-			}
-			defer m.Close()
-
-			if err := m.Drop(); err != nil {
-				return fmt.Errorf("drop: %w", err)
-			}
-			slog.Info("all tables dropped")
-			return nil
+			return fmt.Errorf("SQLite-only builds do not support destructive drop; remove the database file instead")
 		},
 	}
 }

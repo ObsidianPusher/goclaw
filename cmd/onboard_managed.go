@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
-	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 )
 
-// testPostgresConnection verifies connectivity to Postgres with a 5s timeout.
-func testPostgresConnection(dsn string) error {
-	db, err := pg.OpenDB(dsn)
+// testSQLiteConnection verifies connectivity to SQLite with a 5s timeout.
+func testSQLiteConnection(path string) error {
+	db, err := sqlitestore.OpenDB(path)
 	if err != nil {
 		return err
 	}
@@ -30,16 +30,16 @@ var defaultPlaceholderProviders = []store.LLMProviderData{
 	{Name: "anthropic", DisplayName: "Anthropic", ProviderType: store.ProviderAnthropicNative, APIBase: "https://api.anthropic.com", Enabled: false},
 }
 
-// seedOnboardPlaceholders opens a PG store and seeds disabled placeholder providers
+// seedOnboardPlaceholders opens a SQLite store and seeds disabled placeholder providers
 // so they appear in the UI for easy configuration.
-func seedOnboardPlaceholders(dsn, encryptionKey string) error {
+func seedOnboardPlaceholders(sqlitePath, encryptionKey string) error {
 	storeCfg := store.StoreConfig{
-		PostgresDSN:   dsn,
+		SQLitePath:    sqlitePath,
 		EncryptionKey: encryptionKey,
 	}
-	stores, err := pg.NewPGStores(storeCfg)
+	stores, err := sqlitestore.NewSQLiteStores(storeCfg)
 	if err != nil {
-		return fmt.Errorf("open PG stores: %w", err)
+		return fmt.Errorf("open SQLite stores: %w", err)
 	}
 
 	if stores.Providers == nil {

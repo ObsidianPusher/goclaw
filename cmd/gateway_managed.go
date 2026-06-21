@@ -27,10 +27,10 @@ import (
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
-// wireExtras wires components that require PG stores:
-// agent resolver (lazy-creates Loops from DB), virtual FS interceptors, memory tools,
-// and cache invalidation event subscribers.
-// PG store creation and tracing are handled in gateway.go before this is called.
+// wireExtras wires the store-backed components needed by the gateway:
+// agent resolver (lazy-creates Loops from the database), virtual FS interceptors,
+// memory tools, and cache invalidation event subscribers.
+// Store creation and tracing are handled earlier in the boot sequence.
 // Returns the ContextFileInterceptor so callers can pass it to AgentsMethods
 // for immediate cache invalidation on agents.files.set.
 func wireExtras(
@@ -271,7 +271,7 @@ func wireExtras(
 				mst.SetHasKG(true)
 			}
 		}
-		slog.Info("knowledge graph tool wired (Postgres)")
+		slog.Info("knowledge graph tool wired")
 	}
 
 	// Wire vault tools and interceptors (conditional on vault store availability)

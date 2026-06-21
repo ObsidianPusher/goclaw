@@ -347,7 +347,7 @@ func (h *AgentsHandler) writeExportArchive(ctx context.Context, w io.Writer, ag 
 		}
 	}
 
-	// Section: evolution (metrics + suggestions, PG only — nil-guarded at import side)
+	// Section: evolution (metrics + suggestions — nil-guarded at import side)
 	if sections["evolution"] {
 		metrics, qErr := pg.ExportEvolutionMetrics(ctx, h.db, ag.ID)
 		if qErr != nil {

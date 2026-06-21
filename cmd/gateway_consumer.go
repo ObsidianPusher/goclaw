@@ -215,7 +215,7 @@ func truncateForReminder(content string, maxLen int) string {
 	// Use last non-empty line as it's typically the most relevant.
 	lines := strings.Split(strings.TrimSpace(content), "\n")
 	msg := lines[len(lines)-1]
-	// Ensure we only persist valid UTF-8 into PostgreSQL.
+	// Ensure we only persist valid UTF-8 into the outbound message payload.
 	msg = strings.ToValidUTF8(msg, "")
 	if maxLen <= 0 {
 		return msg

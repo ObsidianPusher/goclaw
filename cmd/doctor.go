@@ -10,10 +10,10 @@ import (
 	"runtime"
 	"strings"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/spf13/cobra"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/store/sqlitestore"
 	"github.com/nextlevelbuilder/goclaw/internal/upgrade"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -35,7 +35,6 @@ func runDoctor() {
 	fmt.Printf("  Go:       %s\n", runtime.Version())
 	fmt.Println()
 
-	// Config
 	cfgPath := resolveConfigPath()
 	fmt.Printf("  Config:   %s", cfgPath)
 	if _, err := os.Stat(cfgPath); err != nil {
@@ -50,69 +49,27 @@ func runDoctor() {
 		return
 	}
 
-	// Database
-	var db *sql.DB
-	backend := strings.TrimSpace(cfg.Database.StorageBackend)
-	if backend == "" {
-		backend = defaultStorageBackend()
+	fmt.Println()
+	fmt.Println("  Database:")
+	sqlitePath := cfg.Database.SQLitePath
+	if sqlitePath == "" {
+		sqlitePath = filepath.Join(cfg.ResolvedDataDir(), "goclaw.db")
 	}
-	if backend == "sqlite" {
-		sqlitePath := cfg.Database.SQLitePath
-		if sqlitePath == "" {
-			sqlitePath = filepath.Join(config.ExpandHome(cfg.DataDir), "goclaw.db")
-		}
-		fmt.Println()
-		fmt.Println("  Database:")
-		fmt.Printf("    %-12s sqlite\n", "Backend:")
-		fmt.Printf("    %-12s %s\n", "Path:", sqlitePath)
-		if _, statErr := os.Stat(sqlitePath); statErr != nil {
-			fmt.Printf("    %-12s NOT FOUND\n", "Status:")
-		} else {
-			var dbErr error
-			db, dbErr = openSQLiteDoctorDB(sqlitePath)
-			if dbErr != nil {
-				fmt.Printf("    %-12s OPEN FAILED (%s)\n", "Status:", dbErr)
-				db = nil
-			} else if pingErr := db.Ping(); pingErr != nil {
-				fmt.Printf("    %-12s CONNECT FAILED (%s)\n", "Status:", pingErr)
-				db.Close()
-				db = nil
-			} else {
-				defer db.Close()
-				var version int
-				if err := db.QueryRow("SELECT version FROM schema_version LIMIT 1").Scan(&version); err != nil {
-					fmt.Printf("    %-12s CHECK FAILED (%s)\n", "Schema:", err)
-				} else {
-					fmt.Printf("    %-12s v%d\n", "Schema:", version)
-				}
-				fmt.Printf("    %-12s OK\n", "Status:")
-			}
-		}
-	} else if cfg.Database.PostgresDSN == "" {
-		fmt.Println()
-		fmt.Println("  Database:")
-		fmt.Printf("    %-12s %s\n", "Backend:", backend)
-		fmt.Printf("    %-12s NOT CONFIGURED (set GOCLAW_POSTGRES_DSN)\n", "Status:")
+	fmt.Printf("    %-12s sqlite\n", "Backend:")
+	fmt.Printf("    %-12s %s\n", "Path:", sqlitePath)
+
+	var db *sql.DB
+	if _, err := os.Stat(sqlitePath); err != nil {
+		fmt.Printf("    %-12s NOT FOUND\n", "Status:")
 	} else {
-		fmt.Println()
-		fmt.Println("  Database:")
-		fmt.Printf("    %-12s postgres\n", "Backend:")
-		var dbErr error
-		db, dbErr = sql.Open("pgx", cfg.Database.PostgresDSN)
-		if dbErr != nil {
-			fmt.Printf("    %-12s CONNECT FAILED (%s)\n", "Status:", dbErr)
-			db = nil
-		} else if pingErr := db.Ping(); pingErr != nil {
-			fmt.Printf("    %-12s CONNECT FAILED (%s)\n", "Status:", pingErr)
-			db.Close()
-			db = nil
+		db, err = sqlitestore.OpenDB(sqlitePath)
+		if err != nil {
+			fmt.Printf("    %-12s OPEN FAILED (%s)\n", "Status:", err)
 		} else {
 			defer db.Close()
 			s, schemaErr := upgrade.CheckSchema(db)
 			if schemaErr != nil {
 				fmt.Printf("    %-12s CHECK FAILED (%s)\n", "Schema:", schemaErr)
-			} else if s.Dirty {
-				fmt.Printf("    %-12s v%d (DIRTY — run: goclaw migrate force %d)\n", "Schema:", s.CurrentVersion, s.CurrentVersion-1)
 			} else if s.Compatible {
 				fmt.Printf("    %-12s v%d (up to date)\n", "Schema:", s.CurrentVersion)
 			} else if s.CurrentVersion > s.RequiredVersion {
@@ -130,7 +87,6 @@ func runDoctor() {
 		}
 	}
 
-	// Providers — show DB providers, plus config-only providers (env vars).
 	fmt.Println()
 	fmt.Println("  Providers:")
 	if db != nil {
@@ -149,7 +105,6 @@ func runDoctor() {
 		checkProvider("XAI", cfg.Providers.XAI.APIKey)
 	}
 
-	// Channels — show DB channels, fallback to config channels.
 	fmt.Println()
 	fmt.Println("  Channels:")
 	if db != nil {
@@ -162,14 +117,12 @@ func runDoctor() {
 		checkChannel("WhatsApp", cfg.Channels.WhatsApp.Enabled, cfg.Channels.WhatsApp.Enabled)
 	}
 
-	// External tools
 	fmt.Println()
 	fmt.Println("  External Tools:")
 	checkBinary("docker")
 	checkBinary("curl")
 	checkBinary("git")
 
-	// Workspace
 	fmt.Println()
 	ws := config.ExpandHome(cfg.Agents.Defaults.Workspace)
 	fmt.Printf("  Workspace: %s", ws)
@@ -218,22 +171,22 @@ func checkDBChannels(db *sql.DB) {
 		if err := rows.Scan(&name, &channelType, &enabled); err != nil {
 			continue
 		}
-		found = true
-		status := "enabled"
-		if !enabled {
-			status = "disabled"
+
+		status := "disabled"
+		if enabled {
+			status = "enabled"
 		}
-		label := fmt.Sprintf("%s/%s", channelType, name)
-		fmt.Printf("    %-24s %s\n", label+":", status)
+		fmt.Printf("    %-12s %s (%s)\n", name+":", status, channelType)
+		found = true
 	}
 	if !found {
-		fmt.Println("    (none configured in database)")
+		fmt.Println("    (none configured)")
 	}
 }
 
 func checkDBProviders(db *sql.DB) {
 	rows, err := db.QueryContext(context.Background(),
-		"SELECT name, COALESCE(display_name, name), enabled, (api_key IS NOT NULL AND api_key != '') AS has_key FROM llm_providers ORDER BY name")
+		"SELECT name, enabled FROM providers ORDER BY name")
 	if err != nil {
 		fmt.Printf("    (could not query providers: %s)\n", err)
 		return
@@ -242,31 +195,27 @@ func checkDBProviders(db *sql.DB) {
 
 	found := false
 	for rows.Next() {
-		var name, displayName string
-		var enabled, hasKey bool
-		if err := rows.Scan(&name, &displayName, &enabled, &hasKey); err != nil {
+		var name string
+		var enabled bool
+		if err := rows.Scan(&name, &enabled); err != nil {
 			continue
 		}
+		status := "disabled"
+		if enabled {
+			status = "enabled"
+		}
+		fmt.Printf("    %-12s %s\n", name+":", status)
 		found = true
-		status := "enabled"
-		if !enabled {
-			status = "disabled"
-		}
-		if !hasKey {
-			status += " (no API key)"
-		}
-		fmt.Printf("    %-16s %s\n", displayName+":", status)
 	}
 	if !found {
-		fmt.Println("    (none configured in database)")
+		fmt.Println("    (none configured)")
 	}
 }
 
 func checkBinary(name string) {
-	path, err := exec.LookPath(name)
-	if err != nil {
-		fmt.Printf("    %-12s NOT FOUND\n", name+":")
+	if _, err := exec.LookPath(name); err == nil {
+		fmt.Printf("    %-12s found\n", name+":")
 	} else {
-		fmt.Printf("    %-12s %s\n", name+":", path)
+		fmt.Printf("    %-12s missing\n", name+":")
 	}
 }
