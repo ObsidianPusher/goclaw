@@ -37,6 +37,27 @@ func TestBuildFTSTrigramQuery_NormalizesInput(t *testing.T) {
 	}
 }
 
+func TestPrepareMemorySearchQuery_StripsPathSyntax(t *testing.T) {
+	got := prepareMemorySearchQuery("dav/a/video WebDAV 路径 目录")
+	want := "dav a video webdav 路径 目录"
+	if got != want {
+		t.Fatalf("prepareMemorySearchQuery = %q, want %q", got, want)
+	}
+}
+
+func TestBuildFTSQuery_SafeForPathLikeInput(t *testing.T) {
+	got := buildFTSQuery("dav/a/video WebDAV 路径 目录")
+	if got == "" {
+		t.Fatal("buildFTSQuery returned empty")
+	}
+	if strings.Contains(got, "/") {
+		t.Fatalf("buildFTSQuery should remove path separators, got %q", got)
+	}
+	if !strings.Contains(got, "dav") || !strings.Contains(got, "video") {
+		t.Fatalf("buildFTSQuery should keep useful tokens, got %q", got)
+	}
+}
+
 func TestTokenizeMemorySearchText_SplitsChineseAndLatin(t *testing.T) {
 	got := tokenizeMemorySearchText("用户决定继续全仓持有黄金ETF")
 	wantContains := []string{"用户", "决定", "继续", "全仓", "持有", "黄金", "etf"}
@@ -303,4 +324,3 @@ func TestSQLiteMemoryDocuments_AreTenantGlobal(t *testing.T) {
 		t.Fatalf("Search path = %q, want memory/shared.md", results[0].Path)
 	}
 }
-

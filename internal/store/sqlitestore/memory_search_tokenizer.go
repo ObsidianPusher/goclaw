@@ -100,6 +100,38 @@ func tokenizeMemorySearchText(text string) []string {
 	return filterMemorySearchTokens(tokens)
 }
 
+// prepareMemorySearchQuery normalizes free-form search input before tokenization.
+// It strips path/query punctuation and collapses separators so a value like
+// "dav/a/video WebDAV 路径 目录" becomes searchable tokens rather than raw FTS
+// syntax that can break on "/" or other punctuation.
+func prepareMemorySearchQuery(text string) string {
+	text = normalizeMemorySearchInput(text)
+	if text == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	lastSpace := false
+	for _, r := range text {
+		switch {
+		case unicode.IsLetter(r), unicode.IsDigit(r), unicode.Is(unicode.Han, r):
+			b.WriteRune(r)
+			lastSpace = false
+		case unicode.IsSpace(r):
+			if !lastSpace {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+		default:
+			if !lastSpace {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func buildMemoryFTSIndexText(text string) string {
 	tokens := tokenizeMemorySearchText(text)
 	if len(tokens) == 0 {
@@ -109,7 +141,7 @@ func buildMemoryFTSIndexText(text string) string {
 }
 
 func buildFTSQuery(query string) string {
-	tokens := tokenizeMemorySearchText(query)
+	tokens := tokenizeMemorySearchText(prepareMemorySearchQuery(query))
 	if len(tokens) == 0 {
 		return ""
 	}
@@ -134,7 +166,7 @@ func buildFTSQuery(query string) string {
 }
 
 func buildFTSTrigramQuery(query string) string {
-	q := normalizeMemorySearchInput(query)
+	q := prepareMemorySearchQuery(query)
 	if q == "" {
 		return ""
 	}
@@ -301,4 +333,3 @@ func nextRune(runes []rune, idx int) rune {
 func isCJKRune(r rune) bool {
 	return unicode.Is(unicode.Han, r)
 }
-
