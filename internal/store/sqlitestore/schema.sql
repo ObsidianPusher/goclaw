@@ -355,7 +355,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_precise USING fts5(
     text,
     start_line UNINDEXED,
     end_line UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
+    tokenize = 'unicode61'
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(

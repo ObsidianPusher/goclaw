@@ -12,16 +12,11 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// SkillSearchTool implements the skill_search tool with BM25 search
-// and optional hybrid search (BM25 + embedding).
+// SkillSearchTool implements the skill_search tool with BM25 search.
 type SkillSearchTool struct {
 	index       *skills.Index
 	loader      *skills.Loader
 	lastVersion int64 // tracks loader version for lazy rebuild
-
-	// Optional: embedding-based search
-	embSearcher store.EmbeddingSkillSearcher
-	embProvider store.EmbeddingProvider
 
 	// Optional: per-agent skill access filtering.
 	// When set, search results are filtered to only include skills
@@ -35,12 +30,6 @@ func NewSkillSearchTool(loader *skills.Loader) *SkillSearchTool {
 	t := &SkillSearchTool{index: idx, loader: loader}
 	t.rebuildIndex(context.Background())
 	return t
-}
-
-// SetEmbeddingSearcher enables hybrid search by providing a vector search backend.
-func (t *SkillSearchTool) SetEmbeddingSearcher(searcher store.EmbeddingSkillSearcher, provider store.EmbeddingProvider) {
-	t.embSearcher = searcher
-	t.embProvider = provider
 }
 
 // SetSkillAccessStore enables per-agent skill filtering on search results.
@@ -76,7 +65,7 @@ func (t *SkillSearchTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"query": map[string]any{
 				"type":        "string",
-				"description": "Search keywords to find relevant skills (use English keywords)",
+				"description": "Search keywords to find relevant skills",
 			},
 			"max_results": map[string]any{
 				"type":        "integer",
@@ -98,30 +87,16 @@ func (t *SkillSearchTool) Execute(ctx context.Context, args map[string]any) *Res
 		maxResults = int(mr)
 	}
 
-	// Lazy rebuild: check if skills changed since last index build
 	t.ensureIndex(ctx)
 
-	// BM25 search (always available)
-	bm25Results := t.index.Search(query, maxResults*2)
-
-	// If embedding searcher is available, run hybrid search
-	var results []skills.SkillSearchResult
-	if t.embSearcher != nil && t.embProvider != nil {
-		results = t.hybridSearch(ctx, query, bm25Results, maxResults)
-	} else {
-		// BM25-only: truncate to maxResults
-		if len(bm25Results) > maxResults {
-			bm25Results = bm25Results[:maxResults]
-		}
-		results = bm25Results
+	results := t.index.Search(query, maxResults*2)
+	if len(results) > maxResults {
+		results = results[:maxResults]
 	}
 
-	// Per-agent filtering: if SkillAccessStore is set, restrict results
-	// to skills accessible to the calling agent.
 	results = t.filterByAccess(ctx, results)
 
-	slog.Info("skill_search executed", "query", query, "results", len(results),
-		"hybrid", t.embSearcher != nil)
+	slog.Info("skill_search executed", "query", query, "results", len(results))
 
 	if len(results) == 0 {
 		return NewResult(fmt.Sprintf("No skills found matching: %s", query))
@@ -132,7 +107,6 @@ func (t *SkillSearchTool) Execute(ctx context.Context, args map[string]any) *Res
 		"count":   len(results),
 	}, "", "  ")
 
-	// Include explicit next-step instruction in the result so the model follows through.
 	instruction := fmt.Sprintf(
 		"\n\nACTION REQUIRED: Call use_skill with name \"%s\", then read_file with path \"%s\" to read the skill instructions, then follow them.",
 		results[0].Name, results[0].Location,
@@ -161,7 +135,6 @@ func (t *SkillSearchTool) filterByAccess(ctx context.Context, results []skills.S
 	for _, s := range accessible {
 		allowed[s.Slug] = struct{}{}
 	}
-	// Filesystem skills (source != "managed") are always allowed
 	filtered := make([]skills.SkillSearchResult, 0, len(results))
 	for _, r := range results {
 		if r.Source != "managed" {
@@ -173,102 +146,4 @@ func (t *SkillSearchTool) filterByAccess(ctx context.Context, results []skills.S
 		}
 	}
 	return filtered
-}
-
-// hybridSearch merges BM25 and embedding results with weighted scoring.
-// Weights: BM25 0.3, vector 0.7 (same as memory hybrid search).
-func (t *SkillSearchTool) hybridSearch(ctx context.Context, query string, bm25Results []skills.SkillSearchResult, maxResults int) []skills.SkillSearchResult {
-	// Generate query embedding
-	embeddings, err := t.embProvider.Embed(ctx, []string{query})
-	if err != nil || len(embeddings) == 0 || len(embeddings[0]) == 0 {
-		slog.Warn("skill_search embedding failed, falling back to BM25", "error", err)
-		if len(bm25Results) > maxResults {
-			bm25Results = bm25Results[:maxResults]
-		}
-		return bm25Results
-	}
-
-	// Vector search
-	vecResults, err := t.embSearcher.SearchByEmbedding(ctx, embeddings[0], maxResults*2)
-	if err != nil {
-		slog.Warn("skill_search vector search failed, falling back to BM25", "error", err)
-		if len(bm25Results) > maxResults {
-			bm25Results = bm25Results[:maxResults]
-		}
-		return bm25Results
-	}
-
-	// Merge: normalize weights when one channel has no results
-	textW, vecW := 0.3, 0.7
-	if len(bm25Results) == 0 && len(vecResults) > 0 {
-		textW, vecW = 0, 1.0
-	} else if len(vecResults) == 0 && len(bm25Results) > 0 {
-		textW, vecW = 1.0, 0
-	}
-
-	// Deduplicate by skill name, accumulate scores
-	type merged struct {
-		result skills.SkillSearchResult
-		score  float64
-	}
-	seen := make(map[string]*merged)
-
-	// Normalize BM25 scores to 0-1 range
-	var maxBM25 float64
-	for _, r := range bm25Results {
-		if r.Score > maxBM25 {
-			maxBM25 = r.Score
-		}
-	}
-
-	for _, r := range bm25Results {
-		normalizedScore := r.Score
-		if maxBM25 > 0 {
-			normalizedScore = r.Score / maxBM25
-		}
-		if existing, ok := seen[r.Name]; ok {
-			existing.score += normalizedScore * textW
-		} else {
-			seen[r.Name] = &merged{result: r, score: normalizedScore * textW}
-		}
-	}
-
-	for _, r := range vecResults {
-		if existing, ok := seen[r.Name]; ok {
-			existing.score += r.Score * vecW
-		} else {
-			seen[r.Name] = &merged{
-				result: skills.SkillSearchResult{
-					Name:        r.Name,
-					Slug:        r.Slug,
-					Description: r.Description,
-					Location:    r.Path,
-					Source:      "managed",
-					Score:       0,
-				},
-				score: r.Score * vecW,
-			}
-		}
-	}
-
-	// Collect and sort
-	results := make([]skills.SkillSearchResult, 0, len(seen))
-	for _, m := range seen {
-		m.result.Score = m.score
-		results = append(results, m.result)
-	}
-
-	// Sort descending by score
-	for i := 0; i < len(results); i++ {
-		for j := i + 1; j < len(results); j++ {
-			if results[j].Score > results[i].Score {
-				results[i], results[j] = results[j], results[i]
-			}
-		}
-	}
-
-	if len(results) > maxResults {
-		results = results[:maxResults]
-	}
-	return results
 }

@@ -385,7 +385,7 @@ func (w *EnrichWorker) processChunk(ctx context.Context, items []eventbus.VaultD
 		results = append(results, enriched{payload: p.payload, summary: p.summary, title: p.title})
 	}
 
-	// Phase 2 — Embed: update summary + embed per doc.
+	// Phase 2 — Update summary per doc.
 	// Idempotent for media/document: if content hash and synthesized summary
 	// are unchanged AND non-empty, skip the DB write + embedding call. Text
 	// docs still re-embed every tick since their summary is LLM-generated.
@@ -403,7 +403,13 @@ func (w *EnrichWorker) processChunk(ctx context.Context, items []eventbus.VaultD
 			embedded = append(embedded, r)
 			continue
 		}
-		if err := w.vault.UpdateSummaryAndReembed(ctx, r.payload.TenantID, r.payload.DocID, r.summary); err != nil {
+		doc, err := w.vault.GetDocumentByID(ctx, r.payload.TenantID, r.payload.DocID)
+		if err != nil {
+			slog.Warn("vault.enrich: fetch_document_for_update", "doc", r.payload.DocID, "err", err)
+			continue
+		}
+		doc.Summary = r.summary
+		if err := w.vault.UpsertDocument(ctx, doc); err != nil {
 			slog.Warn("vault.enrich: update_summary", "doc", r.payload.DocID, "err", err)
 			continue
 		}

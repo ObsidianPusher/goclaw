@@ -518,7 +518,7 @@ CREATE INDEX IF NOT EXISTS idx_vault_docs_team_chat ON vault_documents(team_id, 
     text,
     start_line UNINDEXED,
     end_line UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
+    tokenize = 'unicode61'
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(
     tenant_id UNINDEXED,
@@ -545,7 +545,7 @@ CREATE VIRTUAL TABLE memory_chunks_fts_precise USING fts5(
     text,
     start_line UNINDEXED,
     end_line UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
+    tokenize = 'unicode61'
 );
 CREATE VIRTUAL TABLE memory_chunks_fts_trigram USING fts5(
     tenant_id UNINDEXED,
@@ -597,7 +597,7 @@ CREATE VIRTUAL TABLE memory_chunks_fts_precise USING fts5(
     text,
     start_line UNINDEXED,
     end_line UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
+    tokenize = 'unicode61'
 );
 CREATE VIRTUAL TABLE memory_chunks_fts_trigram USING fts5(
     tenant_id UNINDEXED,
@@ -983,7 +983,7 @@ SELECT
     text,
     start_line UNINDEXED,
     end_line UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
+    tokenize = 'unicode61'
 )`},
 		{name: "memory_chunks_fts_trigram", ddl: `CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts_trigram USING fts5(
     tenant_id UNINDEXED,

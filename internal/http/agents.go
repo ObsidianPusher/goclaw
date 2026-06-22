@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -27,6 +26,7 @@ import (
 // AgentsHandler handles agent CRUD and sharing endpoints.
 type AgentsHandler struct {
 	agents           store.AgentStore
+	sessions         store.SessionStore
 	providers        store.ProviderStore
 	providerReg      *providers.Registry
 	db               *sql.DB
@@ -41,7 +41,7 @@ type AgentsHandler struct {
 	teamStore        store.TeamStore           // for system prompt preview team context (nil = skip)
 	agentLinkStore   store.AgentLinkStore      // for system prompt preview delegation targets (nil = skip)
 	mcpStore         store.MCPServerStore      // for system prompt preview WebDAV mounts (nil = skip)
-	defaultWorkspace string                    // default workspace path template (e.g. "~/.goclaw/workspace")
+	defaultWorkspace string                    // resolved workspace root from config
 	dataDir          string                    // resolved data directory (e.g. "~/.goclaw/data") — for team workspace export
 	msgBus           *bus.MessageBus           // for cache invalidation events (nil = no events)
 	summoner         *AgentSummoner            // LLM-based agent setup (nil = disabled)
@@ -50,9 +50,10 @@ type AgentsHandler struct {
 
 // NewAgentsHandler creates a handler for agent management endpoints.
 // isOwner is a function that checks if a user ID is in GOCLAW_OWNER_IDS (nil = disabled).
-func NewAgentsHandler(agents store.AgentStore, providers store.ProviderStore, providerReg *providers.Registry, db *sql.DB, tracing store.TracingStore, defaultWorkspace string, msgBus *bus.MessageBus, summoner *AgentSummoner, isOwner func(string) bool) *AgentsHandler {
+func NewAgentsHandler(agents store.AgentStore, sessions store.SessionStore, providers store.ProviderStore, providerReg *providers.Registry, db *sql.DB, tracing store.TracingStore, defaultWorkspace string, msgBus *bus.MessageBus, summoner *AgentSummoner, isOwner func(string) bool) *AgentsHandler {
 	return &AgentsHandler{
 		agents:           agents,
+		sessions:         sessions,
 		providers:        providers,
 		providerReg:      providerReg,
 		db:               db,
@@ -132,6 +133,97 @@ func (h *AgentsHandler) emitCacheInvalidate(kind, key string) {
 		Name:    protocol.EventCacheInvalidate,
 		Payload: bus.CacheInvalidatePayload{Kind: kind, Key: key},
 	})
+}
+
+func (h *AgentsHandler) effectiveWorkspace(agentKey string) string {
+	return config.AgentWorkspace(h.defaultWorkspace, agentKey)
+}
+
+type agentWorkspaceProfileSyncer interface {
+	UpdateUserProfileWorkspacePrefix(ctx context.Context, agentID uuid.UUID, oldRoot, newRoot string) (int, error)
+}
+
+func (h *AgentsHandler) syncWorkspaceRoot(ctx context.Context, workspace string) (int, error) {
+	workspace = config.NormalizeWorkspacePath(workspace)
+	if workspace == "" {
+		return 0, fmt.Errorf("workspace is required")
+	}
+	if !store.IsCrossTenant(ctx) {
+		ctx = store.WithCrossTenant(ctx)
+	}
+	agents, err := h.agents.List(ctx, "")
+	if err != nil {
+		return 0, fmt.Errorf("list agents: %w", err)
+	}
+	updated := 0
+	for _, ag := range agents {
+		oldPath := config.NormalizeWorkspacePath(ag.Workspace)
+		newPath := config.AgentWorkspace(workspace, ag.AgentKey)
+		if newPath == "" || oldPath == newPath {
+			continue
+		}
+		if profileStore, ok := h.agents.(agentWorkspaceProfileSyncer); ok && oldPath != "" {
+			if _, err := profileStore.UpdateUserProfileWorkspacePrefix(ctx, ag.ID, oldPath, newPath); err != nil {
+				slog.Warn("agents.sync_workspace: profile sync failed", "agent", ag.AgentKey, "error", err)
+			}
+		}
+		if err := h.agents.Update(ctx, ag.ID, map[string]any{"workspace": newPath}); err != nil {
+			slog.Warn("agents.sync_workspace: update failed", "agent", ag.AgentKey, "error", err)
+			continue
+		}
+		if h.sessions != nil && oldPath != "" {
+			if _, err := h.syncAgentSessionWorkspace(ctx, ag, oldPath, newPath); err != nil {
+				slog.Warn("agents.sync_workspace: session sync failed", "agent", ag.AgentKey, "error", err)
+			}
+		}
+		h.emitCacheInvalidate(bus.CacheKindAgent, ag.AgentKey)
+		h.emitCacheInvalidate(bus.CacheKindUserWorkspace, "")
+		updated++
+	}
+	slog.Info("agents.sync_workspace: completed", "updated", updated, "total", len(agents), "workspace", workspace)
+	return updated, nil
+}
+
+func (h *AgentsHandler) syncAgentSessionWorkspace(ctx context.Context, ag store.AgentData, oldRoot, newRoot string) (int, error) {
+	oldRoot = config.NormalizeWorkspacePath(oldRoot)
+	newRoot = config.NormalizeWorkspacePath(newRoot)
+	if h.sessions == nil || ag.AgentKey == "" || oldRoot == "" || newRoot == "" || oldRoot == newRoot {
+		return 0, nil
+	}
+	sessList := h.sessions.List(ctx, ag.AgentKey)
+	updated := 0
+	for _, sess := range sessList {
+		data := h.sessions.Get(ctx, sess.Key)
+		if data == nil {
+			continue
+		}
+		current := ""
+		if data.Metadata != nil {
+			current = config.NormalizeWorkspacePath(data.Metadata[store.SessionMetadataKeyWorkspacePath])
+		}
+		next := current
+		if current != "" && strings.HasPrefix(current, oldRoot) {
+			next = config.NormalizeWorkspacePath(newRoot + strings.TrimPrefix(current, oldRoot))
+		}
+		if next == "" || next == current {
+			continue
+		}
+		if data.Metadata == nil {
+			data.Metadata = map[string]string{}
+		}
+		data.Metadata[store.SessionMetadataKeyWorkspacePath] = next
+		if err := h.sessions.Save(ctx, sess.Key); err != nil {
+			slog.Warn("agents.sync_workspace: session save failed", "agent", ag.AgentKey, "session", sess.Key, "error", err)
+			continue
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// SyncWorkspaceRoot exposes the workspace resync logic for startup/bootstrap use.
+func (h *AgentsHandler) SyncWorkspaceRoot(ctx context.Context, workspace string) (int, error) {
+	return h.syncWorkspaceRoot(ctx, workspace)
 }
 
 // RegisterRoutes registers all agent management routes on the given mux.
@@ -264,7 +356,7 @@ func (h *AgentsHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		req.MaxToolIterations = config.DefaultMaxIterations
 	}
 	if req.Workspace == "" {
-		req.Workspace = fmt.Sprintf("%s/%s", h.defaultWorkspace, req.AgentKey)
+		req.Workspace = config.AgentWorkspace(h.defaultWorkspace, req.AgentKey)
 	}
 	req.RestrictToWorkspace = true
 
@@ -659,8 +751,6 @@ func (h *AgentsHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 // Body: {"workspace": "E:\\project\\workspace"}
 // Requires admin role.
 func (h *AgentsHandler) handleSyncWorkspace(w http.ResponseWriter, r *http.Request) {
-	tenantID := store.TenantIDFromContext(r.Context())
-
 	var req struct {
 		Workspace string `json:"workspace"`
 	}
@@ -672,43 +762,12 @@ func (h *AgentsHandler) handleSyncWorkspace(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, "workspace is required")
 		return
 	}
-	// Path sanity check: reject traversal attempts
-	if strings.Contains(req.Workspace, "..") {
-		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, "workspace path cannot contain '..'")
-		return
-	}
-
-	// List all agents (empty ownerID = all agents)
-	agents, err := h.agents.List(r.Context(), "")
+	updated, err := h.syncWorkspaceRoot(r.Context(), req.Workspace)
 	if err != nil {
-		slog.Error("agents.sync_workspace: list failed", "error", err)
-		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, "failed to list agents")
+		slog.Error("agents.sync_workspace", "error", err)
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, "failed to sync workspace")
 		return
 	}
-
-	// Update each agent's workspace to use the new root
-	newWorkspace := config.ExpandHome(req.Workspace)
-	var updated int
-	for _, ag := range agents {
-		// Skip agents from other tenants
-		if ag.TenantID != tenantID {
-			continue
-		}
-		// Build new workspace path: {newWorkspace}/{agentKey}
-		newPath := filepath.Join(newWorkspace, ag.AgentKey)
-		if ag.Workspace == newPath {
-			continue // already using correct path
-		}
-		// Use Update with map[string]any
-		if err := h.agents.Update(r.Context(), ag.ID, map[string]any{"workspace": newPath}); err != nil {
-			slog.Warn("agents.sync_workspace: update failed", "agent", ag.AgentKey, "error", err)
-			continue
-		}
-		h.emitCacheInvalidate(bus.CacheKindAgent, ag.AgentKey)
-		updated++
-	}
-
-	slog.Info("agents.sync_workspace: completed", "updated", updated, "total", len(agents), "workspace", newWorkspace)
 	emitAudit(h.msgBus, r, "agents.workspace_synced", "updated", strconv.Itoa(updated))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "updated": updated})
 }

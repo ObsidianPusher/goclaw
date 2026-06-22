@@ -584,7 +584,7 @@
   "workspace": {
     "title": "Workspace",
     "workspacePath": "Workspace Path",
-    "workspacePathHint": "Automatically assigned when the agent is created. Per-user subdirectories are created at runtime.",
+    "workspacePathHint": "Synced from config at startup. Per-user subdirectories are created on demand at runtime.",
     "noWorkspace": "No workspace configured",
     "restrictToWorkspace": "Restrict to Workspace",
     "restrictToWorkspaceHint": "Confine file access strictly within the workspace path."

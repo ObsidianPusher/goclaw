@@ -1,3 +1,5 @@
+//go:build postgres
+
 package http
 
 import (
@@ -265,7 +267,7 @@ func (h *AgentsHandler) importUserOverrides(ctx context.Context, ag *store.Agent
 }
 
 func (h *AgentsHandler) importWorkspace(ctx context.Context, ag *store.AgentData, arc *importArchive, summary *ImportSummary, progressFn func(ProgressEvent)) {
-	wsPath := config.ExpandHome(fmt.Sprintf("%s/%s", h.defaultWorkspace, ag.AgentKey))
+	wsPath := config.AgentWorkspace(h.defaultWorkspace, ag.AgentKey)
 	imported, wsErr := extractWorkspaceFiles(wsPath, arc.workspaceFiles, false)
 	if wsErr != nil {
 		slog.Warn("import: workspace extraction failed", "path", wsPath, "error", wsErr)

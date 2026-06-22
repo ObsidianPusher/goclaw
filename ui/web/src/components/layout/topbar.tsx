@@ -5,7 +5,7 @@ import { useUiStore } from "@/stores/use-ui-store";
 import { useAuthStore } from "@/stores/use-auth-store";
 import { useTenants } from "@/hooks/use-tenants";
 import { useIsTablet } from "@/hooks/use-media-query";
-import { useEmbeddingStatus } from "@/hooks/use-embedding-status";
+import { useProviders } from "@/pages/providers/hooks/use-providers";
 
 import { ROUTES, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, TIMEZONE_OPTIONS, LOCAL_STORAGE_KEYS, type Language } from "@/lib/constants";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -33,10 +33,11 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
   const setMobileSidebarOpen = useUiStore((s) => s.setMobileSidebarOpen);
   const isMobile = useIsTablet();
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const { status: embStatus } = useEmbeddingStatus();
+  const { providers, loading: providersLoading } = useProviders();
   const setSettingsOpen = onSettingsOpenChange;
   const role = useAuthStore((s) => s.role);
   const isAdmin = role === "admin" || role === "owner";
+  const hasConfiguredProviders = providers.length > 0;
 
   const handleSidebarToggle = isMobile
     ? () => setMobileSidebarOpen(true)
@@ -100,7 +101,11 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
             <Settings2 className="h-4 w-4" />
             <span
               className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ${
-                embStatus?.configured ? "bg-emerald-500" : "bg-amber-500"
+                providersLoading
+                  ? "bg-muted-foreground/40"
+                  : hasConfiguredProviders
+                    ? "bg-emerald-500"
+                    : "bg-amber-500"
               }`}
             />
           </button>

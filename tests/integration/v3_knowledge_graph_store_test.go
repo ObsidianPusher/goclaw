@@ -14,9 +14,7 @@ func newKGStore(t *testing.T) *pg.PGKnowledgeGraphStore {
 	t.Helper()
 	db := testDB(t)
 	pg.InitSqlx(db)
-	s := pg.NewPGKnowledgeGraphStore(db)
-	s.SetEmbeddingProvider(newMockEmbedProvider())
-	return s
+	return pg.NewPGKnowledgeGraphStore(db)
 }
 
 func makeEntity(agentID, userID, name, entityType string) *store.Entity {

@@ -63,7 +63,6 @@ func (m *mockMemoryStore) Search(_ context.Context, _ string, _, _ string, _ sto
 }
 func (m *mockMemoryStore) IndexDocument(_ context.Context, _, _, _ string) error { return nil }
 func (m *mockMemoryStore) IndexAll(_ context.Context, _, _ string) error         { return nil }
-func (m *mockMemoryStore) SetEmbeddingProvider(_ store.EmbeddingProvider)        {}
 func (m *mockMemoryStore) Close() error                                          { return nil }
 
 func memCtx(agentID uuid.UUID, userID string) context.Context {
@@ -426,5 +425,4 @@ func (s *searchMemoryStoreStub) IndexDocument(context.Context, string, string, s
 	return nil
 }
 func (s *searchMemoryStoreStub) IndexAll(context.Context, string, string) error { return nil }
-func (s *searchMemoryStoreStub) SetEmbeddingProvider(store.EmbeddingProvider)   {}
 func (s *searchMemoryStoreStub) Close() error                                   { return nil }

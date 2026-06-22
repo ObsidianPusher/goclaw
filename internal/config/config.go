@@ -244,21 +244,16 @@ type ContextPruningHardClear struct {
 	Placeholder string `json:"placeholder,omitempty"` // replacement text (default "[Old tool result content cleared]")
 }
 
-// MemoryConfig configures the agent memory system (SQLite + FTS5 + optional embeddings).
+// MemoryConfig configures the agent memory system (SQLite + FTS5).
 // Matching TS agents.defaults.memory.
 type MemoryConfig struct {
 	Enabled             *bool   `json:"enabled,omitempty"`                // default true (nil = enabled)
 	AutoInjectEnabled   *bool   `json:"auto_inject_enabled,omitempty"`    // default true (nil = enabled)
 	AutoInjectThreshold float64 `json:"auto_inject_threshold,omitempty"`  // default 0.3
 	AutoInjectMaxTokens int     `json:"auto_inject_max_tokens,omitempty"` // default 200
-	EmbeddingProvider   string  `json:"embedding_provider,omitempty"`     // legacy/compat only
-	EmbeddingModel      string  `json:"embedding_model,omitempty"`        // legacy/compat only
-	EmbeddingAPIBase    string  `json:"embedding_api_base,omitempty"`     // legacy/compat only
 	MaxResults          int     `json:"max_results,omitempty"`            // default 6
 	MaxChunkLen         int     `json:"max_chunk_len,omitempty"`          // default 1000
 	ChunkOverlap        int     `json:"chunk_overlap,omitempty"`          // overlap chars between chunks (default 200)
-	VectorWeight        float64 `json:"vector_weight,omitempty"`          // legacy/compat only
-	TextWeight          float64 `json:"text_weight,omitempty"`            // legacy/compat only
 	MinScore            float64 `json:"min_score,omitempty"`              // minimum relevance score (default 0.35)
 
 	// Dreaming configures the episodic → long-term consolidation worker.

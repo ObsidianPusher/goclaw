@@ -398,6 +398,64 @@ func (s *SQLiteAgentStore) UpdateUserProfileMetadata(ctx context.Context, agentI
 	return err
 }
 
+func (s *SQLiteAgentStore) UpdateUserProfileWorkspacePrefix(ctx context.Context, agentID uuid.UUID, oldRoot, newRoot string) (int, error) {
+	oldRoot = config.NormalizeWorkspacePath(oldRoot)
+	newRoot = config.NormalizeWorkspacePath(newRoot)
+	if oldRoot == "" || newRoot == "" {
+		return 0, nil
+	}
+	tClause, tArgs, err := scopeClause(ctx)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT user_id, workspace FROM user_agent_profiles WHERE agent_id = ?`+tClause,
+		append([]any{agentID}, tArgs...)...,
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	updated := 0
+	for rows.Next() {
+		var userID string
+		var workspace sql.NullString
+		if err := rows.Scan(&userID, &workspace); err != nil {
+			continue
+		}
+		current := ""
+		if workspace.Valid {
+			current = config.NormalizeWorkspacePath(workspace.String)
+		}
+		if current == "" {
+			current = config.AgentWorkspace(oldRoot, "")
+		}
+		if current == "" {
+			continue
+		}
+		next := current
+		if strings.HasPrefix(current, oldRoot) {
+			next = newRoot + strings.TrimPrefix(current, oldRoot)
+		}
+		if next == current {
+			continue
+		}
+		if !strings.HasPrefix(next, newRoot) {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE user_agent_profiles SET workspace = ? WHERE agent_id = ? AND user_id = ?`+tClause,
+			append([]any{next, agentID, userID}, tArgs...)...,
+		); err != nil {
+			slog.Warn("agent.workspace_profile_sync_failed", "agent", agentID, "user", userID, "error", err)
+			continue
+		}
+		updated++
+	}
+	return updated, rows.Err()
+}
+
 // --- User Overrides ---
 
 func (s *SQLiteAgentStore) GetUserOverride(ctx context.Context, agentID uuid.UUID, userID string) (*store.UserAgentOverrideData, error) {

@@ -74,9 +74,6 @@ type AgentLinkStore interface {
 	// SearchDelegateTargets performs FTS search over delegation targets.
 	SearchDelegateTargets(ctx context.Context, fromAgentID uuid.UUID, query string, limit int) ([]AgentLinkData, error)
 
-	// SearchDelegateTargetsByEmbedding performs vector similarity search over delegation targets.
-	SearchDelegateTargetsByEmbedding(ctx context.Context, fromAgentID uuid.UUID, embedding []float32, limit int) ([]AgentLinkData, error)
-
 	// DeleteTeamLinksForAgent removes all team-specific links involving an agent.
 	DeleteTeamLinksForAgent(ctx context.Context, teamID, agentID uuid.UUID) error
 }

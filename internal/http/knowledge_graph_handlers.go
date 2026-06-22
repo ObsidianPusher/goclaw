@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	kg "github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
@@ -176,47 +177,35 @@ func (h *KnowledgeGraphHandler) handleExtract(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	extractor := h.NewExtractor(r.Context(), body.Provider, body.Model, body.MinConf)
-	if extractor == nil {
+	ingest := h.NewUnifiedIngest(r.Context())
+	if ingest == nil || h.providerReg == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidProviderOrModel)})
 		return
 	}
-
-	result, err := extractor.Extract(r.Context(), body.Text)
+	p, err := h.providerReg.Get(r.Context(), body.Provider)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidProviderOrModel)})
+		return
+	}
+	entities, relations, merged, flagged, err := ingest.RunWithExtractor(r.Context(), kg.UnifiedKGIngestRequest{
+		AgentID:     agentID,
+		UserID:      body.UserID,
+		SourceType:  "knowledge_graph_extract",
+		SourceID:    "",
+		Text:        body.Text,
+		CreatedFrom: "api",
+	}, p, body.Model, body.MinConf)
 	if err != nil {
 		slog.Warn("kg.extract failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
-	// Ingest extracted entities and relations into the store
-	for i := range result.Entities {
-		result.Entities[i].AgentID = agentID
-		result.Entities[i].UserID = body.UserID
-	}
-	for i := range result.Relations {
-		result.Relations[i].AgentID = agentID
-		result.Relations[i].UserID = body.UserID
-	}
-
-	entityIDs, err := h.store.IngestExtraction(r.Context(), agentID, body.UserID, result.Entities, result.Relations)
-	if err != nil {
-		slog.Warn("kg.ingest_extraction failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
-	// Run inline dedup on newly upserted entities (best-effort)
-	var dedupMerged, dedupFlagged int
-	if len(entityIDs) > 0 {
-		dedupMerged, dedupFlagged, _ = h.store.DedupAfterExtraction(r.Context(), agentID, body.UserID, entityIDs)
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
-		"entities":       len(result.Entities),
-		"relations":      len(result.Relations),
-		"dedup_merged":   dedupMerged,
-		"dedup_flagged":  dedupFlagged,
+		"entities":      entities,
+		"relations":     relations,
+		"dedup_merged":  merged,
+		"dedup_flagged": flagged,
 	})
 }
 

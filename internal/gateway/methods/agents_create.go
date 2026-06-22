@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 
 	"github.com/google/uuid"
 
@@ -79,9 +78,9 @@ func (m *AgentsMethods) handleCreate(ctx context.Context, client *gateway.Client
 	// Resolve workspace
 	ws := params.Workspace
 	if ws == "" {
-		ws = filepath.Join(m.workspace, "agents", agentID)
+		ws = config.AgentWorkspace(m.workspace, agentID)
 	} else {
-		ws = config.ExpandHome(ws)
+		ws = config.NormalizeWorkspacePath(ws)
 	}
 
 	if m.agentStore != nil {

@@ -15,74 +15,11 @@ import (
 
 // PGAgentStore implements store.AgentStore backed by Postgres.
 type PGAgentStore struct {
-	db          *sql.DB
-	embProvider store.EmbeddingProvider // optional: for agent frontmatter embeddings
+	db *sql.DB
 }
 
 func NewPGAgentStore(db *sql.DB) *PGAgentStore {
 	return &PGAgentStore{db: db}
-}
-
-// SetEmbeddingProvider sets the embedding provider for agent frontmatter vectors.
-func (s *PGAgentStore) SetEmbeddingProvider(provider store.EmbeddingProvider) {
-	s.embProvider = provider
-}
-
-// generateAgentEmbedding creates an embedding for an agent's displayName+frontmatter and stores it.
-func (s *PGAgentStore) generateAgentEmbedding(ctx context.Context, agentID uuid.UUID, displayName, frontmatter string) {
-	if s.embProvider == nil || frontmatter == "" {
-		return
-	}
-	text := displayName
-	if frontmatter != "" {
-		text += ": " + frontmatter
-	}
-	embeddings, err := s.embProvider.Embed(ctx, []string{text})
-	if err != nil || len(embeddings) == 0 || len(embeddings[0]) == 0 {
-		slog.Warn("agent embedding generation failed", "agent", agentID, "error", err)
-		return
-	}
-	vecStr := vectorToString(embeddings[0])
-	if _, err := s.db.ExecContext(ctx, `UPDATE agents SET embedding = $1::vector WHERE id = $2`, vecStr, agentID); err != nil {
-		slog.Warn("agent embedding update failed", "agent", agentID, "error", err)
-	}
-}
-
-// BackfillAgentEmbeddings generates embeddings for all active agents that have frontmatter but no embedding.
-func (s *PGAgentStore) BackfillAgentEmbeddings(ctx context.Context) (int, error) {
-	if s.embProvider == nil {
-		return 0, nil
-	}
-	var pending []agentBackfillRow
-	if err := pkgSqlxDB.SelectContext(ctx, &pending,
-		`SELECT id, COALESCE(display_name, '') AS display_name, COALESCE(frontmatter, '') AS frontmatter
-		 FROM agents WHERE deleted_at IS NULL AND frontmatter IS NOT NULL AND frontmatter != '' AND embedding IS NULL`,
-	); err != nil {
-		return 0, err
-	}
-	if len(pending) == 0 {
-		return 0, nil
-	}
-
-	slog.Info("backfilling agent embeddings", "count", len(pending))
-	updated := 0
-	for _, ag := range pending {
-		text := ag.DisplayName
-		if ag.Frontmatter != "" {
-			text += ": " + ag.Frontmatter
-		}
-		embeddings, err := s.embProvider.Embed(ctx, []string{text})
-		if err != nil || len(embeddings) == 0 || len(embeddings[0]) == 0 {
-			continue
-		}
-		vecStr := vectorToString(embeddings[0])
-		if _, err := s.db.ExecContext(ctx, `UPDATE agents SET embedding = $1::vector WHERE id = $2`, vecStr, ag.ID); err != nil {
-			continue
-		}
-		updated++
-	}
-	slog.Info("agent embeddings backfill complete", "updated", updated)
-	return updated, nil
 }
 
 // agentSelectCols is the column list for all agent SELECT queries.
@@ -133,10 +70,6 @@ func (s *PGAgentStore) Create(ctx context.Context, agent *store.AgentData) error
 		return err
 	}
 
-	// Generate embedding for new agent with frontmatter
-	if agent.Frontmatter != "" && s.embProvider != nil {
-		go s.generateAgentEmbedding(context.Background(), agent.ID, agent.DisplayName, agent.Frontmatter)
-	}
 	return nil
 }
 
@@ -248,16 +181,6 @@ func (s *PGAgentStore) Update(ctx context.Context, id uuid.UUID, updates map[str
 		}
 	}
 
-	// Regenerate embedding when frontmatter changes
-	if _, hasFrontmatter := updates["frontmatter"]; hasFrontmatter && s.embProvider != nil {
-		bgCtx := store.WithTenantID(context.Background(), store.TenantIDFromContext(ctx))
-		go func() {
-			ag, agErr := s.GetByID(bgCtx, id)
-			if agErr == nil {
-				s.generateAgentEmbedding(bgCtx, id, ag.DisplayName, ag.Frontmatter)
-			}
-		}()
-	}
 	return nil
 }
 
@@ -633,4 +556,3 @@ func replaceIDX(s, replacement string) string {
 	}
 	return result.String()
 }
-

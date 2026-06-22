@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -17,9 +16,6 @@ import (
 type SQLiteTeamStore struct {
 	db *sql.DB
 }
-
-// SetEmbeddingProvider is a no-op for SQLite — vector search not supported.
-func (s *SQLiteTeamStore) SetEmbeddingProvider(_ store.EmbeddingProvider) {}
 
 func NewSQLiteTeamStore(db *sql.DB) *SQLiteTeamStore {
 	return &SQLiteTeamStore{db: db}

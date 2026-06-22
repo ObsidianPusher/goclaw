@@ -184,13 +184,6 @@ func (s *PGSkillStore) CreateSkillManaged(ctx context.Context, p store.SkillCrea
 	}
 
 	s.BumpVersion()
-	// Generate embedding asynchronously
-	desc := ""
-	if p.Description != nil {
-		desc = *p.Description
-	}
-	go s.generateEmbedding(context.Background(), p.Slug, p.Name, desc)
-
 	return returnedID, nil
 }
 

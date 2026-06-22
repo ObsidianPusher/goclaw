@@ -25,7 +25,6 @@ type ConsolidationDeps struct {
 	EventBus      eventbus.DomainEventBus
 	SystemConfigs store.SystemConfigStore // per-tenant provider config
 	Registry      *providers.Registry     // provider resolution
-	Extractor     EntityExtractor
 	AutoIngest    *knowledgegraph.AutoIngest
 	AlertDeps     bgalert.AlertDeps // for reporting non-retryable LLM errors
 	// AgentStore is optional: when present, the dreaming worker reads
@@ -48,19 +47,13 @@ func Register(deps ConsolidationDeps) func() {
 		alertDeps:     deps.AlertDeps,
 	}
 	semantic := &semanticWorker{
-		kgStore:    deps.KGStore,
-		extractor:  deps.Extractor,
 		autoIngest: deps.AutoIngest,
 		eventBus:   deps.EventBus,
 		alertDeps:  deps.AlertDeps,
 	}
-	dedup := &dedupWorker{
-		kgStore: deps.KGStore,
-	}
 
 	unsub1 := deps.EventBus.Subscribe(eventbus.EventSessionCompleted, episodic.Handle)
 	unsub2 := deps.EventBus.Subscribe(eventbus.EventEpisodicCreated, semantic.Handle)
-	unsub3 := deps.EventBus.Subscribe(eventbus.EventEntityUpserted, dedup.Handle)
 	var unsub4 func()
 	if deps.DreamingEnabled {
 		dreaming := &dreamingWorker{
@@ -98,7 +91,7 @@ func Register(deps ConsolidationDeps) func() {
 		}
 	}()
 
-	return func() { unsub1(); unsub2(); unsub3(); unsub4(); close(pruneStop) }
+	return func() { unsub1(); unsub2(); unsub4(); close(pruneStop) }
 }
 
 // summarizationPrompt for LLM session summarization.

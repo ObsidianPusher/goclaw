@@ -445,6 +445,17 @@ func (r *Router) InvalidateUserWorkspace(userID string) {
 	}
 }
 
+// InvalidateAllUserWorkspaces clears cached per-user workspaces across all loops.
+func (r *Router) InvalidateAllUserWorkspaces() {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, entry := range r.agents {
+		if loop, ok := entry.agent.(*Loop); ok {
+			loop.InvalidateAllUserWorkspaces()
+		}
+	}
+}
+
 // SessionKeyForRun returns the session key associated with a run ID, or "" if not found.
 func (r *Router) SessionKeyForRun(runID string) string {
 	val, ok := r.activeRuns.Load(runID)

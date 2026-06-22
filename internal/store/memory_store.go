@@ -28,36 +28,25 @@ type MemorySearchOptions struct {
 	MinScore     float64
 	Source       string // "memory", "sessions", ""
 	PathPrefix   string
-	VectorWeight float64 // deprecated, ignored by FTS5 search
-	TextWeight   float64 // deprecated, ignored by FTS5 search
 }
 
-// EmbeddingProvider generates vector embeddings for text.
-type EmbeddingProvider interface {
-	Name() string
-	Model() string
-	Embed(ctx context.Context, texts []string) ([][]float32, error)
-}
-
-// DocumentDetail provides full document info including chunk/embedding stats.
+// DocumentDetail provides full document info including chunk stats.
 type DocumentDetail struct {
 	Path          string `json:"path" db:"path"`
 	Content       string `json:"content" db:"content"`
 	Hash          string `json:"hash" db:"hash"`
 	UserID        string `json:"user_id,omitempty" db:"user_id"`
 	ChunkCount    int    `json:"chunk_count" db:"chunk_count"`
-	EmbeddedCount int    `json:"embedded_count" db:"embedded_count"`
 	CreatedAt     int64  `json:"created_at" db:"created_at"`
 	UpdatedAt     int64  `json:"updated_at" db:"updated_at"`
 }
 
 // ChunkInfo describes a single memory chunk.
 type ChunkInfo struct {
-	ID           string `json:"id" db:"id"`
-	StartLine    int    `json:"start_line" db:"start_line"`
-	EndLine      int    `json:"end_line" db:"end_line"`
-	TextPreview  string `json:"text_preview" db:"text_preview"`
-	HasEmbedding bool   `json:"has_embedding" db:"has_embedding"`
+	ID          string `json:"id" db:"id"`
+	StartLine   int    `json:"start_line" db:"start_line"`
+	EndLine     int    `json:"end_line" db:"end_line"`
+	TextPreview string `json:"text_preview" db:"text_preview"`
 }
 
 // MemoryStore manages memory documents and search.
@@ -80,7 +69,5 @@ type MemoryStore interface {
 	// Indexing
 	IndexDocument(ctx context.Context, agentID, userID, path string) error
 	IndexAll(ctx context.Context, agentID, userID string) error
-
-	SetEmbeddingProvider(provider EmbeddingProvider)
 	Close() error
 }

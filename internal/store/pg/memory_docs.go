@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -16,10 +15,9 @@ import (
 
 // PGMemoryStore implements store.MemoryStore backed by Postgres.
 type PGMemoryStore struct {
-	db       *sql.DB
-	provider store.EmbeddingProvider
-	mu       sync.RWMutex // protects cfg from concurrent read/write
-	cfg      PGMemoryConfig
+	db  *sql.DB
+	mu  sync.RWMutex // protects cfg from concurrent read/write
+	cfg PGMemoryConfig
 }
 
 // PGMemoryConfig configures the PG memory store.
@@ -194,97 +192,8 @@ func (s *PGMemoryStore) IndexDocument(ctx context.Context, agentID, userID, path
 		return nil
 	}
 
-	// Generate embeddings with cache
-	var embeddings [][]float32
-	if s.provider != nil {
-		providerName := s.provider.Name()
-		providerModel := s.provider.Model()
-
-		// Compute content hashes for all chunks
-		hashes := make([]string, len(chunks))
-		for i, c := range chunks {
-			hashes[i] = memory.ContentHash(c.Text)
-		}
-
-		// Batch lookup cached embeddings
-		cached, cacheErr := s.lookupEmbeddingCache(ctx, hashes, providerName, providerModel)
-		if cacheErr != nil {
-			slog.Warn("embedding cache lookup failed, falling back to full API call",
-				"path", path, "error", cacheErr)
-			cached = nil
-		}
-
-		// Determine which chunks need fresh embeddings
-		var uncachedIdxs []int
-		var uncachedTexts []string
-		for i, c := range chunks {
-			if cached != nil {
-				if _, ok := cached[hashes[i]]; ok {
-					continue
-				}
-			}
-			uncachedIdxs = append(uncachedIdxs, i)
-			uncachedTexts = append(uncachedTexts, c.Text)
-		}
-
-		if len(cached) > 0 {
-			slog.Debug("embedding cache hit",
-				"path", path, "cached", len(cached), "uncached", len(uncachedTexts))
-		}
-
-		// Call embedding API only for uncached texts
-		var freshEmbeddings [][]float32
-		if len(uncachedTexts) > 0 {
-			var embErr error
-			freshEmbeddings, embErr = s.provider.Embed(ctx, uncachedTexts)
-			if embErr != nil {
-				slog.Warn("memory embedding failed, storing chunks without vectors",
-					"path", path, "chunks", len(chunks), "error", embErr)
-			}
-		}
-
-		// Write fresh embeddings back to cache
-		if len(freshEmbeddings) > 0 {
-			if len(freshEmbeddings) != len(uncachedTexts) {
-				slog.Warn("embedding API returned mismatched count",
-					"expected", len(uncachedTexts), "got", len(freshEmbeddings))
-			}
-			var cacheEntries []embeddingCacheEntry
-			for j, emb := range freshEmbeddings {
-				if j < len(uncachedIdxs) {
-					cacheEntries = append(cacheEntries, embeddingCacheEntry{
-						Hash:      hashes[uncachedIdxs[j]],
-						Embedding: emb,
-					})
-				}
-			}
-			if writeErr := s.writeEmbeddingCache(ctx, cacheEntries, providerName, providerModel); writeErr != nil {
-				slog.Warn("embedding cache write failed", "path", path, "error", writeErr)
-			}
-		}
-
-		// Merge cached + fresh embeddings into final slice
-		if cached != nil || freshEmbeddings != nil {
-			embeddings = make([][]float32, len(chunks))
-			// Fill from cache
-			for i, h := range hashes {
-				if cached != nil {
-					if emb, ok := cached[h]; ok {
-						embeddings[i] = emb
-					}
-				}
-			}
-			// Fill from fresh
-			for j, idx := range uncachedIdxs {
-				if j < len(freshEmbeddings) {
-					embeddings[idx] = freshEmbeddings[j]
-				}
-			}
-		}
-	}
-
 	// Insert chunks
-	for i, tc := range chunks {
+	for _, tc := range chunks {
 		hash := memory.ContentHash(tc.Text)
 		chunkID := uuid.Must(uuid.NewV7())
 		now := time.Now()
@@ -294,22 +203,12 @@ func (s *PGMemoryStore) IndexDocument(ctx context.Context, agentID, userID, path
 			uid = &userID
 		}
 
-		if embeddings != nil && i < len(embeddings) && embeddings[i] != nil {
-			// Insert with embedding via raw SQL (pgvector)
-			s.db.ExecContext(ctx,
-				`INSERT INTO memory_chunks (id, agent_id, document_id, user_id, path, start_line, end_line, hash, text, embedding, tenant_id, updated_at)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector, $11, $12)`,
-				chunkID, aid, docID, uid, path, tc.StartLine, tc.EndLine, hash, tc.Text,
-				vectorToString(embeddings[i]), tid, now,
-			)
-		} else {
-			s.db.ExecContext(ctx,
-				`INSERT INTO memory_chunks (id, agent_id, document_id, user_id, path, start_line, end_line, hash, text, tenant_id, updated_at)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-				 ON CONFLICT DO NOTHING`,
-				chunkID, aid, docID, uid, path, tc.StartLine, tc.EndLine, hash, tc.Text, tid, now,
-			)
-		}
+		s.db.ExecContext(ctx,
+			`INSERT INTO memory_chunks (id, agent_id, document_id, user_id, path, start_line, end_line, hash, text, tenant_id, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 ON CONFLICT DO NOTHING`,
+			chunkID, aid, docID, uid, path, tc.StartLine, tc.EndLine, hash, tc.Text, tid, now,
+		)
 	}
 
 	return nil
@@ -324,10 +223,6 @@ func (s *PGMemoryStore) IndexAll(ctx context.Context, agentID, userID string) er
 		s.IndexDocument(ctx, agentID, doc.UserID, doc.Path)
 	}
 	return nil
-}
-
-func (s *PGMemoryStore) SetEmbeddingProvider(provider store.EmbeddingProvider) {
-	s.provider = provider
 }
 
 // UpdateChunkConfig updates chunk splitting parameters at runtime (e.g. after system config change).
@@ -347,63 +242,6 @@ func (s *PGMemoryStore) chunkConfig() (maxLen, overlap int) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg.MaxChunkLen, s.cfg.ChunkOverlap
-}
-
-// BackfillEmbeddings finds all chunks without embeddings and generates them.
-// Processes in batches to avoid memory spikes. Safe to call multiple times.
-func (s *PGMemoryStore) BackfillEmbeddings(ctx context.Context) (int, error) {
-	if s.provider == nil {
-		return 0, fmt.Errorf("no embedding provider configured")
-	}
-
-	const batchSize = 50
-	total := 0
-
-	for {
-		type backfillRow struct {
-			ID   uuid.UUID `db:"id"`
-			Text string    `db:"text"`
-		}
-		var chunks []backfillRow
-		if err := pkgSqlxDB.SelectContext(ctx, &chunks,
-			"SELECT id, text FROM memory_chunks WHERE embedding IS NULL ORDER BY id ASC LIMIT $1", batchSize); err != nil {
-			return total, fmt.Errorf("query chunks without embeddings: %w", err)
-		}
-
-		if len(chunks) == 0 {
-			break
-		}
-
-		texts := make([]string, len(chunks))
-		for i, c := range chunks {
-			texts[i] = c.Text
-		}
-
-		embeddings, err := s.provider.Embed(ctx, texts)
-		if err != nil {
-			return total, fmt.Errorf("generate embeddings: %w", err)
-		}
-
-		for i, chunk := range chunks {
-			if i >= len(embeddings) {
-				break
-			}
-			vecStr := vectorToString(embeddings[i])
-			if _, err := s.db.ExecContext(ctx,
-				"UPDATE memory_chunks SET embedding = $1::vector WHERE id = $2",
-				vecStr, chunk.ID,
-			); err != nil {
-				return total, fmt.Errorf("update chunk embedding id=%s: %w", chunk.ID, err)
-			}
-			total++
-		}
-
-		if len(chunks) < batchSize {
-			break
-		}
-	}
-
-	return total, nil
 }
 
 func (s *PGMemoryStore) Close() error { return nil }

@@ -5,9 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
-	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,17 +38,12 @@ func appendTeamFilter(q string, args []any, p int, teamID *string, teamIDs []str
 
 // PGVaultStore implements store.VaultStore backed by PostgreSQL.
 type PGVaultStore struct {
-	db          *sql.DB
-	embProvider store.EmbeddingProvider
+	db *sql.DB
 }
 
 // NewPGVaultStore creates a new PG-backed vault store.
 func NewPGVaultStore(db *sql.DB) *PGVaultStore {
 	return &PGVaultStore{db: db}
-}
-
-func (s *PGVaultStore) SetEmbeddingProvider(provider store.EmbeddingProvider) {
-	s.embProvider = provider
 }
 
 func (s *PGVaultStore) Close() error { return nil }
@@ -88,20 +82,6 @@ func (s *PGVaultStore) UpsertDocument(ctx context.Context, doc *store.VaultDocum
 	}
 
 	id := uuid.Must(uuid.NewV7())
-	var embStr *string
-	if s.embProvider != nil && doc.Summary != "" {
-		// Embed title + path + summary for richer vector search.
-		embedText := doc.Title + " " + doc.Path
-		if doc.Summary != "" {
-			embedText += " " + doc.Summary
-		}
-		vecs, embErr := s.embProvider.Embed(ctx, []string{embedText})
-		if embErr == nil && len(vecs) > 0 {
-			v := vectorToString(vecs[0])
-			embStr = &v
-		}
-	}
-
 	var teamID *uuid.UUID
 	if doc.TeamID != nil && *doc.TeamID != "" {
 		t, err := parseUUID(*doc.TeamID)
@@ -121,21 +101,20 @@ func (s *PGVaultStore) UpsertDocument(ctx context.Context, doc *store.VaultDocum
 
 	err = s.db.QueryRowContext(ctx, `
 		INSERT INTO vault_documents
-			(id, tenant_id, agent_id, team_id, chat_id, scope, custom_scope, path, title, doc_type, content_hash, summary, embedding, metadata, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
+			(id, tenant_id, agent_id, team_id, chat_id, scope, custom_scope, path, title, doc_type, content_hash, summary, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
 		ON CONFLICT (tenant_id, COALESCE(agent_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(team_id, '00000000-0000-0000-0000-000000000000'::uuid), scope, path) DO UPDATE SET
 			title        = EXCLUDED.title,
 			doc_type     = EXCLUDED.doc_type,
 			content_hash = EXCLUDED.content_hash,
 			summary      = EXCLUDED.summary,
-			embedding    = COALESCE(EXCLUDED.embedding, vault_documents.embedding),
 			metadata     = EXCLUDED.metadata,
 			chat_id      = COALESCE(EXCLUDED.chat_id, vault_documents.chat_id),
 			tenant_id    = EXCLUDED.tenant_id,
 			updated_at   = EXCLUDED.updated_at
 		RETURNING id`,
 		id, tid, aid, teamID, chatID, doc.Scope, doc.CustomScope, doc.Path, doc.Title, doc.DocType,
-		doc.ContentHash, doc.Summary, embStr, meta, now,
+		doc.ContentHash, doc.Summary, meta, now,
 	).Scan(&actualID)
 	if err != nil {
 		return fmt.Errorf("vault upsert document: %w", err)
@@ -437,10 +416,7 @@ func (s *PGVaultStore) UpdateHash(ctx context.Context, tenantID, id, newHash str
 	return err
 }
 
-// UpdateSummaryAndReembed updates summary and re-generates embedding from title+path+summary.
-// UpdateSummaryAndReembed and FindSimilarDocs moved to vault_documents_enrichment.go.
-
-// Search performs hybrid FTS + vector search on vault_documents.
+// Search performs FTS search on vault_documents.
 func (s *PGVaultStore) Search(ctx context.Context, opts store.VaultSearchOptions) ([]store.VaultSearchResult, error) {
 	tid, err := parseUUID(opts.TenantID)
 	if err != nil {
@@ -462,39 +438,20 @@ func (s *PGVaultStore) Search(ctx context.Context, opts store.VaultSearchOptions
 	}
 
 	// FTS search
-	ftsResults, err := s.ftsSearch(ctx, opts.Query, tid, aid, tf, cf, opts.Scope, opts.DocTypes, maxResults*2)
+	ftsResults, err := s.ftsSearch(ctx, opts.Query, tid, aid, tf, cf, opts.Scope, opts.DocTypes, maxResults)
 	if err != nil {
 		return nil, err
 	}
-
-	// Vector search if provider available
-	var vecResults []store.VaultSearchResult
-	if s.embProvider != nil {
-		vecs, embErr := s.embProvider.Embed(ctx, []string{opts.Query})
-		if embErr == nil && len(vecs) > 0 {
-			var vecErr error
-			vecResults, vecErr = s.vectorSearch(ctx, vecs[0], tid, aid, tf, cf, opts.Scope, opts.DocTypes, maxResults*2)
-			if vecErr != nil {
-				slog.Debug("vault.vector_search_fallback", "err", vecErr)
-				vecResults = nil
-			}
-		}
-	}
-
-	// Merge: FTS weight 0.4, vector weight 0.6
-	merged := s.mergeResults(ftsResults, vecResults, 0.4, 0.6, maxResults)
-
-	// Apply min score filter
 	if opts.MinScore > 0 {
 		var filtered []store.VaultSearchResult
-		for _, r := range merged {
+		for _, r := range ftsResults {
 			if r.Score >= opts.MinScore {
 				filtered = append(filtered, r)
 			}
 		}
 		return filtered, nil
 	}
-	return merged, nil
+	return ftsResults, nil
 }
 
 // searchTeamFilter holds pre-parsed team filter info for search sub-queries.
@@ -607,105 +564,10 @@ func (s *PGVaultStore) ftsSearch(ctx context.Context, query string, tenantID uui
 	return vaultSearchRowsToResults(scanned, "vault"), nil
 }
 
-func (s *PGVaultStore) vectorSearch(ctx context.Context, embedding []float32, tenantID uuid.UUID, agentID *uuid.UUID, tf searchTeamFilter, cf searchChatFilter, scope string, docTypes []string, limit int) ([]store.VaultSearchResult, error) {
-	vecStr := vectorToString(embedding)
-	q := `SELECT id, tenant_id, agent_id, team_id, chat_id, scope, custom_scope, path, path_basename, title, doc_type, content_hash, summary, metadata, created_at, updated_at,
-			1 - (embedding <=> $1) AS score
-		FROM vault_documents
-		WHERE tenant_id = $2 AND embedding IS NOT NULL`
-	args := []any{vecStr, tenantID}
-	p := 3
-
-	if agentID != nil {
-		q += fmt.Sprintf(" AND (agent_id = $%d OR agent_id IS NULL)", p)
-		args = append(args, *agentID)
-		p++
-	}
-
-	q, args, p = tf.append(q, args, p)
-	q, args, p = cf.append(q, args, p)
-
-	if scope != "" {
-		q += fmt.Sprintf(" AND scope = $%d", p)
-		args = append(args, scope)
-		p++
-	}
-	if len(docTypes) > 0 {
-		q += fmt.Sprintf(" AND doc_type = ANY($%d)", p)
-		args = append(args, pqStringArray(docTypes))
-		p++
-	}
-
-	q += fmt.Sprintf(" ORDER BY embedding <=> $1 LIMIT $%d", p)
-	args = append(args, limit)
-
-	var scanned []vaultSearchRow
-	if err := pkgSqlxDB.SelectContext(ctx, &scanned, q, args...); err != nil {
-		return nil, err
-	}
-	return vaultSearchRowsToResults(scanned, "vault"), nil
-}
-
-// vaultSearchRowsToResults converts a slice of vaultSearchRow to store.VaultSearchResult.
 func vaultSearchRowsToResults(rows []vaultSearchRow, source string) []store.VaultSearchResult {
-	results := make([]store.VaultSearchResult, 0, len(rows))
+	results := make([]store.VaultSearchResult, len(rows))
 	for i := range rows {
-		results = append(results, rows[i].toVaultSearchResult(source))
-	}
-	return results
-}
-
-// mergeResults combines FTS and vector results with weighted scoring.
-func (s *PGVaultStore) mergeResults(fts, vec []store.VaultSearchResult, ftsW, vecW float64, maxResults int) []store.VaultSearchResult {
-	seen := make(map[string]*store.VaultSearchResult)
-
-	// Normalize FTS scores
-	var maxFTS float64
-	for _, r := range fts {
-		if r.Score > maxFTS {
-			maxFTS = r.Score
-		}
-	}
-	for _, r := range fts {
-		norm := r.Score
-		if maxFTS > 0 {
-			norm = r.Score / maxFTS
-		}
-		r.Score = norm * ftsW
-		seen[r.Document.ID] = &r
-	}
-
-	// Normalize vector scores and merge
-	var maxVec float64
-	for _, r := range vec {
-		if r.Score > maxVec {
-			maxVec = r.Score
-		}
-	}
-	for _, r := range vec {
-		norm := r.Score
-		if maxVec > 0 {
-			norm = r.Score / maxVec
-		}
-		if existing, ok := seen[r.Document.ID]; ok {
-			existing.Score += norm * vecW
-		} else {
-			r.Score = norm * vecW
-			seen[r.Document.ID] = &r
-		}
-	}
-
-	// Collect and sort
-	results := make([]store.VaultSearchResult, 0, len(seen))
-	for _, r := range seen {
-		results = append(results, *r)
-	}
-	// Sort descending by score
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].Score > results[j].Score
-	})
-	if len(results) > maxResults {
-		results = results[:maxResults]
+		results[i] = rows[i].toVaultSearchResult(source)
 	}
 	return results
 }
@@ -842,4 +704,3 @@ func extractFolderNames(prefix string, deepPaths []string) []string {
 	sort.Strings(folders)
 	return folders
 }
-

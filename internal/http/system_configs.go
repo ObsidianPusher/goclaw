@@ -32,8 +32,6 @@ var providerRelatedKeys = map[string]bool{
 	"background.model":       true,
 	"agent.default_provider": true,
 	"agent.default_model":    true,
-	"embedding.provider":     true,
-	"embedding.model":        true,
 }
 
 // RegisterRoutes registers system config endpoints on the given mux.

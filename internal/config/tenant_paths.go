@@ -52,6 +52,21 @@ func TenantWorkspace(workspace string, tenantID uuid.UUID, tenantSlug string) st
 	return result
 }
 
+// AgentWorkspace returns the workspace root for a specific agent under the
+// configured workspace base. The base is normalized first so callers can pass
+// raw config values or already-resolved paths.
+func AgentWorkspace(workspace string, agentKey string) string {
+	workspace = NormalizeWorkspacePath(workspace)
+	agentKey = strings.TrimSpace(agentKey)
+	if workspace == "" {
+		return ""
+	}
+	if agentKey == "" {
+		return workspace
+	}
+	return NormalizeWorkspacePath(filepath.Join(workspace, agentKey))
+}
+
 // TenantTeamDir returns the team workspace directory for a tenant.
 func TenantTeamDir(dataDir string, tenantID uuid.UUID, tenantSlug string, teamID uuid.UUID) string {
 	return filepath.Join(TenantDataDir(dataDir, tenantID, tenantSlug), "teams", teamID.String())

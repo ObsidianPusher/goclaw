@@ -72,7 +72,7 @@ func (s *PGMemoryStore) ListAllDocuments(ctx context.Context, agentID string) ([
 	return result, nil
 }
 
-// GetDocumentDetail returns full document info with chunk and embedding counts.
+// GetDocumentDetail returns full document info with chunk count.
 func (s *PGMemoryStore) GetDocumentDetail(ctx context.Context, agentID, userID, path string) (*store.DocumentDetail, error) {
 	tid, err := requireTenantID(ctx)
 	if err != nil {
@@ -80,8 +80,7 @@ func (s *PGMemoryStore) GetDocumentDetail(ctx context.Context, agentID, userID, 
 	}
 
 	q := `SELECT d.path, d.content, d.hash, d.user_id, d.created_at, d.updated_at,
-			COUNT(c.id) AS chunk_count,
-			COUNT(c.embedding) AS embedded_count
+			COUNT(c.id) AS chunk_count
 		 FROM memory_documents d
 		 LEFT JOIN memory_chunks c ON c.document_id = d.id
 		 WHERE d.tenant_id = $1 AND d.path = $2
@@ -106,8 +105,7 @@ func (s *PGMemoryStore) ListChunks(ctx context.Context, agentID, userID, path st
 	}
 
 	q := `SELECT c.id, c.start_line, c.end_line,
-			c.text AS text_preview,
-			(c.embedding IS NOT NULL) AS has_embedding
+			c.text AS text_preview
 		 FROM memory_chunks c
 		 JOIN (
 			SELECT id, path

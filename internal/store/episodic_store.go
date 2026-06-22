@@ -45,8 +45,6 @@ type EpisodicSearchResult struct {
 type EpisodicSearchOptions struct {
 	MaxResults   int
 	MinScore     float64
-	VectorWeight float64
-	TextWeight   float64
 }
 
 // EpisodicStore manages Tier 2 episodic memory.
@@ -59,7 +57,7 @@ type EpisodicStore interface {
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, agentID, userID string, limit, offset int) ([]EpisodicSummary, error)
 
-	// Search (hybrid FTS + vector, returns L0 by default)
+	// Search (FTS, returns L0 by default)
 	Search(ctx context.Context, query string, agentID, userID string, opts EpisodicSearchOptions) ([]EpisodicSearchResult, error)
 
 	// Lifecycle
@@ -81,8 +79,5 @@ type EpisodicStore interface {
 	// Implementations must increment recall_count, fold `score` into the running
 	// average stored in recall_score, and set last_recalled_at=NOW().
 	RecordRecall(ctx context.Context, id string, score float64) error
-
-	// Embedding
-	SetEmbeddingProvider(provider EmbeddingProvider)
 	Close() error
 }

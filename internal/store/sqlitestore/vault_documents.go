@@ -42,7 +42,6 @@ func NewSQLiteVaultStore(db *sql.DB) *SQLiteVaultStore {
 	return &SQLiteVaultStore{db: db}
 }
 
-func (s *SQLiteVaultStore) SetEmbeddingProvider(_ store.EmbeddingProvider) {} // no-op
 func (s *SQLiteVaultStore) Close() error                                   { return nil }
 
 // UpsertDocument inserts or updates a vault document.

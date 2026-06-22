@@ -2,7 +2,6 @@ package consolidation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
-	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
@@ -114,8 +112,6 @@ func (m *mockEpisodicStore) MarkPromoted(_ context.Context, ids []string) error 
 	return nil
 }
 
-func (m *mockEpisodicStore) SetEmbeddingProvider(store.EmbeddingProvider) {}
-
 func (m *mockEpisodicStore) Close() error { return nil }
 
 // mockKGStore implements store.KnowledgeGraphStore for testing.
@@ -196,7 +192,6 @@ func (m *mockKGStore) ListEntitiesTemporal(context.Context, string, string, stor
 func (m *mockKGStore) SupersedeEntity(context.Context, *store.Entity, *store.Entity) error {
 	return nil
 }
-func (m *mockKGStore) SetEmbeddingProvider(store.EmbeddingProvider) {}
 func (m *mockKGStore) Close() error                                 { return nil }
 
 // mockMemoryStore implements store.MemoryStore for testing.
@@ -251,7 +246,6 @@ func (m *mockMemoryStore) Search(context.Context, string, string, string, store.
 	return nil, nil
 }
 func (m *mockMemoryStore) IndexAll(context.Context, string, string) error { return nil }
-func (m *mockMemoryStore) SetEmbeddingProvider(store.EmbeddingProvider)   {}
 func (m *mockMemoryStore) Close() error                                   { return nil }
 
 // mockSessionStore implements store.SessionCoreStore for testing.
@@ -484,203 +478,6 @@ func TestEpisodicWorkerHandle_NonUUIDTenantID(t *testing.T) {
 	}
 }
 
-// Test semantic worker
-
-func TestSemanticWorkerHandle_WithValidExtraction(t *testing.T) {
-	mockKG := &mockKGStore{}
-	mockExtractor := &mockExtractor{
-		result: &knowledgegraph.ExtractionResult{
-			Entities: []store.Entity{
-				{Name: "Entity1", EntityType: "Person"},
-				{Name: "Entity2", EntityType: "Organization"},
-			},
-			Relations: []store.Relation{
-				{SourceEntityID: "e1", TargetEntityID: "e2", RelationType: "works_at"},
-			},
-		},
-	}
-	mockEventBus := newMockDomainEventBus()
-
-	worker := &semanticWorker{
-		kgStore:   mockKG,
-		extractor: mockExtractor,
-		eventBus:  mockEventBus,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:     eventbus.EventEpisodicCreated,
-		TenantID: uuid.New().String(),
-		AgentID:  uuid.New().String(),
-		UserID:   "test-user",
-		Payload: &eventbus.EpisodicCreatedPayload{
-			EpisodicID: "ep-123",
-			Summary:    "Alice works at TechCorp",
-		},
-	}
-
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle failed: %v", err)
-	}
-
-	if len(mockKG.ingestedEntities) != 2 {
-		t.Errorf("Expected 2 ingested entities, got %d", len(mockKG.ingestedEntities))
-	}
-
-	// Should publish entity.upserted event
-	entityUpsertedCount := 0
-	for _, pub := range mockEventBus.published {
-		if pub.Type == eventbus.EventEntityUpserted {
-			entityUpsertedCount++
-		}
-	}
-	if entityUpsertedCount != 1 {
-		t.Errorf("Expected 1 entity.upserted event, got %d", entityUpsertedCount)
-	}
-}
-
-func TestSemanticWorkerHandle_NilExtractor(t *testing.T) {
-	worker := &semanticWorker{
-		extractor: nil,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEpisodicCreated,
-		Payload: &eventbus.EpisodicCreatedPayload{Summary: "test"},
-	}
-
-	// Should not error, just return nil
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle should not error with nil extractor: %v", err)
-	}
-}
-
-func TestSemanticWorkerHandle_InvalidPayload(t *testing.T) {
-	worker := &semanticWorker{}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEpisodicCreated,
-		Payload: &eventbus.EntityUpsertedPayload{}, // wrong payload type
-	}
-
-	err := worker.Handle(ctx, event)
-	if err == nil {
-		t.Fatal("Expected error for invalid payload type")
-	}
-}
-
-func TestSemanticWorkerHandle_ExtractionError(t *testing.T) {
-	mockKG := &mockKGStore{}
-	mockExtractor := &mockExtractor{
-		err: errors.New("extraction failed"),
-	}
-
-	worker := &semanticWorker{
-		kgStore:   mockKG,
-		extractor: mockExtractor,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEpisodicCreated,
-		Payload: &eventbus.EpisodicCreatedPayload{Summary: "test"},
-	}
-
-	// Should not propagate error (non-fatal in worker design)
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle should not propagate extraction error: %v", err)
-	}
-}
-
-// Test dedup worker
-
-func TestDedupWorkerHandle_ValidPayload(t *testing.T) {
-	mockKG := &mockKGStore{
-		dedupMerged:  2,
-		dedupFlagged: 1,
-	}
-
-	worker := &dedupWorker{
-		kgStore: mockKG,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEntityUpserted,
-		AgentID: "agent-123",
-		UserID:  "user-123",
-		Payload: &eventbus.EntityUpsertedPayload{
-			EntityIDs: []string{"e1", "e2", "e3"},
-		},
-	}
-
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle failed: %v", err)
-	}
-}
-
-func TestDedupWorkerHandle_EmptyEntityList(t *testing.T) {
-	mockKG := &mockKGStore{}
-
-	worker := &dedupWorker{
-		kgStore: mockKG,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEntityUpserted,
-		Payload: &eventbus.EntityUpsertedPayload{EntityIDs: []string{}},
-	}
-
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle failed: %v", err)
-	}
-}
-
-func TestDedupWorkerHandle_InvalidPayload(t *testing.T) {
-	worker := &dedupWorker{}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEntityUpserted,
-		Payload: &eventbus.EpisodicCreatedPayload{}, // wrong payload type
-	}
-
-	err := worker.Handle(ctx, event)
-	if err == nil {
-		t.Fatal("Expected error for invalid payload type")
-	}
-}
-
-func TestDedupWorkerHandle_DedupError(t *testing.T) {
-	mockKG := &mockKGStore{
-		dedupErr: errors.New("dedup failed"),
-	}
-
-	worker := &dedupWorker{
-		kgStore: mockKG,
-	}
-
-	ctx := context.Background()
-	event := eventbus.DomainEvent{
-		Type:    eventbus.EventEntityUpserted,
-		Payload: &eventbus.EntityUpsertedPayload{EntityIDs: []string{"e1"}},
-	}
-
-	// Should not propagate error (non-fatal)
-	err := worker.Handle(ctx, event)
-	if err != nil {
-		t.Fatalf("Handle should not propagate dedup error: %v", err)
-	}
-}
-
 // Test dreaming worker
 
 func TestDreamingWorkerHandle_BelowThreshold(t *testing.T) {
@@ -852,12 +649,6 @@ func TestRegister_WiresAllWorkers(t *testing.T) {
 	mockProvider := &mockProvider{
 		chatResp: &providers.ChatResponse{Content: "test"},
 	}
-	mockExtractor := &mockExtractor{
-		result: &knowledgegraph.ExtractionResult{
-			Entities:  []store.Entity{},
-			Relations: []store.Relation{},
-		},
-	}
 
 	deps := ConsolidationDeps{
 		EpisodicStore: mockEpisodic,
@@ -866,7 +657,6 @@ func TestRegister_WiresAllWorkers(t *testing.T) {
 		SessionStore:  mockSession,
 		EventBus:      mockEventBus,
 		Registry:      testRegistry(mockProvider),
-		Extractor:     mockExtractor,
 	}
 
 	cleanup := Register(deps)
@@ -905,6 +695,6 @@ func TestRegister_DreamingDisabledSkipsSubscription(t *testing.T) {
 	defer cleanup()
 
 	if got := len(mockEventBus.handlers[eventbus.EventEpisodicCreated]); got != 1 {
-		t.Fatalf("expected only semantic handler when dreaming disabled, got %d", got)
+		t.Fatalf("expected only episodic handler when dreaming disabled, got %d", got)
 	}
 }

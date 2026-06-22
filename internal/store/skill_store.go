@@ -25,7 +25,7 @@ type SkillInfo struct {
 	MissingDeps []string `json:"missing_deps,omitempty" db:"missing_deps"`
 }
 
-// SkillSearchResult is a scored skill returned from embedding search.
+// SkillSearchResult is a scored skill returned from keyword search.
 type SkillSearchResult struct {
 	Name        string  `json:"name" db:"name"`
 	Slug        string  `json:"slug" db:"slug"`
@@ -52,14 +52,6 @@ type SkillStore interface {
 // per-agent skill access filtering.
 type SkillAccessStore interface {
 	ListAccessible(ctx context.Context, agentID uuid.UUID, userID string) ([]SkillInfo, error)
-}
-
-// EmbeddingSkillSearcher is an optional interface for stores that support
-// vector-based skill search. PGSkillStore implements this; FileSkillStore does not.
-type EmbeddingSkillSearcher interface {
-	SearchByEmbedding(ctx context.Context, embedding []float32, limit int) ([]SkillSearchResult, error)
-	SetEmbeddingProvider(provider EmbeddingProvider)
-	BackfillSkillEmbeddings(ctx context.Context) (int, error)
 }
 
 // SkillCreateParams holds parameters for creating a managed skill.

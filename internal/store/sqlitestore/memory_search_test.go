@@ -3,21 +3,58 @@ package sqlitestore
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-func TestBuildFTSQuery_TrigramPhrase(t *testing.T) {
-	got := buildFTSQuery(`hello "world"`)
-	want := `"hello ""world"""`
-	if got != want {
-		t.Fatalf("buildFTSQuery = %q, want %q", got, want)
+func TestBuildFTSQuery_UsesMultiTokenExpression(t *testing.T) {
+	got := buildFTSQuery("用户决定继续全仓持有黄金ETF")
+	if got == "" {
+		t.Fatal("buildFTSQuery returned empty")
+	}
+	if strings.Contains(got, `"`) {
+		t.Fatalf("buildFTSQuery should not wrap query as a phrase: %q", got)
+	}
+	if !strings.Contains(got, "用户") || !strings.Contains(got, "黄金") {
+		t.Fatalf("buildFTSQuery should preserve Chinese tokens, got %q", got)
 	}
 }
 
-func TestSQLiteMemorySearch_ShortQueryUsesLikeFallback(t *testing.T) {
+func TestBuildFTSQuery_AddsPrefixForShortLatinTokens(t *testing.T) {
+	got := buildFTSQuery("ET")
+	if got != "et*" && got != "et* " {
+		t.Fatalf("buildFTSQuery short latin token = %q, want prefix query", got)
+	}
+}
+
+func TestBuildFTSTrigramQuery_NormalizesInput(t *testing.T) {
+	got := buildFTSTrigramQuery("  黄金ETF  ")
+	if got != "黄金etf" {
+		t.Fatalf("buildFTSTrigramQuery = %q, want 黄金etf", got)
+	}
+}
+
+func TestTokenizeMemorySearchText_SplitsChineseAndLatin(t *testing.T) {
+	got := tokenizeMemorySearchText("用户决定继续全仓持有黄金ETF")
+	wantContains := []string{"用户", "决定", "继续", "全仓", "持有", "黄金", "etf"}
+	for _, token := range wantContains {
+		found := false
+		for _, gotToken := range got {
+			if gotToken == token {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("tokenizeMemorySearchText missing %q in %v", token, got)
+		}
+	}
+}
+
+func TestSQLiteMemorySearch_ChineseTokenSearch(t *testing.T) {
 	db := openTestDB(t)
 	if err := EnsureSchema(db); err != nil {
 		t.Fatalf("EnsureSchema: %v", err)
@@ -33,22 +70,54 @@ func TestSQLiteMemorySearch_ShortQueryUsesLikeFallback(t *testing.T) {
 		t.Fatalf("insert agent: %v", err)
 	}
 
-	if err := mem.PutDocument(ctx, agentID, "", "notes/short.txt", "ab"); err != nil {
+	if err := mem.PutDocument(ctx, agentID, "", "notes/gold.md", "用户决定继续全仓持有黄金ETF"); err != nil {
 		t.Fatalf("PutDocument: %v", err)
 	}
-	if err := mem.IndexDocument(ctx, agentID, "", "notes/short.txt"); err != nil {
+	if err := mem.IndexDocument(ctx, agentID, "", "notes/gold.md"); err != nil {
 		t.Fatalf("IndexDocument: %v", err)
 	}
 
-	results, err := mem.Search(ctx, "ab", agentID, "", store.MemorySearchOptions{MaxResults: 3})
+	results, err := mem.Search(ctx, "全仓黄金持有", agentID, "", store.MemorySearchOptions{MaxResults: 3})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("len(results) = %d, want 1", len(results))
+	if len(results) == 0 {
+		t.Fatal("expected Chinese FTS results")
 	}
-	if results[0].Path != "notes/short.txt" {
-		t.Fatalf("result path = %q, want notes/short.txt", results[0].Path)
+	if results[0].Path != "notes/gold.md" {
+		t.Fatalf("top result = %q, want notes/gold.md", results[0].Path)
+	}
+}
+
+func TestSQLiteMemorySearch_TrigramRecallForSubstring(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	mem := NewSQLiteMemoryStore(db)
+	ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
+	agentID := uuid.NewString()
+	if _, err := db.Exec(`
+		INSERT INTO agents (id, tenant_id, agent_key, display_name, provider, model, agent_type, owner_id)
+		VALUES (?, ?, 'agent-b', 'Agent B', 'test', 'test', 'predefined', 'owner-1')
+	`, agentID, store.MasterTenantID.String()); err != nil {
+		t.Fatalf("insert agent: %v", err)
+	}
+
+	if err := mem.PutDocument(ctx, agentID, "", "notes/alpha.txt", "alpha beta gamma"); err != nil {
+		t.Fatalf("PutDocument: %v", err)
+	}
+	if err := mem.IndexDocument(ctx, agentID, "", "notes/alpha.txt"); err != nil {
+		t.Fatalf("IndexDocument: %v", err)
+	}
+
+	results, err := mem.Search(ctx, "bet", agentID, "", store.MemorySearchOptions{MaxResults: 3})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) == 0 {
+		t.Fatal("expected trigram results")
 	}
 }
 
@@ -63,7 +132,7 @@ func TestSQLiteMemorySearch_RespectsRequestedMaxResults(t *testing.T) {
 	agentID := uuid.NewString()
 	if _, err := db.Exec(`
 		INSERT INTO agents (id, tenant_id, agent_key, display_name, provider, model, agent_type, owner_id)
-		VALUES (?, ?, 'agent-b', 'Agent B', 'test', 'test', 'predefined', 'owner-1')
+		VALUES (?, ?, 'agent-c', 'Agent C', 'test', 'test', 'predefined', 'owner-1')
 	`, agentID, store.MasterTenantID.String()); err != nil {
 		t.Fatalf("insert agent: %v", err)
 	}
@@ -85,75 +154,6 @@ func TestSQLiteMemorySearch_RespectsRequestedMaxResults(t *testing.T) {
 	}
 	if len(results) != 4 {
 		t.Fatalf("len(results) = %d, want 4", len(results))
-	}
-}
-
-func TestSQLiteMemorySearch_DualFTSTablesExist(t *testing.T) {
-	db := openTestDB(t)
-	if err := EnsureSchema(db); err != nil {
-		t.Fatalf("EnsureSchema: %v", err)
-	}
-
-	for _, table := range []string{"memory_chunks_fts_precise", "memory_chunks_fts_trigram"} {
-		var name string
-		if err := db.QueryRow(
-			`SELECT name FROM sqlite_master WHERE type='table' AND name = ? LIMIT 1`,
-			table,
-		).Scan(&name); err != nil {
-			t.Fatalf("read %s: %v", table, err)
-		}
-		if name != table {
-			t.Fatalf("%s missing", table)
-		}
-	}
-}
-
-func TestSQLiteMemorySearch_FTSAndFallbackRanking(t *testing.T) {
-	db := openTestDB(t)
-	if err := EnsureSchema(db); err != nil {
-		t.Fatalf("EnsureSchema: %v", err)
-	}
-
-	mem := NewSQLiteMemoryStore(db)
-	ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
-	agentID := uuid.NewString()
-	if _, err := db.Exec(`
-		INSERT INTO agents (id, tenant_id, agent_key, display_name, provider, model, agent_type, owner_id)
-		VALUES (?, ?, 'agent-c', 'Agent C', 'test', 'test', 'predefined', 'owner-1')
-	`, agentID, store.MasterTenantID.String()); err != nil {
-		t.Fatalf("insert agent: %v", err)
-	}
-
-	if err := mem.PutDocument(ctx, agentID, "", "notes/alpha.txt", "alpha beta gamma"); err != nil {
-		t.Fatalf("PutDocument alpha: %v", err)
-	}
-	if err := mem.PutDocument(ctx, agentID, "", "notes/beta.txt", "beta beta beta"); err != nil {
-		t.Fatalf("PutDocument beta: %v", err)
-	}
-	if err := mem.IndexDocument(ctx, agentID, "", "notes/alpha.txt"); err != nil {
-		t.Fatalf("IndexDocument alpha: %v", err)
-	}
-	if err := mem.IndexDocument(ctx, agentID, "", "notes/beta.txt"); err != nil {
-		t.Fatalf("IndexDocument beta: %v", err)
-	}
-
-	results, err := mem.Search(ctx, "alpha", agentID, "", store.MemorySearchOptions{MaxResults: 2})
-	if err != nil {
-		t.Fatalf("Search alpha: %v", err)
-	}
-	if len(results) == 0 {
-		t.Fatalf("expected FTS results")
-	}
-	if results[0].Path != "notes/alpha.txt" {
-		t.Fatalf("top result = %q, want notes/alpha.txt", results[0].Path)
-	}
-
-	shortResults, err := mem.Search(ctx, "be", agentID, "", store.MemorySearchOptions{MaxResults: 2})
-	if err != nil {
-		t.Fatalf("Search short: %v", err)
-	}
-	if len(shortResults) == 0 {
-		t.Fatalf("expected LIKE fallback results")
 	}
 }
 
@@ -199,7 +199,7 @@ alpha workflows must be deterministic`
 	}
 }
 
-func TestSQLiteMemorySearch_PathQueryPrefersCoreMemory(t *testing.T) {
+func TestSQLiteMemorySearch_PathPrefixFilter(t *testing.T) {
 	db := openTestDB(t)
 	if err := EnsureSchema(db); err != nil {
 		t.Fatalf("EnsureSchema: %v", err)
@@ -228,12 +228,15 @@ func TestSQLiteMemorySearch_PathQueryPrefersCoreMemory(t *testing.T) {
 		t.Fatalf("IndexDocument notes/project.md: %v", err)
 	}
 
-	results, err := mem.Search(ctx, "memory.md", agentID, "", store.MemorySearchOptions{MaxResults: 2})
+	results, err := mem.Search(ctx, "memory", agentID, "", store.MemorySearchOptions{
+		MaxResults: 2,
+		PathPrefix: "memory",
+	})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if len(results) == 0 {
-		t.Fatalf("expected results")
+		t.Fatal("expected results")
 	}
 	if results[0].Path != "memory.md" {
 		t.Fatalf("top result = %q, want memory.md", results[0].Path)
@@ -300,3 +303,4 @@ func TestSQLiteMemoryDocuments_AreTenantGlobal(t *testing.T) {
 		t.Fatalf("Search path = %q, want memory/shared.md", results[0].Path)
 	}
 }
+

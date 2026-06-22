@@ -9,27 +9,14 @@ import (
 	minimaxaudio "github.com/nextlevelbuilder/goclaw/internal/audio/minimax"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
-	"github.com/nextlevelbuilder/goclaw/internal/memory"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/internal/tts"
 )
 
-// resolveEmbeddingProvider selects an embedding provider from DB only.
-// Resolution order:
-//  1. system_configs "embedding.provider" + "embedding.model" → find provider by name in DB
-//  2. Auto-detect: first DB provider with settings.embedding.enabled = true
-//
-// Config file (agents.defaults.memory) is NOT used — all embedding config lives in DB.
-func resolveEmbeddingProvider(
-	providerStore store.ProviderStore,
-	providerReg *providers.Registry,
-	sysConfigs store.SystemConfigStore,
-) memory.EmbeddingProvider {
-	slog.Info("embedding provider resolution disabled; using SQLite FTS5 search instead")
-	return nil
-}
+// The gateway no longer resolves embedding providers. SQLite-only mode uses
+// text FTS and tokenized memory search instead.
 
 func setupSubagents(providerReg *providers.Registry, cfg *config.Config, msgBus *bus.MessageBus, toolsReg *tools.Registry, workspace string, secureCLIStore store.SecureCLIStore) *tools.SubagentManager {
 	names := providerReg.List(context.Background())

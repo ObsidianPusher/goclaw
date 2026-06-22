@@ -9,12 +9,11 @@ import (
 
 // SQLiteMemoryStore implements store.MemoryStore backed by SQLite.
 // Vector search is not available in the Lite edition (VectorSearch: false).
-// FTS uses SQLite FTS5 trigram plus LIKE fallback for short queries.
+// FTS uses SQLite FTS5 precise token matching plus trigram recall.
 type SQLiteMemoryStore struct {
-	db       *sql.DB
-	provider store.EmbeddingProvider
-	mu       sync.RWMutex
-	cfg      SQLiteMemoryConfig
+	db  *sql.DB
+	mu  sync.RWMutex
+	cfg SQLiteMemoryConfig
 }
 
 // SQLiteMemoryConfig configures the SQLite memory store.
@@ -40,12 +39,6 @@ func DefaultSQLiteMemoryConfig() SQLiteMemoryConfig {
 // NewSQLiteMemoryStore creates a new SQLite-backed memory store.
 func NewSQLiteMemoryStore(db *sql.DB) *SQLiteMemoryStore {
 	return &SQLiteMemoryStore{db: db, cfg: DefaultSQLiteMemoryConfig()}
-}
-
-// SetEmbeddingProvider stores the provider reference but embeddings are not
-// persisted in SQLite (no vector column). Kept for interface compatibility.
-func (s *SQLiteMemoryStore) SetEmbeddingProvider(provider store.EmbeddingProvider) {
-	s.provider = provider
 }
 
 // UpdateChunkConfig updates chunk splitting parameters at runtime.

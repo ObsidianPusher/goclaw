@@ -151,9 +151,6 @@ func (s *PGTeamStore) CreateTask(ctx context.Context, task *store.TeamTaskData) 
 		return err
 	}
 
-	// Fire-and-forget: generate embedding for the new task's subject.
-	go s.generateTaskEmbedding(context.Background(), task.ID, task.Subject)
-
 	return nil
 }
 
@@ -195,11 +192,6 @@ func (s *PGTeamStore) UpdateTask(ctx context.Context, taskID uuid.UUID, updates 
 	}
 	if updateErr != nil {
 		return updateErr
-	}
-
-	// Re-embed when subject changes.
-	if newSubject, ok := updates["subject"].(string); ok && newSubject != "" {
-		go s.generateTaskEmbedding(context.Background(), taskID, newSubject)
 	}
 
 	return nil
@@ -340,9 +332,6 @@ func (s *PGTeamStore) SearchTasks(ctx context.Context, teamID uuid.UUID, query s
 
 	// FTS search.
 	ftsLimit := limit
-	if s.embProvider != nil {
-		ftsLimit = limit * 2 // fetch more for hybrid merge
-	}
 	// Base args: $1=teamID, $2=tsq, $3=ftsLimit, $4=userID
 	ftsArgs := []any{teamID, tsq, ftsLimit, userID}
 	ftsTenantWhere := ""
@@ -377,28 +366,7 @@ func (s *PGTeamStore) SearchTasks(ctx context.Context, teamID uuid.UUID, query s
 		return ftsResults, nil
 	}
 
-	// If no embedding provider, return FTS-only results (graceful degradation).
-	if s.embProvider == nil {
-		return truncatedFTS()
-	}
-
-	// Hybrid search: combine FTS + vector similarity.
-	embeddings, err := s.embProvider.Embed(ctx, []string{query})
-	if err != nil {
-		slog.Warn("task search embedding failed, falling back to FTS", "error", err)
-		return truncatedFTS()
-	}
-	if len(embeddings) == 0 || len(embeddings[0]) == 0 {
-		return truncatedFTS()
-	}
-
-	vecResults, err := s.SearchTasksByEmbedding(ctx, teamID, embeddings[0], limit*2, userID)
-	if err != nil {
-		slog.Warn("task vector search failed, falling back to FTS", "error", err)
-		return truncatedFTS()
-	}
-
-	return hybridMergeTaskResults(ftsResults, vecResults, 0.3, 0.7, limit), nil
+	return truncatedFTS()
 }
 
 func (s *PGTeamStore) DeleteTask(ctx context.Context, taskID, teamID uuid.UUID) error {

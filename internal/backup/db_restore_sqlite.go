@@ -1,4 +1,4 @@
-//go:build sqliteonly
+//go:build !postgres
 
 package backup
 

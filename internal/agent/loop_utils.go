@@ -155,6 +155,14 @@ func (l *Loop) InvalidateUserWorkspace(userID string) {
 	l.userSetups.Delete(userID)
 }
 
+// InvalidateAllUserWorkspaces clears all cached per-user workspace setups for this loop.
+func (l *Loop) InvalidateAllUserWorkspaces() {
+	l.userSetups.Range(func(key, _ any) bool {
+		l.userSetups.Delete(key)
+		return true
+	})
+}
+
 // Provider returns the LLM provider for this agent loop.
 // Used by intent classifier to make lightweight LLM calls with the agent's own provider.
 func (l *Loop) Provider() providers.Provider { return l.provider }

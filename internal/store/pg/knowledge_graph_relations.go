@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -211,33 +210,6 @@ func (s *PGKnowledgeGraphStore) IngestExtraction(ctx context.Context, agentID, u
 			return nil, err
 		}
 		extIDToUUID[e.ExternalID] = actualID
-	}
-
-	// Batch-generate embeddings for all upserted entities (fire-and-forget on error).
-	if s.embProvider != nil && len(extIDToUUID) > 0 {
-		texts := make([]string, 0, len(entities))
-		ids := make([]uuid.UUID, 0, len(entities))
-		for _, e := range entities {
-			texts = append(texts, e.Name+" "+e.Description)
-			ids = append(ids, extIDToUUID[e.ExternalID])
-		}
-		embeddings, embErr := s.embProvider.Embed(ctx, texts)
-		if embErr != nil {
-			slog.Warn("kg entity embedding batch failed", "error", embErr)
-		} else {
-			for i, emb := range embeddings {
-				if len(emb) == 0 {
-					continue
-				}
-				vecStr := vectorToString(emb)
-				if _, err := tx.ExecContext(ctx,
-					`UPDATE kg_entities SET embedding = $1::vector WHERE id = $2`,
-					vecStr, ids[i],
-				); err != nil {
-					slog.Warn("kg entity embedding update failed", "entity_id", ids[i], "error", err)
-				}
-			}
-		}
 	}
 
 	for i := range relations {

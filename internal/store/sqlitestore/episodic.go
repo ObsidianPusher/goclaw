@@ -22,9 +22,6 @@ func NewSQLiteEpisodicStore(db *sql.DB) *SQLiteEpisodicStore {
 	return &SQLiteEpisodicStore{db: db}
 }
 
-// SetEmbeddingProvider is a no-op for SQLite (no vector search).
-func (s *SQLiteEpisodicStore) SetEmbeddingProvider(_ store.EmbeddingProvider) {}
-
 // Close is a no-op for SQLite.
 func (s *SQLiteEpisodicStore) Close() error { return nil }
 

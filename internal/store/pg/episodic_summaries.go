@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"sort"
 	"time"
 
@@ -15,8 +14,7 @@ import (
 
 // PGEpisodicStore implements store.EpisodicStore backed by PostgreSQL.
 type PGEpisodicStore struct {
-	db          *sql.DB
-	embProvider store.EmbeddingProvider
+	db *sql.DB
 }
 
 // NewPGEpisodicStore creates a new PG-backed episodic store.
@@ -24,10 +22,9 @@ func NewPGEpisodicStore(db *sql.DB) *PGEpisodicStore {
 	return &PGEpisodicStore{db: db}
 }
 
-func (s *PGEpisodicStore) SetEmbeddingProvider(p store.EmbeddingProvider) { s.embProvider = p }
 func (s *PGEpisodicStore) Close() error                                  { return nil }
 
-// Create inserts a new episodic summary with optional embedding.
+// Create inserts a new episodic summary.
 func (s *PGEpisodicStore) Create(ctx context.Context, ep *store.EpisodicSummary) error {
 	id := uuid.Must(uuid.NewV7())
 	ep.ID = id
@@ -35,27 +32,16 @@ func (s *PGEpisodicStore) Create(ctx context.Context, ep *store.EpisodicSummary)
 	topics := pq.Array(ep.KeyTopics)
 	now := time.Now().UTC()
 
-	var embStr *string
-	if s.embProvider != nil && ep.Summary != "" {
-		vecs, err := s.embProvider.Embed(ctx, []string{ep.Summary})
-		if err == nil && len(vecs) > 0 {
-			v := vectorToString(vecs[0])
-			embStr = &v
-		} else if err != nil {
-			slog.Warn("episodic: embedding failed", "err", err)
-		}
-	}
-
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO episodic_summaries
 			(id, tenant_id, agent_id, user_id, session_key, summary, key_topics,
-			 turn_count, token_count, embedding, l0_abstract, source_id,
+			 turn_count, token_count, l0_abstract, source_id,
 			 source_type, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (agent_id, user_id, source_id) WHERE source_id IS NOT NULL DO NOTHING`,
 		id, ep.TenantID, ep.AgentID, ep.UserID, ep.SessionKey,
 		ep.Summary, topics, ep.TurnCount, ep.TokenCount,
-		embStr, ep.L0Abstract, ep.SourceID, ep.SourceType, now, ep.ExpiresAt)
+		ep.L0Abstract, ep.SourceID, ep.SourceType, now, ep.ExpiresAt)
 	if err != nil {
 		return fmt.Errorf("episodic create: %w", err)
 	}
@@ -122,43 +108,16 @@ func (s *PGEpisodicStore) List(ctx context.Context, agentID, userID string, limi
 	return results, nil
 }
 
-// Search performs hybrid FTS + vector search on episodic summaries.
+// Search performs FTS search on episodic summaries.
 func (s *PGEpisodicStore) Search(ctx context.Context, query, agentID, userID string, opts store.EpisodicSearchOptions) ([]store.EpisodicSearchResult, error) {
 	maxResults := opts.MaxResults
 	if maxResults <= 0 {
 		maxResults = 10
 	}
-	vw := opts.VectorWeight
-	if vw == 0 {
-		vw = 0.6
-	}
-	tw := opts.TextWeight
-	if tw == 0 {
-		tw = 0.4
-	}
-
-	// FTS search
-	ftsResults := s.ftsSearch(ctx, query, agentID, userID, maxResults*2)
-
-	// Vector search (if embedding provider available)
-	var vecResults []episodicScored
-	if s.embProvider != nil {
-		vecs, err := s.embProvider.Embed(ctx, []string{query})
-		if err == nil && len(vecs) > 0 {
-			vecResults = s.vectorSearch(ctx, vecs[0], agentID, userID, maxResults*2)
-		}
-	}
-
-	// Merge by combined score
-	merged := mergeEpisodicScores(ftsResults, vecResults, tw, vw)
-	sort.Slice(merged, func(i, j int) bool { return merged[i].score > merged[j].score })
-
-	if len(merged) > maxResults {
-		merged = merged[:maxResults]
-	}
-
+	ftsResults := s.ftsSearch(ctx, query, agentID, userID, maxResults)
+	sort.Slice(ftsResults, func(i, j int) bool { return ftsResults[i].score > ftsResults[j].score })
 	var results []store.EpisodicSearchResult
-	for _, m := range merged {
+	for _, m := range ftsResults {
 		if opts.MinScore > 0 && m.score < opts.MinScore {
 			continue
 		}

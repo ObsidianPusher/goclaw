@@ -409,7 +409,9 @@ func wireExtras(
 	subscribeCacheInvalidation(msgBus, bus.TopicCacheUserWorkspace, bus.CacheKindUserWorkspace, func(payload bus.CacheInvalidatePayload, _ bus.Event) {
 		if payload.Key != "" {
 			agentRouter.InvalidateUserWorkspace(payload.Key)
+			return
 		}
+		agentRouter.InvalidateAllUserWorkspaces()
 	})
 
 	// Provider cache: re-register ACP providers on create/update/delete

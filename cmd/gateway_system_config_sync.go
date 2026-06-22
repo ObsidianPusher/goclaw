@@ -84,14 +84,6 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 		}
 	}
 
-	// Embedding
-	if m := cfg.Agents.Defaults.Memory; m != nil {
-		set("embedding.provider", m.EmbeddingProvider)
-		set("embedding.model", m.EmbeddingModel)
-		setInt("embedding.max_chunk_len", m.MaxChunkLen)
-		setInt("embedding.chunk_overlap", m.ChunkOverlap)
-	}
-
 	// Agent defaults
 	set("agent.default_provider", cfg.Agents.Defaults.Provider)
 	set("agent.default_model", cfg.Agents.Defaults.Model)

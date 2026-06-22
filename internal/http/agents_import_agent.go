@@ -1,3 +1,5 @@
+//go:build postgres
+
 package http
 
 import (
@@ -158,7 +160,7 @@ func (h *AgentsHandler) buildAgentFromArchive(cfg map[string]json.RawMessage, ag
 	if ag.MaxToolIterations <= 0 {
 		ag.MaxToolIterations = config.DefaultMaxIterations
 	}
-	ag.Workspace = fmt.Sprintf("%s/%s", h.defaultWorkspace, ag.AgentKey)
+	ag.Workspace = config.AgentWorkspace(h.defaultWorkspace, ag.AgentKey)
 	ag.RestrictToWorkspace = true
 
 	if len(ag.CompactionConfig) == 0 {

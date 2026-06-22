@@ -569,7 +569,7 @@
   "workspace": {
     "title": "工作区",
     "workspacePath": "工作区路径",
-    "workspacePathHint": "创建Agent时自动分配。运行时创建每用户子目录。",
+    "workspacePathHint": "启动时按配置同步。运行时按需创建每用户子目录。",
     "noWorkspace": "未配置工作区",
     "restrictToWorkspace": "限制在工作区内",
     "restrictToWorkspaceHint": "严格限制文件访问在工作区路径内。"

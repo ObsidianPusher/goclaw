@@ -95,7 +95,7 @@ type KnowledgeGraphStore interface {
 	// DedupAfterExtraction checks newly upserted entities for duplicates.
 	// Auto-merges at high similarity (>0.98 + name match), flags medium (>0.90) as candidates.
 	DedupAfterExtraction(ctx context.Context, agentID, userID string, newEntityIDs []string) (merged int, flagged int, err error)
-	// ScanDuplicates scans ALL entities with embeddings for duplicates (self-join).
+	// ScanDuplicates scans ALL entities for duplicates (self-join).
 	// Flags candidates above threshold. Used for on-demand bulk scanning of existing data.
 	ScanDuplicates(ctx context.Context, agentID, userID string, threshold float64, limit int) (int, error)
 	// ListDedupCandidates returns pending dedup candidates for review.
@@ -111,9 +111,6 @@ type KnowledgeGraphStore interface {
 	// Temporal queries (v3)
 	ListEntitiesTemporal(ctx context.Context, agentID, userID string, opts EntityListOptions, temporal TemporalQueryOptions) ([]Entity, error)
 	SupersedeEntity(ctx context.Context, old *Entity, replacement *Entity) error
-
-	// SetEmbeddingProvider configures the embedding provider for semantic search.
-	SetEmbeddingProvider(provider EmbeddingProvider)
 
 	Close() error
 }

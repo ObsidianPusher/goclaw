@@ -34,7 +34,6 @@ type ProvidersHandler struct {
 	apiBaseFallback func(providerType string) string // optional: config/env fallback for api_base
 	cliMu           sync.Mutex
 	msgBus          *bus.MessageBus
-	sysConfigStore  store.SystemConfigStore
 	tracingStore    store.TracingStore      // optional: for provider-scoped pool activity
 	agents          store.AgentCRUDStore    // optional: for provider pool activity agent lookup
 	modelReg        providers.ModelRegistry // optional: forward-compat model resolver for Anthropic
@@ -50,11 +49,6 @@ func NewProvidersHandler(s store.ProviderStore, secretStore store.ConfigSecretsS
 // Must be called before serving requests (not thread-safe).
 func (h *ProvidersHandler) SetMessageBus(msgBus *bus.MessageBus) {
 	h.msgBus = msgBus
-}
-
-// SetSystemConfigStore sets the system config store for embedding status checks.
-func (h *ProvidersHandler) SetSystemConfigStore(s store.SystemConfigStore) {
-	h.sysConfigStore = s
 }
 
 // SetMCPServerLookup sets the per-agent MCP server lookup for Claude CLI providers.
@@ -133,13 +127,9 @@ func (h *ProvidersHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Provider + model verification (pre-flight check)
 	mux.HandleFunc("POST /v1/providers/{id}/verify", h.auth(h.handleVerifyProvider))
-	mux.HandleFunc("POST /v1/providers/{id}/verify-embedding", h.auth(h.handleVerifyEmbedding))
 
 	// Provider-scoped Codex pool activity monitor
 	mux.HandleFunc("GET /v1/providers/{id}/codex-pool-activity", h.auth(h.handleProviderCodexPoolActivity))
-
-	// Embedding system status
-	mux.HandleFunc("GET /v1/embedding/status", h.auth(h.handleEmbeddingStatus))
 
 	// Claude CLI auth status (global — not per-provider)
 	mux.HandleFunc("GET /v1/providers/claude-cli/auth-status", h.auth(h.handleClaudeCLIAuthStatus))
@@ -381,11 +371,6 @@ func (h *ProvidersHandler) handleCreateProvider(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if err := validateProviderEmbeddingSettings(&p); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, err.Error())})
-		return
-	}
-
 	if err := validateProviderURL(p.APIBase, p.ProviderType); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -522,11 +507,6 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 				return
 			}
 		}
-	}
-
-	if err := validateProviderEmbeddingSettings(&candidate); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, err.Error())})
-		return
 	}
 
 	normalizeProviderForWrite(&candidate)

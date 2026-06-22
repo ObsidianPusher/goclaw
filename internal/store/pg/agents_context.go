@@ -329,6 +329,58 @@ func (s *PGAgentStore) UpdateUserProfileMetadata(ctx context.Context, agentID uu
 	return err
 }
 
+func (s *PGAgentStore) UpdateUserProfileWorkspacePrefix(ctx context.Context, agentID uuid.UUID, oldRoot, newRoot string) (int, error) {
+	oldRoot = config.NormalizeWorkspacePath(oldRoot)
+	newRoot = config.NormalizeWorkspacePath(newRoot)
+	if oldRoot == "" || newRoot == "" || oldRoot == newRoot {
+		return 0, nil
+	}
+	tClause, tArgs, _, err := scopeClause(ctx, 4)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := pkgSqlxDB.QueryxContext(ctx,
+		`SELECT user_id, workspace FROM user_agent_profiles WHERE agent_id = $1`+tClause,
+		append([]any{agentID}, tArgs...)...,
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	updated := 0
+	for rows.Next() {
+		var userID string
+		var workspace sql.NullString
+		if err := rows.Scan(&userID, &workspace); err != nil {
+			continue
+		}
+		current := ""
+		if workspace.Valid {
+			current = config.NormalizeWorkspacePath(workspace.String)
+		}
+		if current == "" {
+			current = config.AgentWorkspace(oldRoot, "")
+		}
+		if current == "" || !strings.HasPrefix(current, oldRoot) {
+			continue
+		}
+		next := config.NormalizeWorkspacePath(newRoot + strings.TrimPrefix(current, oldRoot))
+		if next == "" || next == current {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE user_agent_profiles SET workspace = $1 WHERE agent_id = $2 AND user_id = $3`+tClause,
+			append([]any{next, agentID, userID}, tArgs...)...,
+		); err != nil {
+			slog.Warn("agent.workspace_profile_sync_failed", "agent", agentID, "user", userID, "error", err)
+			continue
+		}
+		updated++
+	}
+	return updated, rows.Err()
+}
+
 // --- User Overrides ---
 
 func (s *PGAgentStore) GetUserOverride(ctx context.Context, agentID uuid.UUID, userID string) (*store.UserAgentOverrideData, error) {

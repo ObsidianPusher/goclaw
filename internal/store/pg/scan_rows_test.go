@@ -110,7 +110,7 @@ func TestDocumentDetailRow_ToDocumentDetail(t *testing.T) {
 	r := documentDetailRow{
 		Path: "/p.md", Content: "body", Hash: "h",
 		UserID: &uid, CreatedAt: created, UpdatedAt: updated,
-		ChunkCount: 5, EmbeddedCount: 3,
+		ChunkCount: 5,
 	}
 	got := r.toDocumentDetail()
 	if got.Path != "/p.md" || got.Content != "body" {
@@ -119,7 +119,7 @@ func TestDocumentDetailRow_ToDocumentDetail(t *testing.T) {
 	if got.UserID != "user-7" {
 		t.Errorf("UserID = %q", got.UserID)
 	}
-	if got.ChunkCount != 5 || got.EmbeddedCount != 3 {
+	if got.ChunkCount != 5 {
 		t.Errorf("counts: %+v", got)
 	}
 	if got.CreatedAt != created.UnixMilli() || got.UpdatedAt != updated.UnixMilli() {
@@ -136,10 +136,10 @@ func TestDocumentDetailRow_NilUserID(t *testing.T) {
 }
 
 func TestChunkInfoRow_ToChunkInfo(t *testing.T) {
-	r := chunkInfoRow{ID: "chunk-1", StartLine: 10, EndLine: 20, TextPreview: "preview", HasEmbedding: true}
+	r := chunkInfoRow{ID: "chunk-1", StartLine: 10, EndLine: 20, TextPreview: "preview"}
 	got := r.toChunkInfo()
 	if got != (store.ChunkInfo{
-		ID: "chunk-1", StartLine: 10, EndLine: 20, TextPreview: "preview", HasEmbedding: true,
+		ID: "chunk-1", StartLine: 10, EndLine: 20, TextPreview: "preview",
 	}) {
 		t.Errorf("%+v", got)
 	}

@@ -14,9 +14,7 @@ import (
 )
 
 func newMemoryStore(db *sql.DB) *pg.PGMemoryStore {
-	ms := pg.NewPGMemoryStore(db, pg.DefaultPGMemoryConfig())
-	ms.SetEmbeddingProvider(newMockEmbedProvider())
-	return ms
+	return pg.NewPGMemoryStore(db, pg.DefaultPGMemoryConfig())
 }
 
 func TestStoreMemory_PutAndGetDocument(t *testing.T) {

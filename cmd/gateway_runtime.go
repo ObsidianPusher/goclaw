@@ -177,16 +177,10 @@ func (rt *gatewayRuntime) initKnowledgeAndSkills() {
 			slog.Info("system_configs applied to in-memory config", "keys", len(sysConfigs))
 		}
 	}
-	setupMemoryEmbeddings(rt.pgStores, rt.providers)
-
 	bgProvider, bgModel := resolveBackgroundProvider(rt.cfg, rt.providers)
-	kgAutoIngest := kg.NewAutoIngest(rt.pgStores.KnowledgeGraph, rt.pgStores.BuiltinTools, rt.providers)
+	kgAutoIngest := kg.NewUnifiedKGIngest(rt.pgStores.KnowledgeGraph, rt.pgStores.BuiltinTools, rt.providers)
 	if rt.pgStores.Episodic != nil {
 		if bgProvider != nil {
-			var kgExtractor *kg.Extractor
-			if rt.pgStores.KnowledgeGraph != nil {
-				kgExtractor = kg.NewExtractor(bgProvider, bgModel, 0)
-			}
 			cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
 				EpisodicStore:   rt.pgStores.Episodic,
 				MemoryStore:     rt.pgStores.Memory,
@@ -195,7 +189,6 @@ func (rt *gatewayRuntime) initKnowledgeAndSkills() {
 				EventBus:        rt.domainBus,
 				SystemConfigs:   rt.pgStores.SystemConfigs,
 				Registry:        rt.providers,
-				Extractor:       kgExtractor,
 				AutoIngest:      kgAutoIngest,
 				AlertDeps:       bgalert.AlertDeps{SystemConfigs: rt.pgStores.SystemConfigs, MsgBus: rt.msgBus},
 				AgentStore:      rt.pgStores.Agents,
@@ -292,6 +285,12 @@ func (rt *gatewayRuntime) initServerAndHandlers() {
 			skillAccess, _ = rt.pgStores.Skills.(store.SkillAccessStore)
 		}
 		agentsH.SetPreviewStores(rt.pgStores.Teams, rt.pgStores.AgentLinks, skillAccess)
+		syncCtx := store.WithCrossTenant(context.Background())
+		if updated, err := agentsH.SyncWorkspaceRoot(syncCtx, rt.cfg.WorkspacePath()); err != nil {
+			slog.Warn("agents.workspace_sync_on_startup_failed", "error", err)
+		} else if updated > 0 {
+			slog.Info("agents.workspace_sync_on_startup", "updated", updated, "workspace", rt.cfg.WorkspacePath())
+		}
 	}
 
 	wakeH := httpapi.NewWakeHandler(rt.agentRouter)

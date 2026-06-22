@@ -22,9 +22,6 @@ func NewSQLiteKnowledgeGraphStore(db *sql.DB) *SQLiteKnowledgeGraphStore {
 	return &SQLiteKnowledgeGraphStore{db: db}
 }
 
-// SetEmbeddingProvider is a no-op for SQLite (no vector search).
-func (s *SQLiteKnowledgeGraphStore) SetEmbeddingProvider(_ store.EmbeddingProvider) {}
-
 // Close is a no-op (db lifecycle managed externally).
 func (s *SQLiteKnowledgeGraphStore) Close() error { return nil }
 
@@ -361,4 +358,3 @@ func scanEntityTemporalRows(rows *sql.Rows) ([]store.Entity, error) {
 	}
 	return result, rows.Err()
 }
-

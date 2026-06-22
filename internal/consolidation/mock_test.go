@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
@@ -16,16 +15,6 @@ func testRegistry(p providers.Provider) *providers.Registry {
 	})
 	r.Register(p)
 	return r
-}
-
-// mockExtractor implements EntityExtractor for testing.
-type mockExtractor struct {
-	result *knowledgegraph.ExtractionResult
-	err    error
-}
-
-func (m *mockExtractor) Extract(_ context.Context, _ string) (*knowledgegraph.ExtractionResult, error) {
-	return m.result, m.err
 }
 
 // mockProvider implements providers.Provider for testing LLM calls.

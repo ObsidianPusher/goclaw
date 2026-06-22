@@ -89,10 +89,8 @@ func UnifiedSearch(
 
 	if episodicStore != nil && route.allowsEpisodic() {
 		epResults, err := episodicStore.Search(ctx, query, agentID, userID, store.EpisodicSearchOptions{
-			MaxResults:   maxResults,
-			MinScore:     opts.MinScore,
-			VectorWeight: 0.3,
-			TextWeight:   0.7,
+			MaxResults: maxResults,
+			MinScore:   opts.MinScore,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("episodic memory search: %w", err)

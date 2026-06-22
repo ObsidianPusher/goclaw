@@ -66,12 +66,6 @@ func (s *PGSkillStore) UpsertSystemSkill(ctx context.Context, p store.SkillCreat
 		return uuid.Nil, false, "", fmt.Errorf("insert system skill: %w", err)
 	}
 	s.BumpVersion()
-	// Generate embedding asynchronously
-	desc := ""
-	if p.Description != nil {
-		desc = *p.Description
-	}
-	go s.generateEmbedding(context.Background(), p.Slug, p.Name, desc)
 	return id, true, p.FilePath, nil
 }
 

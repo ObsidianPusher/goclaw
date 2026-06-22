@@ -145,11 +145,6 @@ type VaultStore interface {
 	// ListUnenrichedDocs returns documents with empty summary for re-enrichment.
 	// Used after rescan to retry failed enrichments.
 	ListUnenrichedDocs(ctx context.Context, tenantID string, limit int) ([]VaultDocument, error)
-	// UpdateSummaryAndReembed updates summary text and re-generates embedding from title+path+summary.
-	UpdateSummaryAndReembed(ctx context.Context, tenantID, docID, summary string) error
-	// FindSimilarDocs finds documents with similar embeddings to the given docID.
-	// Returns top-N neighbors excluding the source doc. Score = cosine similarity.
-	FindSimilarDocs(ctx context.Context, tenantID, agentID, docID string, limit int) ([]VaultSearchResult, error)
 	// BatchFindByDelegationIDs returns vault docs sharing any of the given
 	// delegation_ids in their metadata, keyed by delegation_id. Each
 	// delegation's bucket is capped at `limit` (ordered by created_at DESC).
@@ -163,8 +158,5 @@ type VaultStore interface {
 		limit int,
 		excludeDocIDs []string,
 	) (map[string][]VaultDocument, error)
-
-	// Embedding
-	SetEmbeddingProvider(provider EmbeddingProvider)
 	Close() error
 }

@@ -32,25 +32,23 @@ func (r *documentInfoRow) toDocumentInfo() store.DocumentInfo {
 
 // documentDetailRow is an sqlx scan struct for the GetDocumentDetail query.
 type documentDetailRow struct {
-	Path          string    `db:"path"`
-	Content       string    `db:"content"`
-	Hash          string    `db:"hash"`
-	UserID        *string   `db:"user_id"`
-	CreatedAt     time.Time `db:"created_at"`
-	UpdatedAt     time.Time `db:"updated_at"`
-	ChunkCount    int       `db:"chunk_count"`
-	EmbeddedCount int       `db:"embedded_count"`
+	Path       string    `db:"path"`
+	Content    string    `db:"content"`
+	Hash       string    `db:"hash"`
+	UserID     *string   `db:"user_id"`
+	CreatedAt  time.Time `db:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at"`
+	ChunkCount int       `db:"chunk_count"`
 }
 
 func (r *documentDetailRow) toDocumentDetail() store.DocumentDetail {
 	d := store.DocumentDetail{
-		Path:          r.Path,
-		Content:       r.Content,
-		Hash:          r.Hash,
-		ChunkCount:    r.ChunkCount,
-		EmbeddedCount: r.EmbeddedCount,
-		CreatedAt:     r.CreatedAt.UnixMilli(),
-		UpdatedAt:     r.UpdatedAt.UnixMilli(),
+		Path:       r.Path,
+		Content:    r.Content,
+		Hash:       r.Hash,
+		ChunkCount: r.ChunkCount,
+		CreatedAt:  r.CreatedAt.UnixMilli(),
+		UpdatedAt:  r.UpdatedAt.UnixMilli(),
 	}
 	if r.UserID != nil {
 		d.UserID = *r.UserID
@@ -61,20 +59,18 @@ func (r *documentDetailRow) toDocumentDetail() store.DocumentDetail {
 // chunkInfoRow is an sqlx scan struct for memory_chunks SELECT queries.
 // All fields are directly compatible with store.ChunkInfo.
 type chunkInfoRow struct {
-	ID           string `db:"id"`
-	StartLine    int    `db:"start_line"`
-	EndLine      int    `db:"end_line"`
-	TextPreview  string `db:"text_preview"`
-	HasEmbedding bool   `db:"has_embedding"`
+	ID          string `db:"id"`
+	StartLine   int    `db:"start_line"`
+	EndLine     int    `db:"end_line"`
+	TextPreview string `db:"text_preview"`
 }
 
 func (r *chunkInfoRow) toChunkInfo() store.ChunkInfo {
 	return store.ChunkInfo{
-		ID:           r.ID,
-		StartLine:    r.StartLine,
-		EndLine:      r.EndLine,
-		TextPreview:  r.TextPreview,
-		HasEmbedding: r.HasEmbedding,
+		ID:          r.ID,
+		StartLine:   r.StartLine,
+		EndLine:     r.EndLine,
+		TextPreview: r.TextPreview,
 	}
 }
 

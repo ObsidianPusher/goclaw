@@ -22,9 +22,6 @@ func NewSQLiteAgentStore(db *sql.DB) *SQLiteAgentStore {
 	return &SQLiteAgentStore{db: db}
 }
 
-// SetEmbeddingProvider is a no-op for SQLite — vector not supported.
-func (s *SQLiteAgentStore) SetEmbeddingProvider(_ store.EmbeddingProvider) {}
-
 // agentSelectCols is the column list for all agent SELECT queries.
 const agentSelectCols = `id, agent_key, display_name, frontmatter, owner_id, provider, model,
 	 context_window, max_tool_iterations, workspace, restrict_to_workspace,

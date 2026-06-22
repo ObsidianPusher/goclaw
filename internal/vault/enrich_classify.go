@@ -128,16 +128,8 @@ func (w *EnrichWorker) gatherCandidates(ctx context.Context, tenantID, _ string,
 	seen := make(map[string]bool)
 	out := make(map[string][]candidatePair)
 
-	for _, r := range results {
-		// Search across ALL docs in the tenant (empty agentID = no agent filter).
-		// Cross-agent links are created freely; access control is enforced at
-		// query time so agents only see their own docs. Pre-built cross-agent
-		// links enable future vault sharing without re-enrichment.
-		neighbors, err := w.vault.FindSimilarDocs(ctx, tenantID, "", r.payload.DocID, enrichSimilarityLimit)
-		if err != nil {
-			slog.Warn("vault.classify: find_similar", "doc", r.payload.DocID, "err", err)
-			continue
-		}
+		for _, r := range results {
+		neighbors := []store.VaultSearchResult{}
 		// Use title carried from Phase 0 batch-fetch (avoids per-doc refetch).
 		title := r.title
 		if title == "" {

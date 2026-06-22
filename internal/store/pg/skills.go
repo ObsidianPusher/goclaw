@@ -30,9 +30,6 @@ type PGSkillStore struct {
 	// Key is tenant UUID; uuid.Nil = cross-tenant (system admin).
 	listCache map[uuid.UUID]*listCacheEntry
 	ttl       time.Duration
-
-	// Embedding provider for vector-based skill search
-	embProvider store.EmbeddingProvider
 }
 
 // listCacheEntry holds per-tenant cached skill list with version + TTL.

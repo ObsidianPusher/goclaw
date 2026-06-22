@@ -1,12 +1,10 @@
 package pg
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,18 +13,12 @@ import (
 
 // PGKnowledgeGraphStore implements store.KnowledgeGraphStore backed by Postgres.
 type PGKnowledgeGraphStore struct {
-	db          *sql.DB
-	embProvider store.EmbeddingProvider
+	db *sql.DB
 }
 
 // NewPGKnowledgeGraphStore creates a new PG-backed knowledge graph store.
 func NewPGKnowledgeGraphStore(db *sql.DB) *PGKnowledgeGraphStore {
 	return &PGKnowledgeGraphStore{db: db}
-}
-
-// SetEmbeddingProvider configures the embedding provider for semantic search.
-func (s *PGKnowledgeGraphStore) SetEmbeddingProvider(provider store.EmbeddingProvider) {
-	s.embProvider = provider
 }
 
 func (s *PGKnowledgeGraphStore) UpsertEntity(ctx context.Context, entity *store.Entity) error {
@@ -62,8 +54,6 @@ func (s *PGKnowledgeGraphStore) UpsertEntity(ctx context.Context, entity *store.
 		return err
 	}
 
-	// Generate embedding in background (best-effort, non-blocking)
-	go s.EmbedEntity(context.WithoutCancel(ctx), actualID.String(), entity.Name, entity.Description)
 	return nil
 }
 
@@ -211,41 +201,14 @@ func (s *PGKnowledgeGraphStore) SearchEntities(ctx context.Context, agentID, use
 		return nil, err
 	}
 
-	// Vector search if provider available
-	var vecResults []scoredEntity
-	if s.embProvider != nil {
-		embeddings, embErr := s.embProvider.Embed(ctx, []string{query})
-		if embErr == nil && len(embeddings) > 0 {
-			vecResults, err = s.vectorSearchEntities(ctx, embeddings[0], aid, userID, limit*2, shared)
-			if err != nil {
-				vecResults = nil
-			}
-		}
+	if len(ftsResults) > limit {
+		ftsResults = ftsResults[:limit]
 	}
-
-	// If no vector results, fall back to FTS-only
-	if len(vecResults) == 0 {
-		if len(ftsResults) > limit {
-			ftsResults = ftsResults[:limit]
-		}
-		entities := make([]store.Entity, len(ftsResults))
-		for i, r := range ftsResults {
-			entities[i] = r.Entity
-		}
-		return entities, nil
+	entities := make([]store.Entity, len(ftsResults))
+	for i, r := range ftsResults {
+		entities[i] = r.Entity
 	}
-
-	// Hybrid merge with weights: 0.3 FTS, 0.7 vector
-	textW, vecW := 0.3, 0.7
-	if len(ftsResults) == 0 {
-		textW, vecW = 0, 1.0
-	}
-	merged := hybridMergeEntities(ftsResults, vecResults, textW, vecW)
-
-	if len(merged) > limit {
-		merged = merged[:limit]
-	}
-	return merged, nil
+	return entities, nil
 }
 
 type scoredEntity struct {
@@ -289,81 +252,4 @@ func (s *PGKnowledgeGraphStore) ftsSearchEntities(ctx context.Context, agentID u
 		results[i] = scoredEntity{Entity: sRows[i].toEntity(), Score: sRows[i].Score}
 	}
 	return results, nil
-}
-
-func (s *PGKnowledgeGraphStore) vectorSearchEntities(ctx context.Context, embedding []float32, agentID uuid.UUID, userID string, limit int, shared bool) ([]scoredEntity, error) {
-	vecStr := vectorToString(embedding)
-
-	where := "agent_id = $1 AND valid_until IS NULL AND embedding IS NOT NULL"
-	args := []any{agentID}
-	idx := 2
-	if !shared && userID != "" {
-		where += fmt.Sprintf(" AND user_id = $%d", idx)
-		args = append(args, userID)
-		idx++
-	}
-	tc, tcArgs, _, err := scopeClause(ctx, idx)
-	if err != nil {
-		return nil, err
-	}
-	if tc != "" {
-		where += tc
-		args = append(args, tcArgs...)
-		idx++
-	}
-	args = append(args, vecStr, limit)
-	q := fmt.Sprintf(`
-		SELECT id, agent_id, user_id, external_id, name, entity_type, description,
-		       properties, source_id, confidence, created_at, updated_at,
-		       1 - (embedding <=> $%d::vector) AS score
-		FROM kg_entities
-		WHERE %s
-		ORDER BY embedding <=> $%d::vector LIMIT $%d`, idx, where, idx, idx+1)
-
-	var sRows []scoredEntityRow
-	if err = pkgSqlxDB.SelectContext(ctx, &sRows, q, args...); err != nil {
-		return nil, err
-	}
-	results := make([]scoredEntity, len(sRows))
-	for i := range sRows {
-		results[i] = scoredEntity{Entity: sRows[i].toEntity(), Score: sRows[i].Score}
-	}
-	return results, nil
-}
-
-// hybridMergeEntities combines ILIKE and vector results with weighted scoring.
-func hybridMergeEntities(ilike, vec []scoredEntity, textWeight, vectorWeight float64) []store.Entity {
-	type mergedEntry struct {
-		Entity store.Entity
-		Score  float64
-	}
-	seen := make(map[string]*mergedEntry)
-
-	for _, r := range ilike {
-		if existing, ok := seen[r.Entity.ID]; ok {
-			existing.Score += r.Score * textWeight
-		} else {
-			seen[r.Entity.ID] = &mergedEntry{Entity: r.Entity, Score: r.Score * textWeight}
-		}
-	}
-	for _, r := range vec {
-		if existing, ok := seen[r.Entity.ID]; ok {
-			existing.Score += r.Score * vectorWeight
-		} else {
-			seen[r.Entity.ID] = &mergedEntry{Entity: r.Entity, Score: r.Score * vectorWeight}
-		}
-	}
-
-	results := make([]store.Entity, 0, len(seen))
-	scores := make(map[string]float64, len(seen))
-	for id, entry := range seen {
-		results = append(results, entry.Entity)
-		scores[id] = entry.Score
-	}
-
-	slices.SortFunc(results, func(a, b store.Entity) int {
-		return cmp.Compare(scores[b.ID], scores[a.ID]) // descending
-	})
-
-	return results
 }

@@ -3,8 +3,6 @@ package consolidation
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
@@ -15,9 +13,7 @@ import (
 
 // semanticWorker handles episodic.created events → extracts KG facts from summaries.
 type semanticWorker struct {
-	kgStore    store.KnowledgeGraphStore
-	extractor  EntityExtractor
-	autoIngest *knowledgegraph.AutoIngest
+	autoIngest *knowledgegraph.UnifiedKGIngest
 	eventBus   eventbus.DomainEventBus
 	alertDeps  bgalert.AlertDeps
 }
@@ -40,79 +36,26 @@ func (w *semanticWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 		return nil
 	}
 
-	if w.autoIngest != nil && w.autoIngest.Enabled() {
-		entities, relations, merged, flagged, err := w.autoIngest.Run(ctx, knowledgegraph.AutoIngestRequest{
-			AgentID:     event.AgentID,
-			UserID:      event.UserID,
-			SourceType:  "episodic",
-			SourceID:    payload.EpisodicID,
-			Text:        payload.Summary,
-			CreatedFrom: "episodic",
-			SessionKey:  payload.SessionKey,
-		})
-		if err != nil {
-			bgalert.ReportProviderError(ctx, w.alertDeps, "kg_extraction", err)
-			slog.Warn("semantic: auto ingest failed", "episodic_id", payload.EpisodicID, "err", err)
-			return nil
-		}
-		if entities > 0 || relations > 0 || merged > 0 || flagged > 0 {
-			slog.Info("semantic: auto ingested",
-				"episodic_id", payload.EpisodicID,
-				"entities", entities,
-				"relations", relations,
-				"dedup_merged", merged,
-				"dedup_flagged", flagged,
-			)
-		}
+	if w.autoIngest == nil || !w.autoIngest.Enabled() {
 		return nil
 	}
 
-	if w.extractor == nil {
-		return nil
-	}
-
-	// Fallback path for tests / legacy wiring.
-	result, err := w.extractor.Extract(ctx, payload.Summary)
+	entities, relations, merged, flagged, err := w.autoIngest.Run(ctx, knowledgegraph.UnifiedKGIngestRequest{
+		AgentID:     event.AgentID,
+		UserID:      event.UserID,
+		SourceType:  "episodic",
+		SourceID:    payload.EpisodicID,
+		Text:        payload.Summary,
+		CreatedFrom: "episodic",
+		SessionKey:  payload.SessionKey,
+	})
 	if err != nil {
 		bgalert.ReportProviderError(ctx, w.alertDeps, "kg_extraction", err)
-		slog.Warn("semantic: extraction failed", "episodic_id", payload.EpisodicID, "err", err)
 		return nil
 	}
-	if len(result.Entities) == 0 && len(result.Relations) == 0 {
-		return nil
+	if entities > 0 || relations > 0 || merged > 0 || flagged > 0 {
+		// Keep this worker intentionally thin; unified ingest already owns
+		// extraction, entity resolution and persistence.
 	}
-
-	now := time.Now().UTC()
-	for i := range result.Entities {
-		result.Entities[i].AgentID = event.AgentID
-		result.Entities[i].UserID = event.UserID
-		result.Entities[i].ValidFrom = &now
-	}
-	for i := range result.Relations {
-		result.Relations[i].AgentID = event.AgentID
-		result.Relations[i].UserID = event.UserID
-		result.Relations[i].ValidFrom = &now
-	}
-
-	entityIDs, err := w.kgStore.IngestExtraction(ctx, event.AgentID, event.UserID,
-		result.Entities, result.Relations)
-	if err != nil {
-		return fmt.Errorf("semantic: ingest: %w", err)
-	}
-
-	// Publish entity.upserted for dedup worker
-	if len(entityIDs) > 0 {
-		w.eventBus.Publish(eventbus.DomainEvent{
-			Type:     eventbus.EventEntityUpserted,
-			SourceID: payload.EpisodicID,
-			TenantID: event.TenantID,
-			AgentID:  event.AgentID,
-			UserID:   event.UserID,
-			Payload:  &eventbus.EntityUpsertedPayload{EntityIDs: entityIDs},
-		})
-	}
-
-	slog.Info("semantic: extracted", "entities", len(result.Entities),
-		"relations", len(result.Relations), "episodic_id", payload.EpisodicID)
 	return nil
 }

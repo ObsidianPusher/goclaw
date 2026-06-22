@@ -369,73 +369,6 @@ func wireTracingAndCron(
 	return traceCollector, snapshotWorker
 }
 
-// setupMemoryEmbeddings wires embedding provider and triggers best-effort backfills
-// when the active store implementation supports them.
-func setupMemoryEmbeddings(
-	pgStores *store.Stores,
-	providerRegistry *providers.Registry,
-) {
-	if pgStores.Memory == nil {
-		return
-	}
-
-	if embProvider := resolveEmbeddingProvider(pgStores.Providers, providerRegistry, pgStores.SystemConfigs); embProvider != nil {
-		pgStores.Memory.SetEmbeddingProvider(embProvider)
-		slog.Info("memory embeddings enabled", "provider", embProvider.Name(), "model", embProvider.Model())
-
-		// Backfill embeddings for existing chunks that were stored without vectors.
-		if bf, ok := pgStores.Memory.(embeddingBackfiller); ok {
-			go func() {
-				bgCtx := context.Background()
-				count, err := bf.BackfillEmbeddings(bgCtx)
-				if err != nil {
-					slog.Warn("memory embeddings backfill failed", "error", err)
-				} else if count > 0 {
-					slog.Info("memory embeddings backfill complete", "chunks_updated", count)
-				}
-			}()
-		}
-
-		// Wire embedding provider into team store for semantic task search.
-		if teamStore, ok := pgStores.Teams.(taskEmbeddingBackfiller); ok {
-			teamStore.SetEmbeddingProvider(embProvider)
-			go func() {
-				if count, err := teamStore.BackfillTaskEmbeddings(context.Background()); err != nil {
-					slog.Warn("task embeddings backfill failed", "error", err)
-				} else if count > 0 {
-					slog.Info("task embeddings backfill complete", "tasks_updated", count)
-				}
-			}()
-		}
-
-		// Wire embedding provider into KG store for entity semantic search.
-		if kgStore, ok := pgStores.KnowledgeGraph.(kgEmbeddingBackfiller); ok {
-			kgStore.SetEmbeddingProvider(embProvider)
-			go func() {
-				if count, err := kgStore.BackfillKGEmbeddings(context.Background()); err != nil {
-					slog.Warn("KG embeddings backfill failed", "error", err)
-				} else if count > 0 {
-					slog.Info("KG embeddings backfill complete", "entities_updated", count)
-				}
-			}()
-		}
-
-		// Wire embedding provider into vault store for semantic document search.
-		if pgStores.Vault != nil {
-			pgStores.Vault.SetEmbeddingProvider(embProvider)
-			slog.Info("vault embeddings enabled", "provider", embProvider.Name())
-		}
-
-		// Wire embedding provider into episodic store for semantic search.
-		if pgStores.Episodic != nil {
-			pgStores.Episodic.SetEmbeddingProvider(embProvider)
-			slog.Info("episodic embeddings enabled", "provider", embProvider.Name())
-		}
-	} else {
-		slog.Warn("memory embeddings disabled (no API key), chunks stored without vectors")
-	}
-}
-
 // seedSystemConfigs ensures system_configs has all expected keys for all tenants.
 // Inserts missing keys from config.json without overwriting existing values.
 func seedSystemConfigs(sc store.SystemConfigStore, ts store.TenantStore, cfg *config.Config) {
@@ -503,7 +436,7 @@ func loadBootstrapFiles(
 }
 
 // setupSkillsSystem creates the skills loader, registers skill tools, wires skills-store,
-// seeds bundled skills, and enables embedding-based skill search.
+// seeds bundled skills.
 func setupSkillsSystem(
 	cfg *config.Config,
 	workspace string,
@@ -575,26 +508,10 @@ func setupSkillsSystem(
 		}
 	}
 
-	// Wire embedding-based skill search + per-agent access filtering
+	// Wire per-agent access filtering for skill search.
 	if pgStores.Skills != nil {
 		if sas, ok := pgStores.Skills.(store.SkillAccessStore); ok {
 			skillSearchTool.SetSkillAccessStore(sas)
-		}
-		if embSearcher, ok := pgStores.Skills.(store.EmbeddingSkillSearcher); ok {
-			if embProvider := resolveEmbeddingProvider(pgStores.Providers, providerRegistry, pgStores.SystemConfigs); embProvider != nil {
-				embSearcher.SetEmbeddingProvider(embProvider)
-				skillSearchTool.SetEmbeddingSearcher(embSearcher, embProvider)
-				slog.Info("skill embeddings enabled", "provider", embProvider.Name())
-
-				go func() {
-					count, err := embSearcher.BackfillSkillEmbeddings(context.Background())
-					if err != nil {
-						slog.Warn("skill embeddings backfill failed", "error", err)
-					} else if count > 0 {
-						slog.Info("skill embeddings backfill complete", "skills_updated", count)
-					}
-				}()
-			}
 		}
 	}
 

@@ -28,7 +28,7 @@ func syncMemoryFTSChunks(ctx context.Context, exec memoryFTSExecutor, documentID
 				tenant_id, agent_id, user_id, document_id, chunk_id, path, text, start_line, end_line
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			tenantID, agentID, userID, documentID, memory.ContentHash(fmt.Sprintf("%s:%d:%d:%s", documentID, chunk.StartLine, chunk.EndLine, chunk.Text)),
-			path, chunk.Text, chunk.StartLine, chunk.EndLine,
+			path, buildMemoryFTSIndexText(chunk.Text), chunk.StartLine, chunk.EndLine,
 		); err != nil {
 			return err
 		}
