@@ -8,6 +8,7 @@ import remarkWikilinks from "@/lib/remark-wikilinks";
 import remarkCallouts from "@/lib/remark-callouts";
 import { toFileUrl, toDownloadUrl } from "@/lib/file-helpers";
 import { normalizeMarkdownForDisplay } from "@/lib/chat-content";
+import { serializeClipboardText } from "@/lib/clipboard";
 import { Download, FileText } from "lucide-react";
 import { ImageLightbox } from "./image-lightbox";
 import { useChatImageGallery } from "@/components/chat/chat-image-gallery-context";
@@ -118,10 +119,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, classN
       return <>{children}</>;
     },
     code({ className, children, node, ...props }: any) {
+      const textContent = serializeClipboardText(children);
       if (className?.includes("language-mermaid")) {
-        return <MermaidBlock code={String(children).replace(/\n$/, "")} />;
+        return <MermaidBlock code={textContent.replace(/\n$/, "")} />;
       }
-      const isBlock = !!className || node?.position?.start.line !== node?.position?.end.line || String(children).includes("\n");
+      const isBlock = !!className || node?.position?.start.line !== node?.position?.end.line || textContent.includes("\n");
       if (isBlock) {
         return <CodeBlock className={className}>{children}</CodeBlock>;
       }

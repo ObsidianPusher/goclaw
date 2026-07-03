@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SpanData } from '../../types/trace'
+import { copyToClipboard } from '../../lib/clipboard'
 import { formatDuration, formatTokens, statusClass, spanTypeIcon } from './trace-detail-formatters'
 
 // Build span tree from flat list using parent_span_id
@@ -44,10 +45,11 @@ function TraceContentPreview({ text }: { text?: string }) {
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try { display = JSON.stringify(JSON.parse(trimmed), null, 2); lang = 'json' } catch { /* not valid JSON */ }
   }
-  const handleCopy = () => {
-    navigator.clipboard.writeText(display)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+  const handleCopy = async () => {
+    if (await copyToClipboard(display)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }
   }
   return (
     <div className="rounded-lg border border-border overflow-hidden">

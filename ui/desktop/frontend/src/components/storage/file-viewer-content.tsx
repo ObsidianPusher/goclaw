@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { MarkdownRenderer } from '../chat/MarkdownRenderer'
+import { copyToClipboard } from '../../lib/clipboard'
 import {
   extOf, langFor, stripFrontmatter, formatSize,
   isImageFile, isTextFile, CODE_EXTENSIONS,
@@ -16,9 +17,10 @@ function CodeViewer({ content, language }: { content: string; language: string }
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    if (await copyToClipboard(content)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
   }
 
   return (
@@ -51,9 +53,10 @@ function CsvViewer({ content }: { content: string }) {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    if (await copyToClipboard(content)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
   }
 
   const rows = useMemo(() => {

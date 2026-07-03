@@ -5,6 +5,7 @@ import { CodeBlock } from './CodeBlock'
 import { FileButton } from './FileButton'
 import { AuthImage, downloadFile } from './AuthImage'
 import { getApiClient, isApiClientReady } from '../../lib/api'
+import { serializeClipboardText } from '../../lib/clipboard'
 
 interface MarkdownRendererProps {
   content: string
@@ -68,7 +69,7 @@ export function MarkdownRenderer({ content, baseUrl }: MarkdownRendererProps) {
             )
           }
           return (
-            <CodeBlock language={match[1]} code={String(children).replace(/\n$/, '')} />
+            <CodeBlock language={match[1]} code={serializeClipboardText(children).replace(/\n$/, '')} />
           )
         },
         p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,

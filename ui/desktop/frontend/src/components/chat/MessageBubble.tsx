@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatMessage as Message } from '../../stores/chat-store'
 import { formatTimestamp } from '../../lib/format'
+import { copyToClipboard } from '../../lib/clipboard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolCallBlock } from './ToolCallBlock'
 import { MarkdownRenderer } from './MarkdownRenderer'
@@ -44,18 +45,7 @@ function MessageActions({
         <button
           type="button"
           onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(message.content)
-            } catch {
-              const textarea = document.createElement('textarea')
-              textarea.value = message.content
-              textarea.style.position = 'fixed'
-              textarea.style.opacity = '0'
-              document.body.appendChild(textarea)
-              textarea.select()
-              document.execCommand('copy')
-              document.body.removeChild(textarea)
-            }
+            await copyToClipboard(message.content)
           }}
           className="rounded-md px-2 py-1 text-[10px] text-text-muted transition-colors hover:bg-surface-tertiary hover:text-text-primary"
           title={t('copy')}

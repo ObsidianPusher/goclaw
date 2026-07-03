@@ -5,6 +5,7 @@
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { useClipboard } from "@/hooks/use-clipboard";
+import { serializeClipboardText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 export function CodeBlock({
@@ -16,7 +17,7 @@ export function CodeBlock({
 }) {
   const { copied, copy } = useClipboard();
   const { t } = useTranslation("common");
-  const text = String(children).replace(/\n$/, "");
+  const text = serializeClipboardText(children).replace(/\n$/, "");
   const lang = className?.replace("language-", "") ?? "";
 
   return (

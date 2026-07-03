@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import { serializeClipboardText } from "@/lib/clipboard";
 
 export function useClipboard(timeout = 2000) {
   const [copied, setCopied] = useState(false);
@@ -13,7 +14,8 @@ export function useClipboard(timeout = 2000) {
   }, [timeout]);
 
   const copy = useCallback(
-    async (text: string) => {
+    async (value: unknown) => {
+      const text = serializeClipboardText(value);
       try {
         await navigator.clipboard.writeText(text);
       } catch {

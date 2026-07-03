@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '../../stores/toast-store'
 import { fetchTraceDetail } from '../../hooks/use-traces'
 import { getApiClient, isApiClientReady } from '../../lib/api'
+import { copyToClipboard } from '../../lib/clipboard'
 import { wails } from '../../lib/wails'
 import type { TraceData, SpanData } from '../../types/trace'
 import { formatDuration, formatTokens, statusClass } from './trace-detail-formatters'
@@ -23,11 +24,12 @@ export function TraceDetailDialog({ traceId, onClose }: Props) {
   const [outputOpen, setOutputOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = useCallback(async () => {
     if (!trace) return
-    navigator.clipboard.writeText(trace.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    if (await copyToClipboard(trace.id)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
   }, [trace])
 
   const handleExport = useCallback(async () => {
