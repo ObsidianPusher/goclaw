@@ -585,7 +585,7 @@ Invalidating an agent removes it from the cache, forcing the next request to re-
 
 ## 10. Resolver
 
-The Resolver lazy-creates Loop instances from PostgreSQL data when the Router encounters a cache miss.
+The Resolver lazy-creates Loop instances from persisted store data when the Router encounters a cache miss.
 
 ```mermaid
 flowchart TD

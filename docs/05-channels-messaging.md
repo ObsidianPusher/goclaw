@@ -540,7 +540,7 @@ Auto-enables when both bot_token and app_token are set.
 
 ## 9. WhatsApp
 
-The WhatsApp channel connects directly to the WhatsApp network via the multi-device protocol. Authentication state is stored in the database (PostgreSQL standard, SQLite for desktop edition).
+The WhatsApp channel connects directly to the WhatsApp network via the multi-device protocol. Authentication state is stored in SQLite.
 
 ### Key Behaviors
 
@@ -640,8 +640,8 @@ Channels provide per-user isolation through compound sender IDs and context prop
 
 - **User scoping**: Each channel constructs a compound sender ID (e.g., `telegram:123456`) which maps to a `user_id`. The session key format `agent:{agentId}:{channel}:direct:{peerId}` ensures each user has isolated conversation history per agent.
 - **Context propagation**: `HandleMessage()` injects `AgentID`, `UserID`, and `AgentType` into the context. These flow to the ContextFileInterceptor, MemoryInterceptor, and per-user file seeding.
-- **Pairing storage**: PostgreSQL (`pairing_requests` and `paired_devices` tables).
-- **Session persistence**: PostgreSQL `sessions` table with write-behind caching.
+- **Pairing storage**: SQLite (`pairing_requests` and `paired_devices` tables).
+- **Session persistence**: SQLite `sessions` table with write-behind caching.
 
 ---
 
@@ -681,7 +681,7 @@ flowchart TD
 | Channel core | `internal/channels/` | `Channel` interface, `BaseChannel`, `Manager` (StartAll/StopAll), outbound dispatcher, DB instance loader |
 | Platform adapters | `internal/channels/{telegram,feishu,discord,slack,whatsapp,zalo}/` | Per-platform: message handling, formatting, streaming, reactions, media, pairing |
 | Audio / STT | `internal/audio/` | Audio manager, STT chain resolution, legacy STT bridge |
-| Pairing & routing | `internal/store/pg/pairing.go`, `cmd/gateway_consumer.go` | Pairing code persistence, inbound message routing and cancel interception |
+| Pairing & routing | `internal/store/sqlitestore/pairing.go`, `cmd/gateway_consumer.go` | Pairing code persistence, inbound message routing and cancel interception |
 
 Use `grep` or your editor's symbol search for specific files.
 

@@ -1,4 +1,5 @@
 import { ApiError, parseApiError } from "./errors";
+import { getLocalStorage } from "@/lib/browser";
 
 export class HttpClient {
   onAuthFailure: (() => void) | null = null;
@@ -121,7 +122,7 @@ export class HttpClient {
     const senderID = this.getSenderID();
     if (senderID) h["X-GoClaw-Sender-Id"] = senderID;
     // Tenant scope: narrow cross-tenant admin to a specific tenant
-    const tenantScope = localStorage.getItem("goclaw:tenant_id");
+    const tenantScope = getLocalStorage()?.getItem("goclaw:tenant_id");
     if (tenantScope) h["X-GoClaw-Tenant-Id"] = tenantScope;
     return h;
   }
@@ -204,7 +205,9 @@ export class HttpClient {
           throw new ApiError("NETWORK_TIMEOUT", `Request timed out after ${timeoutMs}ms`);
         }
         if (externalSignal?.aborted) {
-          throw new DOMException("Request aborted", HttpClient.timeoutErrorName);
+          throw externalSignal.reason instanceof DOMException
+            ? externalSignal.reason
+            : new DOMException("Request aborted", HttpClient.timeoutErrorName);
         }
         throw new ApiError("NETWORK_ERROR", "Cannot connect to server. Check if the gateway is running.");
       }

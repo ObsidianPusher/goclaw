@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// Dialect abstracts SQL differences between PostgreSQL and SQLite.
+// Dialect abstracts SQL differences across SQL backends.
 type Dialect interface {
 	// Placeholder returns a positional parameter placeholder.
-	// PG: "$1", "$2", ... SQLite: "?", "?", ...
+	// Example: "$1", "$2", ... or "?", "?", ...
 	Placeholder(n int) string
 	// TransformValue converts a Go value for the dialect.
-	// PG: identity. SQLite: marshals maps/slices to JSON strings.
+	// Example: pass-through or JSON marshaling for maps/slices.
 	TransformValue(v any) any
 	// SupportsReturning indicates whether the dialect supports RETURNING clauses.
 	SupportsReturning() bool

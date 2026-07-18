@@ -79,6 +79,12 @@ func (h *TenantBackupHandler) handleBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
+		return
+	}
+	defer backup.EndOperation()
+
 	flusher := initSSE(w)
 	if flusher == nil {
 		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, "streaming not supported")
@@ -167,4 +173,3 @@ func (h *TenantBackupHandler) handleDownload(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, entry.fileName))
 	http.ServeContent(w, r, entry.fileName, time.Time{}, f)
 }
-

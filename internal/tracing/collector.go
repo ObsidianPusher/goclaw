@@ -43,7 +43,7 @@ type TraceStatusPayload struct {
 type StatusBroadcaster func(payload TraceStatusPayload, tenantID uuid.UUID)
 
 // SpanExporter is implemented by backends that receive span data alongside
-// the PostgreSQL store (e.g. OpenTelemetry OTLP).  Keeping this as an
+// the local tracing store (e.g. OpenTelemetry OTLP). Keeping this as an
 // interface lets the OTel dependency live in a separate sub-package that can
 // be swapped out by commenting one import line.
 type SpanExporter interface {

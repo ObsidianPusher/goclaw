@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,9 +16,8 @@ import (
 type DatabaseMode string
 
 const (
-	DatabaseModeUnknown  DatabaseMode = "unknown"
-	DatabaseModePostgres DatabaseMode = "postgres"
-	DatabaseModeSQLite   DatabaseMode = "sqlite"
+	DatabaseModeUnknown DatabaseMode = "unknown"
+	DatabaseModeSQLite  DatabaseMode = "sqlite"
 )
 
 type sqliteBackuper interface {
@@ -32,8 +30,6 @@ func DetectDatabaseMode(dsn string) DatabaseMode {
 	switch {
 	case IsSQLiteDSN(dsn):
 		return DatabaseModeSQLite
-	case IsPostgresDSN(dsn):
-		return DatabaseModePostgres
 	default:
 		return DatabaseModeUnknown
 	}
@@ -42,24 +38,6 @@ func DetectDatabaseMode(dsn string) DatabaseMode {
 // IsSQLiteDSN reports whether the DSN refers to a SQLite file/database path.
 func IsSQLiteDSN(dsn string) bool {
 	return SQLitePathFromDSN(dsn) != ""
-}
-
-// IsPostgresDSN reports whether the DSN is a PostgreSQL URL.
-func IsPostgresDSN(dsn string) bool {
-	dsn = strings.TrimSpace(dsn)
-	if dsn == "" {
-		return false
-	}
-	u, err := url.Parse(dsn)
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "postgres", "postgresql":
-		return true
-	default:
-		return false
-	}
 }
 
 // SQLitePathFromDSN extracts the filesystem path from a SQLite DSN.
@@ -71,9 +49,6 @@ func SQLitePathFromDSN(dsn string) string {
 	}
 	if strings.EqualFold(dsn, ":memory:") || strings.HasPrefix(strings.ToLower(dsn), "file::memory:") {
 		return ":memory:"
-	}
-	if IsPostgresDSN(dsn) {
-		return ""
 	}
 
 	if strings.HasPrefix(strings.ToLower(dsn), "file:") {

@@ -2,7 +2,7 @@
 
 Records agent run activities asynchronously. Spans are buffered in memory and flushed to the TracingStore in batches, with optional export to external OpenTelemetry backends.
 
-> Tracing uses PostgreSQL. The `traces` and `spans` tables store all tracing data. Optional OTel export sends spans to external backends (Jaeger, Grafana Tempo, Datadog) in addition to PostgreSQL.
+> Tracing uses SQLite. The `traces` and `spans` tables store all tracing data. Optional OTel export sends spans to external backends (Jaeger, Grafana Tempo, Datadog) in addition to SQLite persistence.
 
 ---
 
@@ -13,7 +13,7 @@ flowchart TD
     EMIT["EmitSpan(span)"] --> BUF["spanCh<br/>(buffered channel, cap = 1000)"]
     BUF --> FLUSH["flushLoop() -- every 5s"]
     FLUSH --> DRAIN["Drain all spans from channel"]
-    DRAIN --> BATCH["BatchCreateSpans() to PostgreSQL"]
+    DRAIN --> BATCH["BatchCreateSpans() to SQLite"]
     DRAIN --> OTEL["OTelExporter.ExportSpans()<br/>to OTLP backend (if configured)"]
     DRAIN --> AGG["Update aggregates<br/>for dirty traces"]
 
@@ -93,8 +93,8 @@ Optional OpenTelemetry OTLP exporter that sends spans to external observability 
 ```mermaid
 flowchart TD
     COLLECTOR["Collector flush cycle"] --> CHECK{"SpanExporter set?"}
-    CHECK -->|No| PG_ONLY["Write to PostgreSQL only"]
-    CHECK -->|Yes| BOTH["Write to PostgreSQL<br/>+ ExportSpans() to OTLP backend"]
+    CHECK -->|No| DB_ONLY["Write to SQLite only"]
+    CHECK -->|Yes| BOTH["Write to SQLite<br/>+ ExportSpans() to OTLP backend"]
     BOTH --> BACKEND["Jaeger / Tempo / Datadog"]
 ```
 
@@ -221,7 +221,7 @@ Delegation history is automatically recorded by `DelegateManager.saveDelegationH
 | Module | Path | Purpose |
 |---|---|---|
 | Tracing engine | `internal/tracing/` | Collector (buffer-flush, EmitSpan, FinishTrace), context propagation, cost calculation, OTel OTLP exporter |
-| Store & snapshots | `internal/store/tracing_store.go`, `internal/store/pg/tracing.go`, `internal/tracing/snapshot_worker.go` | TracingStore interface, PostgreSQL persistence + aggregation, hourly usage snapshots |
+| Store & snapshots | `internal/store/tracing_store.go`, `internal/store/sqlitestore/tracing*.go`, `internal/tracing/snapshot_worker.go` | TracingStore interface, SQLite persistence + aggregation, hourly usage snapshots |
 | Agent & pipeline integration | `internal/agent/loop_tracing.go`, `internal/pipeline/` | Span emission from agent loop (LLM, tool, agent spans), pipeline stage tracing |
 | HTTP & RPC handlers | `internal/http/traces.go`, `internal/http/delegations.go`, `internal/gateway/methods/delegations.go` | GET /v1/traces, delegation history HTTP + RPC handlers |
 

@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-GoClaw is an AI agent gateway written in Go. It exposes a WebSocket RPC (v3) interface and an OpenAI-compatible HTTP API for orchestrating LLM-powered agents. The system uses PostgreSQL as its storage backend with full multi-tenant isolation, per-user context files, encrypted credentials, agent delegation, teams, and LLM call tracing.
+GoClaw is an AI agent gateway written in Go. It exposes a WebSocket RPC (v3) interface and an OpenAI-compatible HTTP API for orchestrating LLM-powered agents. The system uses SQLite as its storage backend with full multi-tenant isolation, per-user context files, encrypted credentials, agent delegation, teams, and LLM call tracing.
 
 ## 2. Component Diagram
 
@@ -106,20 +106,19 @@ flowchart TD
 | `internal/tools/` | Tool registry, filesystem ops, exec/shell, policy engine, subagent, delegation manager, team tools, context file + memory interceptors, credential scrubbing, rate limiting, PathDenyable |
 | `internal/tools/dynamic_loader.go` | Custom tool loader: LoadGlobal (startup), LoadForAgent (per-agent clone), ReloadGlobal (cache invalidation) |
 | `internal/tools/dynamic_tool.go` | Custom tool executor: command template rendering, shell escaping, encrypted env vars |
-| `internal/store/` | Store interfaces: SessionStore, AgentStore, ProviderStore, SkillStore, MemoryStore, CronStore, PairingStore, TracingStore, MCPServerStore, TeamStore, ChannelInstanceStore, ConfigSecretsStore. Dual-DB support via Dialect pattern |
-| `internal/store/base/` | Shared store abstractions: Dialect interface, NilStr, BuildMapUpdate, BuildScopeClause, and other common helpers for both PostgreSQL and SQLite |
-| `internal/store/pg/` | PostgreSQL implementations (`database/sql` + `pgx/v5`) |
-| `internal/store/sqlitestore/` | SQLite implementations (`modernc.org/sqlite`) for desktop edition |
+| `internal/store/` | Store interfaces: SessionStore, AgentStore, ProviderStore, SkillStore, MemoryStore, CronStore, PairingStore, TracingStore, MCPServerStore, TeamStore, ChannelInstanceStore, ConfigSecretsStore |
+| `internal/store/base/` | Shared store abstractions: NilStr, BuildMapUpdate, BuildScopeClause, and other common helpers used by the SQLite-backed stores |
+| `internal/store/sqlitestore/` | SQLite implementations (`modernc.org/sqlite`) used across the current product line |
 | `internal/bootstrap/` | System prompt files (AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, USER.md, BOOTSTRAP.md) + seeding + truncation |
 | `internal/config/` | Config loading (JSON5) + env var overlay |
 | `internal/skills/` | SKILL.md loader (5-tier hierarchy) + BM25 search + hot-reload via fsnotify |
 | `internal/channels/` | Channel manager + adapters: Telegram (forum topics, STT, bot commands), Feishu/Lark (streaming cards, media), Zalo OA, Zalo Personal, Discord, WhatsApp, Slack |
 | `internal/mcp/` | MCP server bridge (stdio, SSE, streamable-HTTP transports) |
 | `internal/scheduler/` | Lane-based concurrency control (main, subagent, cron, team lanes) with per-session serialization. Per-edition rate limits (`MaxSubagentConcurrent`, `MaxSubagentDepth`) with tenant-scoped concurrency |
-| `internal/memory/` | Memory system (pgvector hybrid search) |
+| `internal/memory/` | Memory system and retrieval orchestration |
 | `internal/subagent/` | Subagent lifecycle: spawn, roster, task persistence (subagent_tasks table), announce queue (producer-consumer), auto-retry, per-edition rate limiting |
 | `internal/permissions/` | RBAC policy engine (admin, operator, viewer roles) |
-| `internal/store/pg/pairing.go` | DM/device pairing service (8-character codes, database-backed) |
+| `internal/store/sqlitestore/pairing.go` | DM/device pairing service (8-character codes, database-backed) |
 | `internal/sandbox/` | Docker-based code execution sandbox |
 | `internal/audio/` | Unified audio manager: 4 provider interfaces (TTS active; STT/Music/SFX stubbed/partial). Orchestrates ElevenLabs, OpenAI, Edge, MiniMax TTS providers. `internal/tts/` retained as backward-compat alias |
 | `internal/tts/` | Backward-compat alias layer (24 symbols) — all pre-refactor callers compile unchanged |
@@ -271,7 +270,7 @@ This hierarchical format ensures natural isolation between tenants. Since `user_
 sequenceDiagram
     participant CLI as CLI (cmd/root.go)
     participant GW as runGateway()
-    participant PG as PostgreSQL
+    participant DB as SQLite
     participant Engine as Core Engine
 
     CLI->>GW: 1. Parse CLI flags + load config
@@ -522,7 +521,7 @@ Six distinct workspace scenarios:
 ### Knowledge Vault (Wikilinks + Hybrid Search)
 
 - **Wikilinks**: Bidirectional semantic links (`[[related-concept]]`) automatically extracted from memories
-- **Hybrid Search**: BM25 keyword search + vector similarity (pgvector) combined via RRF (reciprocal rank fusion)
+- **Hybrid Search**: keyword ranking and scoped retrieval combined in the application layer
 - **L0 Auto-Injection**: Top-K vault entries injected into system prompt as "relevant context from vault"
 - **Filesystem Sync**: Vault entries exported as `.md` files for manual editing, re-imported with change tracking
 
@@ -560,7 +559,7 @@ Six distinct workspace scenarios:
 | [03-tools-system.md](./03-tools-system.md) | Tool registry, policy engine, interceptors, custom tools, MCP grants |
 | [04-gateway-protocol.md](./04-gateway-protocol.md) | WebSocket protocol v3, HTTP API, RBAC, identity propagation |
 | [05-channels-messaging.md](./05-channels-messaging.md) | Channel adapters, Telegram formatting, pairing, per-user scoping |
-| [06-store-data-model.md](./06-store-data-model.md) | Store interfaces, PostgreSQL schema, session caching, custom tool store |
+| [06-store-data-model.md](./06-store-data-model.md) | Store interfaces, SQLite schema, session caching, custom tool store |
 | [07-bootstrap-skills-memory.md](./07-bootstrap-skills-memory.md) | Bootstrap files, skills system, memory, skills grants |
 | [08-scheduling-cron.md](./08-scheduling-cron.md) | Scheduler lanes, cron lifecycle |
 | [09-security.md](./09-security.md) | Defense layers, encryption, rate limiting, RBAC, sandbox |

@@ -402,7 +402,7 @@ curl -X POST -H "Authorization: Bearer gateway-admin-token" \
 | Module | Path | Purpose |
 |---|---|---|
 | Crypto & key generation | `internal/crypto/apikey.go` | Key generation, SHA-256 hashing |
-| Store & persistence | `internal/store/api_key_store.go`, `internal/store/secure_cli_store.go`, `internal/store/pg/api_keys.go`, `internal/store/pg/secure_cli.go` | API key + SecureCLI interfaces and PostgreSQL implementations |
+| Store & persistence | `internal/store/api_key_store.go`, `internal/store/secure_cli_store.go`, `internal/store/sqlitestore/api_keys.go`, `internal/store/sqlitestore/secure_cli.go` | API key + SecureCLI interfaces and SQLite-backed implementations |
 | HTTP & gateway auth | `internal/http/auth.go`, `internal/http/api_key_cache.go`, `internal/http/api_keys.go`, `internal/http/secure_cli.go`, `internal/gateway/router.go`, `internal/gateway/methods/api_keys.go` | Auth middleware, cache, HTTP handlers, WS connect auth |
 | Permissions & UI | `internal/permissions/policy.go`, `ui/web/src/pages/api-keys/` | RBAC role derivation, scope validation, web management page |
 

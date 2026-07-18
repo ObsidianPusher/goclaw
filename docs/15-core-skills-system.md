@@ -124,7 +124,7 @@ Supported frontmatter fields:
 
 ## 5. Hash-Based Change Detection (UpsertSystemSkill)
 
-`UpsertSystemSkill` (`internal/store/pg/`) prevents unnecessary DB version bumps:
+`UpsertSystemSkill` (`internal/store/sqlitestore/`) prevents unnecessary DB version bumps:
 
 ```
 SELECT id, file_hash, file_path FROM skills WHERE slug = $1
@@ -154,7 +154,7 @@ Case 4: Row found, hash changed
 ```sql
 -- Core columns added for system skills (migration 017)
 ALTER TABLE skills ADD COLUMN is_system BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE skills ADD COLUMN deps     JSONB    NOT NULL DEFAULT '{}';
+ALTER TABLE skills ADD COLUMN deps     JSON     NOT NULL DEFAULT '{}';
 ALTER TABLE skills ADD COLUMN enabled  BOOLEAN  NOT NULL DEFAULT true;
 
 -- Indexes
@@ -178,9 +178,9 @@ Full `skills` table columns relevant to core skills:
 | `enabled` | BOOL | User toggle (independent of status) |
 | `file_path` | TEXT | Path to versioned copy on disk |
 | `file_hash` | TEXT | SHA-256 of SKILL.md content |
-| `frontmatter` | JSONB | Parsed YAML key-value pairs |
-| `deps` | JSONB | `{"missing": [...]}` from dep scan |
-| `embedding` | vector | pgvector embedding for semantic search |
+| `frontmatter` | JSON | Parsed YAML key-value pairs |
+| `deps` | JSON | `{"missing": [...]}` from dep scan |
+| `embedding` | BLOB/TEXT | Serialized embedding data for semantic search |
 
 ---
 
@@ -427,7 +427,7 @@ Embed FS (skills/)
       │  UpsertSystemSkill (hash check)
       │  Copy files to baseDir/<slug>/<version>/
       ▼
-PostgreSQL skills table
+SQLite skills table
   is_system=true, status=active|archived, enabled=true|false
       │
       ├──► ListSkills() [cached, version-gated]

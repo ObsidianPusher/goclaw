@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os/exec"
+	"os"
 	"path/filepath"
 )
 
@@ -24,7 +24,6 @@ type PreflightResult struct {
 	// Flat fields consumed by the HTTP layer.
 	DatabaseEngine     string
 	DatabaseToolReady  bool
-	PgDumpAvailable    bool
 	DiskSpaceOK        bool
 	FreeDiskBytes      int64
 	DbSizeBytes        int64
@@ -34,8 +33,7 @@ type PreflightResult struct {
 }
 
 // RunPreflight checks prerequisites before running a backup.
-// Checks: database snapshot availability, free disk space, and estimated DB size.
-// A missing database tool makes ready=false, but filesystem-only backup may still work.
+// Checks: SQLite database snapshot availability, free disk space, and estimated DB size.
 func RunPreflight(ctx context.Context, dsn, dataDir, workspace string) *PreflightResult {
 	// Normalize a nil ctx once so every downstream helper (including
 	// exec.CommandContext, which panics on nil) is safe. Historical callers
@@ -48,37 +46,7 @@ func RunPreflight(ctx context.Context, dsn, dataDir, workspace string) *Prefligh
 	var checks []PreflightCheck
 	ready := true
 	mode := DetectDatabaseMode(dsn)
-
-	// Detect the server's PostgreSQL major version once for PostgreSQL
-	// backends. SQLite uses file-based snapshots and skips pg_dump entirely.
-	serverMajor := 0
-	if mode == DatabaseModePostgres {
-		serverMajor = detectPGServerMajor(ctx, dsn)
-	}
-
-	pgDumpAvail := true
-	if mode != DatabaseModeSQLite {
-		pgDumpCheck := checkPgDump(ctx, serverMajor)
-		checks = append(checks, pgDumpCheck)
-		pgDumpAvail = pgDumpCheck.Status != "missing"
-
-		// If pg_dump is present and we know the server major, verify its major
-		// version is compatible. pg_dump aborts at runtime when client major <
-		// server major, so we surface this up front as an actionable "not
-		// available" state rather than letting the backup fail partway through.
-		if pgDumpAvail && serverMajor > 0 {
-			compatCheck, compatOK := checkPgDumpServerCompat(ctx, dsn, serverMajor)
-			if compatCheck.Name != "" {
-				checks = append(checks, compatCheck)
-				if !compatOK {
-					pgDumpAvail = false
-				}
-			}
-		}
-	}
-	if !pgDumpAvail {
-		ready = false
-	}
+	dbToolReady := mode == DatabaseModeSQLite || dsn == ""
 
 	diskCheck, freeDisk := checkDiskSpace(".")
 	checks = append(checks, diskCheck)
@@ -111,50 +79,13 @@ func RunPreflight(ctx context.Context, dsn, dataDir, workspace string) *Prefligh
 		Ready:              ready,
 		Checks:             checks,
 		DatabaseEngine:     string(mode),
-		DatabaseToolReady:  pgDumpAvail,
-		PgDumpAvailable:    pgDumpAvail,
+		DatabaseToolReady:  dbToolReady,
 		DiskSpaceOK:        diskOK,
 		FreeDiskBytes:      freeDisk,
 		DbSizeBytes:        dbSizeBytes,
 		DataDirSizeBytes:   DirSize(dataDir),
 		WorkspaceSizeBytes: DirSize(workspace),
 		Warnings:           warnings,
-	}
-}
-
-// checkPgDump verifies pg_dump is on PATH. When serverMajor > 0 (detected
-// from the live PG server), the missing-hint names the exact package to
-// install (e.g. postgresql18-client). When serverMajor is 0 (no DSN, or
-// server unreachable, or SQLite build), we fall back to a generic hint.
-func checkPgDump(ctx context.Context, serverMajor int) PreflightCheck {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	path, err := exec.LookPath("pg_dump")
-	if err != nil {
-		hint := "Install a PostgreSQL client package whose major version matches your server, or add pg_dump to PATH. Filesystem-only backup still works with --exclude-db."
-		if serverMajor > 0 {
-			hint = fmt.Sprintf("Install postgresql%d-client to match your PostgreSQL %d server, or add pg_dump to PATH. Filesystem-only backup still works with --exclude-db.", serverMajor, serverMajor)
-		}
-		return PreflightCheck{
-			Name:   "pg_dump",
-			Status: "missing",
-			Detail: "pg_dump not found on PATH",
-			Hint:   hint,
-		}
-	}
-	ver, verErr := PgDumpVersion(ctx, "")
-	if verErr != nil {
-		return PreflightCheck{
-			Name:   "pg_dump",
-			Status: "warning",
-			Detail: fmt.Sprintf("found at %s but could not get version: %v", path, verErr),
-		}
-	}
-	return PreflightCheck{
-		Name:   "pg_dump",
-		Status: "ok",
-		Detail: fmt.Sprintf("%s (%s)", path, ver),
 	}
 }
 
@@ -191,4 +122,30 @@ func FormatBytes(b int64) string {
 	default:
 		return fmt.Sprintf("%d B", b)
 	}
+}
+
+func checkDBSize(_ context.Context, dsn string) (PreflightCheck, int64) {
+	dbPath := SQLitePathFromDSN(dsn)
+	if dbPath == "" {
+		return PreflightCheck{
+			Name:   "db_size",
+			Status: "warning",
+			Detail: "could not resolve SQLite database path",
+		}, 0
+	}
+
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		return PreflightCheck{
+			Name:   "db_size",
+			Status: "warning",
+			Detail: fmt.Sprintf("could not stat SQLite db: %v", err),
+		}, 0
+	}
+
+	return PreflightCheck{
+		Name:   "db_size",
+		Status: "ok",
+		Detail: fmt.Sprintf("SQLite db %d MB", info.Size()>>20),
+	}, info.Size()
 }

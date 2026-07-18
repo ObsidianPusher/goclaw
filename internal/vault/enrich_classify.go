@@ -46,7 +46,7 @@ func (w *EnrichWorker) classifyLinks(ctx context.Context, provider providers.Pro
 		capped = capped[:classifyMaxSourceDocs]
 	}
 
-	// On SQLite (desktop/Lite), FindSimilarDocs returns nil (no pgvector) — classify is a no-op.
+	// If similarity candidates are unavailable from the active store, classify is a no-op.
 	candidates := w.gatherCandidates(ctx, tenantID, agentID, capped)
 	if len(candidates) == 0 {
 		return
@@ -128,7 +128,7 @@ func (w *EnrichWorker) gatherCandidates(ctx context.Context, tenantID, _ string,
 	seen := make(map[string]bool)
 	out := make(map[string][]candidatePair)
 
-		for _, r := range results {
+	for _, r := range results {
 		neighbors := []store.VaultSearchResult{}
 		// Use title carried from Phase 0 batch-fetch (avoids per-doc refetch).
 		title := r.title

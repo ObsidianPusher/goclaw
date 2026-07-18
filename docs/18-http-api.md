@@ -521,7 +521,7 @@ The capabilities endpoint returns the dynamic param schema for each provider —
 
 ## 10. Memory
 
-Per-agent vector memory using pgvector.
+Per-agent vector memory backed by the SQLite-only memory store.
 
 | Method | Path | Description |
 |--------|------|-------------|

@@ -19,7 +19,7 @@ For system design see `docs/00-architecture-overview.md`; for API contract see `
 | `internal/gateway/` | WS + HTTP server, client, method router |
 | `internal/http/` | HTTP API handlers (`/v1/*`) |
 | `internal/i18n/` | Backend message catalog (EN/ZH) + `T(locale, key, args)` |
-| `internal/memory/` | pgvector 3-tier memory system |
+| `internal/memory/` | 3-tier memory system |
 | `internal/mcp/` | Model Context Protocol bridge |
 | `internal/permissions/` | RBAC: admin / operator / viewer |
 | `internal/pipeline/` | 8-stage agent pipeline |
@@ -28,7 +28,7 @@ For system design see `docs/00-architecture-overview.md`; for API contract see `
 | `internal/tools/` | Tool registry (filesystem, exec, web, MCP, delegate) |
 | `internal/tts/` | Back-compat alias package for old import paths |
 | `internal/vault/` | Knowledge Vault: wikilinks, hybrid search, FS sync |
-| `migrations/` | PostgreSQL migration files |
+| `migrations/` | SQLite schema migrations and upgrades |
 | `ui/web/` | React SPA (Vite, Tailwind, Radix UI, Zustand) |
 | `ui/desktop/` | Wails v2 desktop app (SQLite, embedded gateway) |
 

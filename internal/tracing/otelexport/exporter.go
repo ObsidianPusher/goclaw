@@ -99,7 +99,7 @@ func New(ctx context.Context, cfg Config) (*Exporter, error) {
 }
 
 // ExportSpans converts GoClaw SpanData to OTel spans and exports them.
-// Called by the Collector during flush alongside the PostgreSQL batch insert.
+// Called by the Collector during flush alongside the tracing store batch insert.
 func (e *Exporter) ExportSpans(ctx context.Context, spans []store.SpanData) {
 	if e == nil || len(spans) == 0 {
 		return
@@ -197,7 +197,7 @@ func (e *Exporter) exportSpan(ctx context.Context, s store.SpanData) {
 	// Set span context to our generated IDs (override auto-generated ones)
 	// Note: OTel SDK generates its own IDs. We use ReadWriteSpan to override.
 	// Since we can't easily override IDs in the standard SDK, we set them as attributes
-	// for correlation with PostgreSQL traces.
+	// for correlation with locally persisted traces.
 	span.SetAttributes(
 		attribute.String("goclaw.trace_id", s.TraceID.String()),
 		attribute.String("goclaw.span_id", s.ID.String()),

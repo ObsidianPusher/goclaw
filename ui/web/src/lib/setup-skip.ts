@@ -1,4 +1,5 @@
 import { LOCAL_STORAGE_KEYS } from "@/lib/constants";
+import { getLocalStorage } from "@/lib/browser";
 
 const SETUP_SKIPPED_PREFIX = `${LOCAL_STORAGE_KEYS.SETUP_SKIPPED}:`;
 
@@ -20,22 +21,24 @@ function getScopedSetupSkipKey(scope: SetupSkipScope) {
 }
 
 export function isSetupSkipped(scope: SetupSkipScope) {
-  return localStorage.getItem(getScopedSetupSkipKey(scope)) === "1";
+  return getLocalStorage()?.getItem(getScopedSetupSkipKey(scope)) === "1";
 }
 
 export function markSetupSkipped(scope: SetupSkipScope) {
-  localStorage.setItem(getScopedSetupSkipKey(scope), "1");
+  getLocalStorage()?.setItem(getScopedSetupSkipKey(scope), "1");
 }
 
 export function clearSetupSkippedState() {
+  const storage = getLocalStorage();
+  if (!storage) return;
   const keysToRemove: string[] = [];
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
     if (!key) continue;
     if (key.startsWith(SETUP_SKIPPED_PREFIX)) {
       keysToRemove.push(key);
     }
   }
 
-  keysToRemove.forEach((key) => localStorage.removeItem(key));
+  keysToRemove.forEach((key) => storage.removeItem(key));
 }

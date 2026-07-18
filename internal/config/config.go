@@ -57,6 +57,7 @@ type Config struct {
 	Skills    SkillsConfig    `json:"skills,omitempty"`
 	Scheduler SchedulerConfig `json:"scheduler,omitempty"`
 	Cron      CronConfig      `json:"cron"`
+	Backup    BackupConfig    `json:"backup,omitempty"`
 	Telemetry TelemetryConfig `json:"telemetry"`
 	Tailscale TailscaleConfig `json:"tailscale"`
 	Bindings  []AgentBinding  `json:"bindings,omitempty"`
@@ -399,7 +400,7 @@ type ModelPricing struct {
 
 // TelemetryConfig configures OpenTelemetry export for traces and spans.
 // When enabled, spans are exported to an OTLP-compatible backend (Jaeger, Tempo, Datadog, etc.)
-// in addition to PostgreSQL storage.
+// in addition to SQLite-backed local persistence.
 type TelemetryConfig struct {
 	Enabled      bool                     `json:"enabled,omitempty"`       // enable OTLP export (default false)
 	Endpoint     string                   `json:"endpoint,omitempty"`      // OTLP endpoint (e.g. "localhost:4317", "https://otel.example.com:4318")
@@ -417,6 +418,12 @@ type CronConfig struct {
 	RetryMaxDelay   string `json:"retry_max_delay,omitempty"`  // maximum backoff delay (default "30s", Go duration)
 	DefaultTimezone string `json:"default_timezone,omitempty"` // IANA timezone for cron expressions when not set per-job (e.g. "Asia/Ho_Chi_Minh")
 	JobTimeout      string `json:"job_timeout,omitempty"`      // max duration per cron job execution (default "10m", Go duration)
+}
+
+// BackupConfig configures system-level backup and restore.
+type BackupConfig struct {
+	OutputDir       string `json:"output_dir,omitempty"`       // directory for system backup archives
+	IntervalMinutes int    `json:"interval_minutes,omitempty"` // auto backup interval in minutes (0 disables)
 }
 
 // DefaultJobTimeout is the fallback timeout for cron job execution.
@@ -502,6 +509,7 @@ func (c *Config) ReplaceFrom(src *Config) {
 	c.Packages = src.Packages
 	c.Skills = src.Skills
 	c.Cron = src.Cron
+	c.Backup = src.Backup
 	c.Telemetry = src.Telemetry
 	c.Tailscale = src.Tailscale
 	c.Bindings = src.Bindings

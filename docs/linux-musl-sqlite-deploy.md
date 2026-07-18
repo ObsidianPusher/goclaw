@@ -111,7 +111,7 @@ curl http://127.0.0.1:18790/health
 
 这条发布链有意不考虑：
 
-- PostgreSQL
+- 其他数据库后端
 - Redis
 - 多数据库切换
 - Docker 打包

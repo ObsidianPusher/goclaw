@@ -6,6 +6,7 @@ import type { Message, SessionUsage } from "@/types/session";
 import type { ChatMessage, AgentEventPayload, ToolStreamEntry, RunActivity, MediaItem } from "@/types/chat";
 import { toFileUrl, mediaKindFromMime } from "@/lib/file-helpers";
 import { transformHistoryMessages } from "@/adapters/chat-message.adapter";
+import { isAgentEventForSession } from "@/lib/agent-event";
 import { useChatMessagesStore } from "@/stores/use-chat-messages-store";
 import { toast } from "@/stores/use-toast-store";
 import { useRequestGuard } from "@/hooks/use-request-guard";
@@ -51,6 +52,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   const streamRef = useRef("");
   const thinkingRef = useRef("");
   const toolStreamRef = useRef<ToolStreamEntry[]>([]);
+  const activeToolRunIdRef = useRef<string | null>(null);
+  const activeToolMessageIdRef = useRef<string | null>(null);
   const agentIdRef = useRef(agentId);
   agentIdRef.current = agentId;
   const sessionKeyRef = useRef(sessionKey);
@@ -66,6 +69,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   const terminalCompletionSchedulerRef = useRef<DeferredCompletionScheduler<AgentEventPayload> | null>(null);
   const pendingTerminalEventRef = useRef<AgentEventPayload | null>(null);
   const terminalRunIdRef = useRef<string | null>(null);
+  const historyRetryTimerRef = useRef<number | null>(null);
+  const pendingRunSessionKeyRef = useRef<string | null>(null);
   const historyRequestGuard = useRequestGuard();
   const statusRefreshGuard = useRequestGuard();
   const { begin: beginHistoryRequest, isCurrent: isCurrentHistoryRequest } = historyRequestGuard;
@@ -103,6 +108,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     streamRef.current = "";
     thinkingRef.current = "";
     toolStreamRef.current = [];
+    activeToolRunIdRef.current = null;
+    activeToolMessageIdRef.current = null;
     activityRef.current = null;
     blockRepliesRef.current = [];
     setSessionUsage(null);
@@ -117,6 +124,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     pendingSendRequestIdRef.current = null;
     suppressedRunIdRef.current = null;
     terminalRunIdRef.current = null;
+    pendingRunSessionKeyRef.current = null;
   }, [setActivity, setBlockReplies, setSessionRunning, setSessionStream, setSessionThinking]);
 
   const resetActiveRunPresentation = useCallback(() => {
@@ -130,6 +138,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     streamRef.current = "";
     thinkingRef.current = "";
     toolStreamRef.current = [];
+    activeToolRunIdRef.current = null;
+    activeToolMessageIdRef.current = null;
     activityRef.current = null;
     setActivity(null);
     blockRepliesRef.current = [];
@@ -142,6 +152,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     setSessionRunning(sessionKeyRef.current, false);
     runIdRef.current = null;
     pendingSendRequestIdRef.current = null;
+    pendingRunSessionKeyRef.current = null;
     if (terminalRecoveryTimerRef.current) {
       window.clearTimeout(terminalRecoveryTimerRef.current);
       terminalRecoveryTimerRef.current = null;
@@ -260,10 +271,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       }
     }
 
-    let deleted = false;
     try {
       await http.delete(`/v1/sessions/${encodeURIComponent(targetKey)}/threads/${transcriptIndex}`);
-      deleted = true;
       toast.success("删除成功");
     } catch (err) {
       // Reload from server so optimistic state does not drift on failure.
@@ -277,10 +286,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
         // ignore secondary failure
       }
       toast.error("删除失败", err instanceof Error ? err.message : "请求未成功执行");
-      return false;
-    }
-
-    if (!deleted) {
       return false;
     }
 
@@ -331,11 +336,15 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     setToolStream([]);
     setActivity(null);
     setBlockReplies([]);
+    activeToolRunIdRef.current = null;
+    activeToolMessageIdRef.current = null;
     runIdRef.current = null;
     expectingRunRef.current = false;
     streamRef.current = "";
     thinkingRef.current = "";
     toolStreamRef.current = [];
+    activeToolRunIdRef.current = null;
+    activeToolMessageIdRef.current = null;
     activityRef.current = null;
     blockRepliesRef.current = [];
     cancelAnimationFrame(rafHandleRef.current);
@@ -349,25 +358,62 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   }, [sessionKey, setSessionStream, setSessionThinking, setSessionRunning]);
 
   // Load history
-  const loadHistory = useCallback(async (mediaItems?: MediaItem[]) => {
-    if (!ws.isConnected || !sessionKey) {
+  const historyHasToolDetails = useCallback((msgs: Message[]) => {
+    return msgs.some((msg) => msg.role === "assistant" && (msg.tool_calls?.length ?? 0) > 0);
+  }, []);
+
+  const loadHistory = useCallback(async (mediaItems?: MediaItem[], opts?: { requireToolDetails?: boolean }) => {
+    if (!sessionKey) {
       setLoading(false);
-      return;
+      return false;
     }
     const requestId = beginHistoryRequest();
     setLoading(true);
-    try {
+    let shouldClearLoading = true;
+
+    const fetchHistory = async () => {
+      if (!ws.isConnected) {
+        throw new Error("ws disconnected");
+      }
       const res = await ws.call<{ messages: Message[] }>(Methods.CHAT_HISTORY, { agentId, sessionKey });
-      if (!isCurrentHistoryRequest(requestId)) return;
-      setSessionMessages(sessionKey, transformHistoryMessages(res.messages ?? [], mediaItems));
+      if (!isCurrentHistoryRequest(requestId)) return false;
+      const rawMessages = res.messages ?? [];
+      if (opts?.requireToolDetails && !historyHasToolDetails(rawMessages)) {
+        return false;
+      }
+      setSessionMessages(sessionKey, transformHistoryMessages(rawMessages, mediaItems));
+      return true;
+    };
+
+    try {
+      await fetchHistory();
     } catch {
-      /* will retry */
+      // If the socket is still reconnecting, retry shortly once so a session
+      // click during transient disconnect can still open the history.
+      shouldClearLoading = false;
+      if (historyRetryTimerRef.current) {
+        window.clearTimeout(historyRetryTimerRef.current);
+      }
+      historyRetryTimerRef.current = window.setTimeout(() => {
+        void (async () => {
+          try {
+            await fetchHistory();
+          } catch {
+            // Keep existing state; user can retry by reselecting the session.
+          } finally {
+            if (isCurrentHistoryRequest(requestId)) {
+              setLoading(false);
+            }
+          }
+        })();
+      }, 300);
+      return false;
     } finally {
-      if (isCurrentHistoryRequest(requestId)) {
+      if (shouldClearLoading && isCurrentHistoryRequest(requestId)) {
         setLoading(false);
       }
     }
-  }, [agentId, beginHistoryRequest, isCurrentHistoryRequest, sessionKey, setSessionMessages, ws]);
+  }, [agentId, beginHistoryRequest, historyHasToolDetails, isCurrentHistoryRequest, sessionKey, setSessionMessages, ws]);
 
   const finalizeTerminalRunEvent = useCallback((event: AgentEventPayload) => {
     pendingTerminalEventRef.current = null;
@@ -382,7 +428,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       case "run.completed": {
         const hadTools = toolStreamRef.current.length > 0;
         const thinking = thinkingRef.current || undefined;
-        completeActiveRunLifecycle();
         const rawMedia = event.payload?.media;
         const mediaItems: MediaItem[] | undefined = rawMedia?.length
           ? rawMedia.map((m) => ({
@@ -393,13 +438,16 @@ export function useChatMessages(sessionKey: string, agentId: string) {
               kind: mediaKindFromMime(m.content_type ?? ""),
             }))
           : undefined;
-        if (streamed && !hadTools) {
-          updateSessionMessages(sessionKeyRef.current, (prev) => [
-            ...prev,
-            { role: "assistant", content: streamed, thinking, timestamp: Date.now(), mediaItems },
-          ]);
+        if (streamed || hadTools) {
+          completeActiveRunLifecycle();
+          if (streamed) {
+            updateSessionMessages(sessionKeyRef.current, (prev) => [
+              ...prev,
+              { role: "assistant", content: streamed, thinking, timestamp: Date.now(), mediaItems },
+            ]);
+          }
         } else {
-          loadHistory(mediaItems);
+          completeActiveRunLifecycle();
         }
         refreshSessionStatus([0, 1200, 3500, 8000]);
         break;
@@ -456,7 +504,7 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   // Load history + restore running state when session changes
   useEffect(() => {
-      if (sessionKey) {
+    if (sessionKey) {
       // Skip loadHistory for new-chat flow (empty → key) to avoid racing
       // with chat.send. The optimistic user message is already displayed.
       if (skipNextHistoryRef.current) {
@@ -467,6 +515,11 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       refreshSessionStatus();
     }
     return () => {
+      if (historyRetryTimerRef.current) {
+        window.clearTimeout(historyRetryTimerRef.current);
+        historyRetryTimerRef.current = null;
+      }
+      pendingRunSessionKeyRef.current = null;
       for (const timer of statusRefreshTimersRef.current) {
         window.clearTimeout(timer);
       }
@@ -475,9 +528,10 @@ export function useChatMessages(sessionKey: string, agentId: string) {
   }, [sessionKey, loadHistory, ws, refreshSessionStatus]);
 
   // Called before sending so event handler captures run.started
-  const expectRun = useCallback((requestId?: string) => {
+  const expectRun = useCallback((requestId?: string, expectedSessionKey?: string) => {
     expectingRunRef.current = true;
     pendingSendRequestIdRef.current = requestId ?? null;
+    pendingRunSessionKeyRef.current = expectedSessionKey ?? null;
     refreshActiveSendTimeout();
   }, [refreshActiveSendTimeout]);
 
@@ -486,13 +540,21 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     (payload: unknown) => {
       const event = payload as AgentEventPayload;
       if (!event) return;
-      if (event.channel && event.channel !== "ws" && !event.runKind) return;
-      if (event.sessionKey && event.sessionKey !== sessionKeyRef.current) return;
+      const expectedSessionKey = pendingRunSessionKeyRef.current;
+      if (!isAgentEventForSession(event, sessionKeyRef.current, expectedSessionKey)) return;
+      const eventSessionKey = event.sessionKey ?? expectedSessionKey ?? sessionKeyRef.current;
       refreshActiveSendTimeout();
+
+      if (!runIdRef.current && expectingRunRef.current && event.agentId === agentIdRef.current && event.runId) {
+        runIdRef.current = event.runId;
+        if (event.type !== "run.completed" && event.type !== "run.failed" && event.type !== "run.cancelled") {
+          setSessionRunning(eventSessionKey, true);
+        }
+      }
 
       // Capture run.started
       if (event.type === "run.started" && event.agentId === agentIdRef.current) {
-        if (expectingRunRef.current || event.runKind === "announce") {
+        if (expectingRunRef.current || event.runKind === "announce" || !runIdRef.current) {
           terminalCompletionSchedulerRef.current?.cancel();
           pendingTerminalEventRef.current = null;
           suppressedRunIdRef.current = null;
@@ -503,13 +565,18 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           }
           runIdRef.current = event.runId;
           expectingRunRef.current = false;
-          setSessionRunning(sessionKeyRef.current, true);
-          setSessionStream(sessionKeyRef.current, null);
-          setSessionThinking(sessionKeyRef.current, null);
+          pendingRunSessionKeyRef.current = null;
+          setSessionRunning(eventSessionKey, true);
+          setSessionStream(eventSessionKey, null);
+          setSessionThinking(eventSessionKey, null);
           setToolStream([]);
           streamRef.current = "";
           thinkingRef.current = "";
           toolStreamRef.current = [];
+          if (activeToolRunIdRef.current !== event.runId) {
+            activeToolMessageIdRef.current = null;
+          }
+          activeToolRunIdRef.current = event.runId;
         }
         return;
       }
@@ -552,6 +619,41 @@ export function useChatMessages(sessionKey: string, agentId: string) {
           };
           toolStreamRef.current = [...toolStreamRef.current, entry];
           setToolStream(toolStreamRef.current);
+          if (activeToolRunIdRef.current !== event.runId) {
+            activeToolRunIdRef.current = event.runId;
+            activeToolMessageIdRef.current = null;
+          }
+          const toolMessageId = activeToolMessageIdRef.current ?? `tool-run:${event.runId}`;
+          activeToolMessageIdRef.current = toolMessageId;
+          updateSessionMessages(eventSessionKey, (prev) => {
+            const idx = prev.findIndex((msg) => msg.id === toolMessageId);
+            if (idx >= 0) {
+              const current = prev[idx]!;
+              const existingTools = current.toolDetails ?? [];
+              const nextTools = existingTools.some((tool) => tool.toolCallId === entry.toolCallId)
+                ? existingTools.map((tool) => (tool.toolCallId === entry.toolCallId ? entry : tool))
+                : [...existingTools, entry];
+              const next = [...prev];
+              next[idx] = {
+                ...current,
+                toolDetails: nextTools,
+                isStreaming: true,
+                timestamp: current.timestamp ?? Date.now(),
+              };
+              return next;
+            }
+            return [
+              ...prev,
+              {
+                id: toolMessageId,
+                role: "assistant",
+                content: "",
+                timestamp: Date.now(),
+                isStreaming: true,
+                toolDetails: [entry],
+              },
+            ];
+          });
           break;
         }
         case "tool.result": {
@@ -565,6 +667,31 @@ export function useChatMessages(sessionKey: string, agentId: string) {
               : t,
           );
           setToolStream(toolStreamRef.current);
+          const toolMessageId = activeToolMessageIdRef.current;
+          if (toolMessageId) {
+            updateSessionMessages(eventSessionKey, (prev) =>
+              prev.map((msg) => {
+                if (msg.id !== toolMessageId || msg.role !== "assistant" || !msg.toolDetails?.length) {
+                  return msg;
+                }
+                return {
+                  ...msg,
+                  toolDetails: msg.toolDetails.map((tool) =>
+                    tool.toolCallId === resultId
+                      ? {
+                          ...tool,
+                          phase: isError ? ("error" as const) : ("completed" as const),
+                          errorContent: isError ? event.payload?.content : undefined,
+                          result: event.payload?.result,
+                          updatedAt: now,
+                        }
+                      : tool,
+                  ),
+                  isStreaming: true,
+                };
+              }),
+            );
+          }
           break;
         }
         case "block.reply": {

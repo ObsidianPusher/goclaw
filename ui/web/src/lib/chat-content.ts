@@ -4,8 +4,7 @@ const TOOL_TRACE_START_RE = /^(web_search|web_fetch|search_query|image_query|ope
 const TOOL_TRACE_BLOCK_RE = /(?:^|\n)\s*(?:思考中(?:\.\.\.)?\s*\n+)?(?:web_search|web_fetch|search_query|image_query|open|click|find|screenshot|finance|weather|sports|time)\s*\n[\s\S]*?\n\s*完成\s*(?=\n|$)/gi;
 const LEADING_META_LINES_RE = /^(?:(?:\s*(?:思考中(?:\.\.\.)?|完成|复制|\d{1,2}:\d{2})\s*)\n)+/i;
 const FENCED_CODE_BLOCK_RE = /```[\s\S]*?```/g;
-const INLINE_HEADING_RE = /([^\n])\s*(#{2,6})(?=\S)/g;
-const LINE_HEADING_RE = /(^|\n)(#{1,6})(?=\S)/g;
+const LINE_HEADING_RE = /(^|\n)(#{1,6})(?=[^#\s\n])/g;
 const HEADING_WITH_TABLE_RE = /^(#{1,6}\s+[^\n|]+?)\s*(\|.+)$/gm;
 const TABLE_HEADER_SEPARATOR_RE = /(\|[^\n]+?\|)\s+(\|(?:\s*[-:]+\s*\|){2,})/g;
 const TABLE_SEPARATOR_ROW_RE = /(\|(?:\s*[-:]+\s*\|){2,})\s+(\|[^|\n][^\n]*\|)/g;
@@ -19,6 +18,46 @@ function withProtectedCodeBlocks(content: string, formatter: (text: string) => s
   });
 
   return formatter(protectedText).replace(/@@CODE_BLOCK_(\d+)@@/g, (_match, index: string) => codeBlocks[Number(index)] ?? "");
+}
+
+function splitCollapsedHeadings(text: string): string {
+  let result = "";
+  let lineStart = true;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+
+    if (char === "\n") {
+      result += char;
+      lineStart = true;
+      continue;
+    }
+
+    if (char === "#" && index + 1 < text.length) {
+      let end = index;
+      while (end < text.length && text[end] === "#") end += 1;
+      const level = end - index;
+      const prevChar = index > 0 ? text[index - 1] : "";
+      const nextChar = text[end] ?? "";
+      const startsHeading = level >= 2 && level <= 6 && nextChar !== "#" && nextChar !== " " && nextChar !== "\n";
+
+      if (startsHeading) {
+        if (!lineStart && prevChar !== "\n") {
+          result = result.replace(/[ \t]+$/u, "");
+          result += "\n\n";
+        }
+        result += `${"#".repeat(level)} `;
+        index = end - 1;
+        lineStart = false;
+        continue;
+      }
+    }
+
+    result += char;
+    lineStart = false;
+  }
+
+  return result;
 }
 
 export function sanitizeDisplayContent(content: string, role: string, mediaBasenames: string[] = []): string {
@@ -64,7 +103,7 @@ export function normalizeMarkdownForDisplay(content: string): string {
   return withProtectedCodeBlocks(content, (text) => {
     let normalized = text.replace(/\r\n?/g, "\n");
 
-    normalized = normalized.replace(INLINE_HEADING_RE, "$1\n\n$2 ");
+    normalized = splitCollapsedHeadings(normalized);
     normalized = normalized.replace(LINE_HEADING_RE, "$1$2 ");
     normalized = normalized.replace(HEADING_WITH_TABLE_RE, "$1\n\n$2");
     normalized = normalized.replace(TABLE_HEADER_SEPARATOR_RE, "$1\n$2");

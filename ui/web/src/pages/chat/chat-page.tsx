@@ -89,6 +89,7 @@ export function ChatPage() {
     blockReplies,
     sessionUsage,
     expectRun,
+    loadHistory,
     addLocalMessage,
     removeLocalMessage,
     deleteMessageThread,
@@ -111,12 +112,38 @@ export function ChatPage() {
 
   // Refresh sessions when all work completes (main agent + team tasks)
   const prevIsBusyRef = useRef(false);
+  const prevSessionKeyRef = useRef(sessionKey);
+  const completionSyncTokenRef = useRef(0);
+
   useEffect(() => {
-    if (prevIsBusyRef.current && !isBusy) {
-      scheduleSessionRefresh();
+    if (prevSessionKeyRef.current !== sessionKey) {
+      prevSessionKeyRef.current = sessionKey;
+      prevIsBusyRef.current = isBusy;
+      completionSyncTokenRef.current += 1;
+      return;
     }
+
+    if (prevIsBusyRef.current && !isBusy) {
+      const token = ++completionSyncTokenRef.current;
+      scheduleSessionRefresh();
+      void (async () => {
+        let shouldScroll = true;
+        try {
+          await loadHistory();
+        } catch {
+          // Keep the live state if the post-completion reload fails.
+        }
+        if (completionSyncTokenRef.current !== token) {
+          shouldScroll = false;
+        }
+        if (shouldScroll) {
+          setScrollTrigger((n) => n + 1);
+        }
+      })();
+    }
+
     prevIsBusyRef.current = isBusy;
-  }, [isBusy, scheduleSessionRefresh]);
+  }, [isBusy, loadHistory, scheduleSessionRefresh, sessionKey]);
 
   useEffect(() => {
     return () => {
@@ -384,8 +411,8 @@ export function ChatPage() {
                     messages={messages}
                     streamText={streamText}
                     thinkingText={thinkingText}
-                    toolStream={toolStream}
                     blockReplies={blockReplies}
+                    toolStream={toolStream}
                     activity={activity}
                     isRunning={isRunning}
                     isBusy={isBusy}

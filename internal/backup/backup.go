@@ -66,17 +66,13 @@ func Run(ctx context.Context, opts Options) (*BackupManifest, error) {
 	// -- Database dump --------------------------------------------------------
 	if !opts.ExcludeDB && opts.DSN != "" {
 		mode := DetectDatabaseMode(opts.DSN)
-		switch mode {
-		case DatabaseModeSQLite:
+		if mode == DatabaseModeSQLite {
 			progress("database", "starting sqlite snapshot")
-		case DatabaseModePostgres:
-			progress("database", "starting pg_dump")
-		default:
+		} else {
 			progress("database", "starting database backup")
 		}
 
-		pgVer, _ := PgDumpVersion(ctx, opts.DSN)
-		manifest.PgDumpVersion = pgVer
+		manifest.PgDumpVersion = "sqlite"
 
 		var dbBuf bytes.Buffer
 		if err := DumpDatabase(ctx, opts.DSN, &dbBuf); err != nil {

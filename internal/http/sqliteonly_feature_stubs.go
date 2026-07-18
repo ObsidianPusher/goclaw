@@ -1,14 +1,14 @@
-//go:build !postgres
-
 package http
 
 import (
 	"database/sql"
 	"net/http"
+
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 func writeUnsupportedFeature(w http.ResponseWriter) {
-	http.Error(w, "feature not available in sqliteonly build", http.StatusNotImplemented)
+	writeError(w, http.StatusNotImplemented, protocol.ErrUnavailable, "feature not available in sqlite-only mode")
 }
 
 func (h *AgentsHandler) handleExportPreview(w http.ResponseWriter, r *http.Request) {

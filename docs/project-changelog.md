@@ -45,7 +45,7 @@ Implementation is evidence-backed against the native ChatGPT Responses API event
 
 **Code**
 
-- `internal/store/pg/sessions_list.go` — read/write `last_prompt_tokens` and `last_message_count` in metadata.
+- `internal/store/sqlitestore/sessions*.go` — read/write `last_prompt_tokens` and `last_message_count` in metadata.
 - `internal/store/sqlitestore/sessions*.go` — parity SQLite store updates.
 - `internal/tokencount/token_counter.go` — `CountToolSchemas` interface method + `tiktoken_counter.go` impl.
 - `internal/pipeline/context_stage.go` — include tool overhead in `OverheadTokens`.

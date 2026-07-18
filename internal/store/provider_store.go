@@ -87,7 +87,7 @@ type LLMProviderData struct {
 	Settings     json.RawMessage `json:"settings,omitempty" db:"settings"`
 }
 
-// RequiredMemoryEmbeddingDimensions is the fixed vector size used by the pgvector memory schema.
+// RequiredMemoryEmbeddingDimensions is the fixed embedding size used by the current memory schema.
 // All memory embeddings must match this dimensionality until the schema supports variable sizes.
 const RequiredMemoryEmbeddingDimensions = 1536
 

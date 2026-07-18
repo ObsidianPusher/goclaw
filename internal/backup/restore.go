@@ -139,12 +139,9 @@ func Restore(ctx context.Context, opts RestoreOptions) (*RestoreResult, error) {
 		if dbDump == nil {
 			result.Warnings = append(result.Warnings, "no database/dump.sql in archive; database restore skipped")
 		} else {
-			switch DetectDatabaseMode(opts.DSN) {
-			case DatabaseModeSQLite:
+			if DetectDatabaseMode(opts.DSN) == DatabaseModeSQLite {
 				progress("database", "restoring sqlite database")
-			case DatabaseModePostgres:
-				progress("database", "restoring database")
-			default:
+			} else {
 				progress("database", "restoring database")
 			}
 			if err := RestoreDatabase(ctx, opts.DSN, bytes.NewReader(dbDump)); err != nil {
@@ -181,6 +178,12 @@ func Restore(ctx context.Context, opts RestoreOptions) (*RestoreResult, error) {
 
 	progress("done", fmt.Sprintf("restore complete: db=%v, files=%d", result.DatabaseRestored, result.FilesExtracted))
 	return result, nil
+}
+
+// RestoreFromValidatedArchive restores from an archive that has already been
+// validated by ValidateSystemArchive.
+func RestoreFromValidatedArchive(ctx context.Context, opts RestoreOptions) (*RestoreResult, error) {
+	return Restore(ctx, opts)
 }
 
 // extractEntries writes in-memory tar entry data to targetDir.

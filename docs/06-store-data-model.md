@@ -1,6 +1,6 @@
 # 06 - Store Layer and Data Model
 
-The store layer abstracts all persistence behind Go interfaces. Each store interface has a PostgreSQL implementation (standard edition) or SQLite implementation (Lite desktop edition). Implementations are wired at startup based on `//go:build` tags and edition configuration.
+The store layer abstracts all persistence behind Go interfaces. The current runtime uses SQLite-backed implementations across server and desktop deployments.
 
 ---
 
@@ -8,63 +8,57 @@ The store layer abstracts all persistence behind Go interfaces. Each store inter
 
 ```mermaid
 flowchart TD
-    START["Gateway Startup"] --> CHOOSE{"Edition<br/>& Build Tag"}
-    
-    CHOOSE -->|Standard<br/>(PostgreSQL)| PG["PostgreSQL Backend"]
-    CHOOSE -->|Lite<br/>(-tags sqliteonly)| SQLite["SQLite Backend"]
-
-    PG --> PG_STORES["PGSessionStore<br/>PGMemoryStore<br/>PGCronStore<br/>PGPairingStore<br/>PGSkillStore<br/>PGAgentStore<br/>PGProviderStore<br/>PGTracingStore<br/>PGMCPServerStore<br/>PGCustomToolStore<br/>PGChannelInstanceStore<br/>PGConfigSecretsStore<br/>PGTeamStore<br/>PGBuiltinToolStore<br/>PGPendingMessageStore<br/>PGKnowledgeGraphStore<br/>PGContactStore<br/>PGActivityStore<br/>PGSnapshotStore<br/>PGSecureCLIStore<br/>PGAPIKeyStore"]
-    
-    SQLite --> SQLITE_STORES["SQLiteActivityStore<br/>SQLiteEpisodicStore<br/>SQLiteEvolutionMetrics<br/>SQLiteEvolutionSuggestions<br/>SQLiteKnowledgeGraph<br/>SQLiteVaultStore<br/>SQLiteAgentLinks<br/>SQLiteSubagentTasks<br/>SQLiteSecureCLIStore"]
+    START["Gateway Startup"] --> SQLITE["SQLite Backend"]
+    SQLITE --> SQLITE_STORES["SQLiteSessionStore<br/>SQLiteMemoryStore<br/>SQLiteCronStore<br/>SQLitePairingStore<br/>SQLiteSkillStore<br/>SQLiteAgentStore<br/>SQLiteProviderStore<br/>SQLiteTracingStore<br/>SQLiteMCPServerStore<br/>SQLiteCustomToolStore<br/>SQLiteChannelInstanceStore<br/>SQLiteConfigSecretsStore<br/>SQLiteTeamStore<br/>SQLiteBuiltinToolStore<br/>SQLitePendingMessageStore<br/>SQLiteKnowledgeGraphStore<br/>SQLiteContactStore<br/>SQLiteActivityStore<br/>SQLiteSnapshotStore<br/>SQLiteSecureCLIStore<br/>SQLiteAPIKeyStore"]
 ```
 
 ---
 
 ## 2. Store Interface Map
 
-The `Stores` struct is the top-level container holding all PostgreSQL-backed storage implementations.
+The `Stores` struct is the top-level container holding the active SQLite-backed storage implementations.
 
 | Interface | Implementation | Purpose |
 |-----------|---|---------|
-| SessionStore | `PGSessionStore` | Conversation history with in-memory write-behind cache |
-| MemoryStore | `PGMemoryStore` | Memory documents, embedding, FTS, hybrid search (tsvector + pgvector) |
-| CronStore | `PGCronStore` | Scheduled job definitions and execution logs |
-| PairingStore | `PGPairingStore` | Browser pairing codes and paired device tracking |
-| SkillStore | `PGSkillStore` | SKILL.md definitions, BM25 search, agent/user grants |
-| AgentStore | `PGAgentStore` | Agent definitions, soft delete, RBAC sharing, access control |
-| ProviderStore | `PGProviderStore` | LLM provider configs, encrypted API keys, model listings |
-| TracingStore | `PGTracingStore` | LLM call traces, spans, observability aggregation |
-| MCPServerStore | `PGMCPServerStore` | MCP server configs, transport (stdio/sse), tool grants |
-| CustomToolStore | `PGCustomToolStore` | Dynamic tool definitions, shell command templates, agent/global scoping |
-| ChannelInstanceStore | `PGChannelInstanceStore` | Channel instance configs (Telegram account, Discord guild, etc.) |
-| ConfigSecretsStore | `PGConfigSecretsStore` | Encrypted configuration secrets (AES-256-GCM) |
-| TeamStore | `PGTeamStore` | Teams, tasks (atomic claim), members, messages, delegation history |
-| BuiltinToolStore | `PGBuiltinToolStore` | System tool metadata, enable/disable toggles, settings |
-| PendingMessageStore | `PGPendingMessageStore` | Offline group chat message queue, auto-compaction to summaries |
-| KnowledgeGraphStore | `PGKnowledgeGraphStore` | Entity-relationship graphs, traversal, inference extraction |
-| ContactStore | `PGContactStore` | Channel contacts (auto-collected), cross-channel deduplication, merge |
-| ActivityStore | `PGActivityStore` | Audit logs, action tracking, compliance |
-| SnapshotStore | `PGSnapshotStore` | Hourly usage snapshots, cost aggregation, time series queries |
-| SecureCLIStore | `PGSecureCLIStore` | CLI binary configs with encrypted credential injection |
-| APIKeyStore | `PGAPIKeyStore` | Gateway API keys, scopes, expiration, revocation |
-| HookStore | `PGHookStore` | Lifecycle hook definitions (event, handler type, matcher, config), execution audit log |
+| SessionStore | `SQLiteSessionStore` | Conversation history with in-memory write-behind cache |
+| MemoryStore | `SQLiteMemoryStore` | Memory documents, search, and scoped retrieval |
+| CronStore | `SQLiteCronStore` | Scheduled job definitions and execution logs |
+| PairingStore | `SQLitePairingStore` | Browser pairing codes and paired device tracking |
+| SkillStore | `SQLiteSkillStore` | SKILL.md definitions, search, agent/user grants |
+| AgentStore | `SQLiteAgentStore` | Agent definitions, soft delete, RBAC sharing, access control |
+| ProviderStore | `SQLiteProviderStore` | LLM provider configs, encrypted API keys, model listings |
+| TracingStore | `SQLiteTracingStore` | LLM call traces, spans, observability aggregation |
+| MCPServerStore | `SQLiteMCPServerStore` | MCP server configs, transport (stdio/sse), tool grants |
+| CustomToolStore | `SQLiteCustomToolStore` | Dynamic tool definitions, shell command templates, agent/global scoping |
+| ChannelInstanceStore | `SQLiteChannelInstanceStore` | Channel instance configs (Telegram account, Discord guild, etc.) |
+| ConfigSecretsStore | `SQLiteConfigSecretsStore` | Encrypted configuration secrets (AES-256-GCM) |
+| TeamStore | `SQLiteTeamStore` | Teams, tasks (atomic claim), members, messages, delegation history |
+| BuiltinToolStore | `SQLiteBuiltinToolStore` | System tool metadata, enable/disable toggles, settings |
+| PendingMessageStore | `SQLitePendingMessageStore` | Offline group chat message queue, auto-compaction to summaries |
+| KnowledgeGraphStore | `SQLiteKnowledgeGraphStore` | Entity-relationship graphs, traversal, inference extraction |
+| ContactStore | `SQLiteContactStore` | Channel contacts (auto-collected), cross-channel deduplication, merge |
+| ActivityStore | `SQLiteActivityStore` | Audit logs, action tracking, compliance |
+| SnapshotStore | `SQLiteSnapshotStore` | Hourly usage snapshots, cost aggregation, time series queries |
+| SecureCLIStore | `SQLiteSecureCLIStore` | CLI binary configs with encrypted credential injection |
+| APIKeyStore | `SQLiteAPIKeyStore` | Gateway API keys, scopes, expiration, revocation |
+| HookStore | `SQLiteHookStore` | Lifecycle hook definitions (event, handler type, matcher, config), execution audit log |
 
-### SQLite Parity (Lite Edition)
+### SQLite Coverage
 
-**New in v3:** SQLite backend supports 9 additional stores for Lite desktop edition (`-tags sqliteonly`). Schema v9 adds 4 new tables. Text search uses LIKE (no FTS5). Vector features omitted.
+SQLite is now the primary backend. Some features use SQLite-native search and ranking instead of database-specific vector extensions.
 
-| Interface | Implementation | PostgreSQL vs SQLite |
+| Interface | Implementation | Notes |
 |-----------|---|---|
-| ActivityStore | `SQLiteActivityStore` | ✓ Parity |
-| EpisodicStore | `SQLiteEpisodicStore` | LIKE search (no tsvector), no vector embedding |
-| EvolutionMetrics | `SQLiteEvolutionMetrics` | ✓ Parity (json_extract instead of JSONB operator) |
-| EvolutionSuggestions | `SQLiteEvolutionSuggestions` | ✓ Parity |
-| KnowledgeGraphStore | `SQLiteKnowledgeGraph` | LIKE search, Go-side dedup (Jaro-Winkler), no vector embedding, recursive CTE for traversal, depth cap 5 |
-| VaultStore | `SQLiteVaultStore` | LIKE search (no tsvector), no vector embedding |
-| AgentLinksStore | `SQLiteAgentLinks` | LIKE search, no vector |
-| SubagentTasksStore | `SQLiteSubagentTasks` | ✓ Parity (json_set for metadata merge) |
-| SecureCLIStore | `SQLiteSecureCLIStore` | ✓ Parity + AES-256-GCM encryption mandatory (GOCLAW_KEY env var required) |
-| HookStore | `SQLiteHookStore` | ✓ Parity (agent_hooks + hook_executions tables, same schema as PG) |
+| ActivityStore | `SQLiteActivityStore` | Full support |
+| EpisodicStore | `SQLiteEpisodicStore` | SQLite-native search and ranking |
+| EvolutionMetrics | `SQLiteEvolutionMetrics` | Full support |
+| EvolutionSuggestions | `SQLiteEvolutionSuggestions` | Full support |
+| KnowledgeGraphStore | `SQLiteKnowledgeGraph` | SQLite-native search, recursive traversal, Go-side dedup |
+| VaultStore | `SQLiteVaultStore` | SQLite-native search and filesystem sync |
+| AgentLinksStore | `SQLiteAgentLinks` | Full support |
+| SubagentTasksStore | `SQLiteSubagentTasks` | Full support |
+| SecureCLIStore | `SQLiteSecureCLIStore` | Full support with AES-256-GCM encryption |
+| HookStore | `SQLiteHookStore` | Full support |
 
 ---
 
@@ -82,7 +76,7 @@ flowchart TD
         CACHE --> GETSM["GetSummary()"]
     end
 
-    CACHE -->|"Save(key)"| DB[("PostgreSQL")]
+    CACHE -->|"Save(key)"| DB[("SQLite")]
     DB -->|"Cache miss via GetOrCreate"| CACHE
 ```
 
@@ -177,7 +171,7 @@ flowchart TD
 
     subgraph PAR["Parallel Search"]
         FTS["FTS Search<br/>tsvector + plainto_tsquery<br/>Weight: 0.3"]
-        VEC["Vector Search<br/>pgvector cosine distance<br/>Weight: 0.7"]
+        VEC["Scoped Ranking<br/>SQLite-backed retrieval<br/>Weight: 0.7"]
     end
 
     FTS --> MERGE["hybridMerge()"]
@@ -198,16 +192,16 @@ flowchart TD
 
 ### Fallback
 
-When FTS returns no results (e.g., cross-language queries), a `likeSearch()` fallback runs ILIKE queries using up to 5 keywords (minimum 3 characters each), scoped to the agent's index.
+When the primary search path returns no results (for example cross-language queries), a `likeSearch()` fallback runs scoped keyword queries using up to 5 keywords (minimum 3 characters each).
 
 ### Search Implementation
 
 | Aspect | Detail |
 |--------|--------|
-| FTS engine | PostgreSQL tsvector |
-| Vector | pgvector extension |
-| Search function | `plainto_tsquery('simple', ...)` |
-| Distance operator | `<=>` (cosine) |
+| FTS engine | SQLite FTS / scoped ranking |
+| Vector | Not required |
+| Search function | SQLite query planner + app-side ranking |
+| Distance operator | Not required |
 
 ---
 
@@ -260,7 +254,7 @@ The MCP server store manages external tool server configurations and access gran
 
 ## 9. Custom Tool Store
 
-Dynamic tool definitions stored in PostgreSQL. Each tool defines a shell command template that the LLM can invoke at runtime.
+Dynamic tool definitions stored in SQLite. Each tool defines a shell command template that the LLM can invoke at runtime.
 
 ### Table: `custom_tools`
 
@@ -558,10 +552,10 @@ flowchart TD
 | `000004_teams_v2` | FTS on `team_tasks` (tsv column) + `delegation_history` table |
 | `000005_phase4` | Additional team and delegation features |
 
-### Required PostgreSQL Extensions
+### Required SQLite Features
 
-- **pgvector**: Vector similarity search for memory embeddings
-- **pgcrypto**: UUID generation functions
+- **SQLite JSON support**: Structured metadata storage for configs, frontmatter, and tool schemas
+- **SQLite foreign keys + FTS**: Relational integrity and full-text search for agent, skill, and memory workflows
 
 ---
 
@@ -598,11 +592,11 @@ flowchart TD
 
 ---
 
-## 16. Key PostgreSQL Patterns
+## 16. Key Store Patterns
 
 ### Database Driver
 
-All PG stores use `database/sql` with the `pgx/v5/stdlib` driver. No ORM is used -- all queries are raw SQL with positional parameters (`$1`, `$2`, ...).
+All stores use `database/sql` without an ORM. SQLite-backed implementations use `?` placeholders and shared helper utilities for scanning, updates, and tenant scoping.
 
 ### Nullable Columns
 
@@ -626,9 +620,9 @@ All "create or update" operations use `INSERT ... ON CONFLICT DO UPDATE`, ensuri
 
 ### User Profile Detection
 
-`GetOrCreateUserProfile` uses the PostgreSQL `xmax` trick:
-- `xmax = 0` after RETURNING means a real INSERT occurred (new user) -- triggers context file seeding
-- `xmax != 0` means an UPDATE on conflict (existing user) -- no seeding needed
+`GetOrCreateUserProfile` uses an explicit insert-or-load flow:
+- a successful insert means a real new user was created and triggers context file seeding
+- a conflict/load path means the user already existed, so no seeding runs
 
 ### Batch Span Insert
 
@@ -807,8 +801,7 @@ Workers subscribe on startup via `consolidation.Register()`.
 | Module | Path | Purpose |
 |---|---|---|
 | Store interfaces | `internal/store/` | All 22+ store interfaces (`SessionStore`, `AgentStore`, `TeamStore`, etc.), `Stores` container, context propagation helpers, v3 stores (episodic, vault, evolution, agent links) |
-| PostgreSQL implementations | `internal/store/pg/` | PG factory, `PGSessionStore`, `PGAgentStore`, `PGTeamStore`, `PGMemoryStore`, and all other PG-backed implementations; connection pool; helpers |
-| SQLite implementations | `internal/store/sqlitestore/` | SQLite-backed stores for desktop/Lite edition |
+| SQLite implementations | `internal/store/sqlitestore/` | SQLite-backed stores for gateway and desktop deployments, including sessions, agents, teams, memory, skills, and support stores |
 | Tool context keys | `internal/tools/context_keys.go` | Tool context keys including `WithToolWorkspace` |
 
 Use `grep` or your editor's symbol search for specific files.

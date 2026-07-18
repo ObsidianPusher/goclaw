@@ -1,13 +1,37 @@
-import { lazy, type ComponentType } from "react";
+import { lazy } from "react";
+import { getSessionStorage } from "@/lib/browser";
+
+const CHUNK_RELOAD_KEY_PREFIX = "chunk-failed-reload";
+
+function isBrowser(): boolean {
+  return typeof window !== "undefined";
+}
+
+function getChunkReloadKey(): string {
+  if (!isBrowser()) return CHUNK_RELOAD_KEY_PREFIX;
+  return `${CHUNK_RELOAD_KEY_PREFIX}:${window.location.pathname}`;
+}
+
+function buildCacheBustedUrl(): string | null {
+  if (!isBrowser()) return null;
+  const url = new URL(window.location.href);
+  url.searchParams.set("__chunk_reload", String(Date.now()));
+  return url.toString();
+}
+
+function isChunkLoadFailure(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(message);
+}
 
 /**
  * Wraps React.lazy() with retry logic for failed chunk loads.
  * - Retries the import once on failure (handles transient network errors)
- * - If retry fails, forces a page reload to clear stale chunk URLs (e.g. after a deploy)
- * - sessionStorage guard prevents infinite reload loops
+ * - If retry fails, forces a cache-busted page reload to clear stale chunk URLs
+ * - sessionStorage guard prevents infinite reload loops per route
  */
-export function lazyWithRetry<T extends ComponentType<unknown>>(
-  importFn: () => Promise<{ default: T }>,
+export function lazyWithRetry(
+  importFn: () => Promise<{ default: React.ComponentType }>,
 ) {
   return lazy(async () => {
     try {
@@ -17,11 +41,22 @@ export function lazyWithRetry<T extends ComponentType<unknown>>(
       try {
         return await importFn();
       } catch (retryError) {
-        // Force reload to clear stale chunks — but only once per session
-        const alreadyReloaded = sessionStorage.getItem("chunk-failed-reload");
-        if (!alreadyReloaded) {
-          sessionStorage.setItem("chunk-failed-reload", "1");
-          window.location.reload();
+        if (isChunkLoadFailure(retryError) && isBrowser()) {
+          // If this route has not attempted a hard reload yet, do a cache-busted
+          // navigation first. This is much more reliable than a plain reload
+          // when the browser or an intermediary cache holds an old chunk graph.
+          const reloadKey = getChunkReloadKey();
+          const sessionStorage = getSessionStorage();
+          if (!sessionStorage?.getItem(reloadKey)) {
+            sessionStorage?.setItem(reloadKey, "1");
+            const bustedUrl = buildCacheBustedUrl();
+            if (bustedUrl) {
+              window.location.replace(bustedUrl);
+              return new Promise<never>(() => {});
+            }
+            window.location.reload();
+            return new Promise<never>(() => {});
+          }
         }
         // Already reloaded and still failing — let ErrorBoundary handle it
         throw retryError;

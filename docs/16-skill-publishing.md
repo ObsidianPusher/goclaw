@@ -76,8 +76,8 @@ Agent receives request to create a skill
 ### Activation Conditions
 
 The tool is registered at gateway startup when:
-1. `pgStores.Skills` is available (PostgreSQL skill store initialized)
-2. `PGSkillStore` has at least one managed directory (`skills-store/`)
+1. `stores.Skills` is available (managed skill store initialized)
+2. The skill store has at least one managed directory (`skills-store/`)
 3. Skills loader is initialized
 
 The tool appears in every agent's tool set — no per-agent configuration needed. Can be toggled via the builtin tools admin UI.
@@ -251,7 +251,7 @@ skills/<skill-name>/
 | `file_hash` | VARCHAR(64) | SHA-256 of SKILL.md |
 | `deps` | JSONB | `{"missing": ["pip:opencv", "python3"]}` |
 | `frontmatter` | JSONB | Parsed YAML metadata |
-| `embedding` | vector(1536) | pgvector for similarity search |
+| `embedding` | BLOB/TEXT | Serialized embedding data for similarity search |
 
 ### skill_agent_grants table
 
@@ -288,7 +288,7 @@ Revoking the last grant auto-demotes `internal` → `private` (atomic SQL).
 
 After publishing, two caches are bumped:
 
-1. **PGSkillStore cache** — `BumpVersion()` sets `version = time.Now().UnixMilli()`, invalidating the `ListSkills()` cache (TTL 5min + version check)
+1. **Skill store cache** — `BumpVersion()` sets `version = time.Now().UnixMilli()`, invalidating the `ListSkills()` cache (TTL 5min + version check)
 2. **Skills Loader cache** — `loader.BumpVersion()` invalidates the filesystem-based skill index used for system prompt injection
 
 Next agent turn picks up the new skill in its tool set.
@@ -301,9 +301,8 @@ Next agent turn picks up the new skill in its tool set.
 |------|---------|
 | `internal/tools/publish_skill.go` | Tool implementation |
 | `internal/skills/helpers.go` | Shared helpers: ParseSkillFrontmatter, Slugify, IsSystemArtifact, SlugRegexp |
-| `internal/store/pg/skills_crud.go` | DB operations: CreateSkillManaged, GetNextVersion, StoreMissingDeps |
-| `internal/store/pg/skills_admin.go` | Admin operations: IsSystemSkill |
-| `internal/store/pg/skills_grants.go` | GrantToAgent, RevokeFromAgent, ListAccessible |
+| `internal/store/sqlitestore/skills.go` | DB operations: CreateSkillManaged, GetNextVersion, StoreMissingDeps, IsSystemSkill |
+| `internal/store/sqlitestore/skills_grants.go` | GrantToAgent, RevokeFromAgent, ListAccessible |
 | `internal/skills/loader.go` | Filesystem skill loader with priority hierarchy |
 | `internal/skills/seeder.go` | System skill seeder (bundled → DB) |
 | `internal/skills/dep_scanner.go` | Static analysis for skill dependencies |

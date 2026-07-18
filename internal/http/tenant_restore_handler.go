@@ -12,6 +12,8 @@ import (
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
+const maxRestoreSize = 2 << 30 // 2 GiB
+
 // handleRestore accepts a multipart tar.gz upload and restores a tenant via SSE.
 // Query params:
 //   - mode (upsert|replace|new): restore strategy. Default "upsert".
@@ -21,6 +23,7 @@ import (
 //     tenant_id is rejected for mode=new — the new tenant's UUID is generated
 //     server-side; the archived tenant metadata (name/status/settings) is used
 //     and bound to the provided slug.
+//
 // Only system owners may restore (cross-tenant operation).
 func (h *TenantBackupHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 	userID := store.UserIDFromContext(r.Context())
@@ -32,6 +35,12 @@ func (h *TenantBackupHandler) handleRestore(w http.ResponseWriter, r *http.Reque
 			i18n.T(locale, i18n.MsgNoAccess, "tenant restore"))
 		return
 	}
+
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
+		return
+	}
+	defer backup.EndOperation()
 
 	q := r.URL.Query()
 	mode := q.Get("mode")

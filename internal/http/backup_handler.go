@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"sync/atomic"
+	"path/filepath"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/backup"
@@ -16,9 +16,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
-
-// backupInProgress prevents concurrent backup/restore operations.
-var backupInProgress atomic.Bool
 
 // BackupHandler handles system backup endpoints.
 // All routes require admin role; download/preflight routes further require owner.
@@ -38,17 +35,27 @@ func NewBackupHandler(cfg *config.Config, dsn, version string, isOwner func(stri
 func (h *BackupHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/system/backup",
 		requireAuth(permissions.RoleAdmin, h.handleBackup))
+	mux.HandleFunc("GET /v1/system/backup/files",
+		requireAuth(permissions.RoleAdmin, h.handleListFiles))
 	mux.HandleFunc("GET /v1/system/backup/preflight",
 		requireAuth(permissions.RoleAdmin, h.handlePreflight))
 	mux.HandleFunc("GET /v1/system/backup/download/{token}",
 		requireAuth(permissions.RoleAdmin, h.handleDownload))
 }
 
+type backupArchiveInfo struct {
+	FileName      string `json:"file_name"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ModifiedAt    string `json:"modified_at"`
+	CreatedAt     string `json:"created_at,omitempty"`
+	CreatedBy     string `json:"created_by,omitempty"`
+	SchemaVersion int    `json:"schema_version,omitempty"`
+}
+
 // preflightHTTPResponse is the flat JSON shape consumed by the web UI.
 type preflightHTTPResponse struct {
 	DatabaseEngine     string   `json:"database_engine"`
 	DatabaseToolReady  bool     `json:"database_tool_ready"`
-	PgDumpAvailable    bool     `json:"pg_dump_available"`
 	DiskSpaceOK        bool     `json:"disk_space_ok"`
 	DbSizeBytes        int64    `json:"db_size_bytes"`
 	DbSizeHuman        string   `json:"db_size_human"`
@@ -67,7 +74,6 @@ func (h *BackupHandler) handlePreflight(w http.ResponseWriter, r *http.Request) 
 	resp := preflightHTTPResponse{
 		DatabaseEngine:     result.DatabaseEngine,
 		DatabaseToolReady:  result.DatabaseToolReady,
-		PgDumpAvailable:    result.PgDumpAvailable,
 		DiskSpaceOK:        result.DiskSpaceOK,
 		DbSizeBytes:        result.DbSizeBytes,
 		DbSizeHuman:        backup.FormatBytes(result.DbSizeBytes),
@@ -80,6 +86,46 @@ func (h *BackupHandler) handlePreflight(w http.ResponseWriter, r *http.Request) 
 		Warnings:           result.Warnings,
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *BackupHandler) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	userID := store.UserIDFromContext(r.Context())
+	locale := extractLocale(r)
+
+	if !h.isOwnerUser(userID) {
+		slog.Warn("security.backup_owner_denied", "user_id", userID, "path", r.URL.Path)
+		writeError(w, http.StatusForbidden, protocol.ErrUnauthorized,
+			i18n.T(locale, i18n.MsgNoAccess, "system backup files"))
+		return
+	}
+
+	dir := backup.ResolveSystemBackupDir(h.cfg.Backup.OutputDir)
+	entries, err := backup.ListSystemArchives(dir)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, err.Error())
+		return
+	}
+
+	out := make([]backupArchiveInfo, 0, len(entries))
+	for _, path := range entries {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		manifest, err := backup.ValidateSystemArchive(path)
+		if err != nil {
+			continue
+		}
+		out = append(out, backupArchiveInfo{
+			FileName:      filepath.Base(path),
+			SizeBytes:     info.Size(),
+			ModifiedAt:    info.ModTime().UTC().Format(time.RFC3339),
+			CreatedAt:     manifest.CreatedAt,
+			CreatedBy:     manifest.CreatedBy,
+			SchemaVersion: manifest.SchemaVersion,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": out, "output_dir": dir})
 }
 
 // handleBackup runs the backup as an SSE-streamed operation.
@@ -95,11 +141,11 @@ func (h *BackupHandler) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !backupInProgress.CompareAndSwap(false, true) {
-		writeError(w, http.StatusConflict, protocol.ErrInternal, "a backup or restore operation is already in progress")
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
 		return
 	}
-	defer backupInProgress.Store(false)
+	defer backup.EndOperation()
 
 	var req struct {
 		ExcludeDB    bool `json:"exclude_db"`
@@ -114,16 +160,22 @@ func (h *BackupHandler) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmpFile, err := os.CreateTemp("", "goclaw-backup-*.tar.gz")
+	outputDir := backup.ResolveSystemBackupDir(h.cfg.Backup.OutputDir)
+	if err := backup.EnsureSystemBackupDir(outputDir); err != nil {
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, err.Error())
+		return
+	}
+
+	ts := time.Now().UTC().Format("20060102-150405")
+	fileName := backup.SystemBackupFileName(ts)
+	tmpFile, err := os.CreateTemp(outputDir, "."+fileName+".tmp")
 	if err != nil {
 		sendSSE(w, flusher, "error", ProgressEvent{Phase: "init", Status: "error", Detail: "failed to create temp file"})
 		return
 	}
 	tmpPath := tmpFile.Name()
 	tmpFile.Close()
-
-	ts := time.Now().UTC().Format("20060102-150405")
-	fileName := fmt.Sprintf("backup-%s.tar.gz", ts)
+	finalPath := filepath.Join(outputDir, fileName)
 
 	opts := backup.Options{
 		DSN:           h.dsn,
@@ -147,12 +199,20 @@ func (h *BackupHandler) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := storeExportToken("system", userID, tmpPath, fileName)
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		slog.Error("system.backup.rename_failed", "error", err)
+		sendSSE(w, flusher, "error", ProgressEvent{Phase: "backup", Status: "error", Detail: err.Error()})
+		_ = os.Remove(tmpPath)
+		return
+	}
+
+	token := storeExportToken("system", userID, finalPath, fileName)
 	sendSSE(w, flusher, "complete", map[string]any{
 		"download_url":   "/v1/system/backup/download/" + token,
 		"file_name":      fileName,
 		"total_bytes":    manifest.Stats.TotalBytes,
 		"schema_version": manifest.SchemaVersion,
+		"output_dir":     outputDir,
 	})
 }
 

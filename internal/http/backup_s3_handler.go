@@ -216,6 +216,12 @@ func (h *BackupS3Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
+		return
+	}
+	defer backup.EndOperation()
+
 	flusher := initSSE(w)
 	if flusher == nil {
 		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, "streaming not supported")
@@ -255,6 +261,12 @@ func (h *BackupS3Handler) handleBackupAndUpload(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
+
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
+		return
+	}
+	defer backup.EndOperation()
 
 	flusher := initSSE(w)
 	if flusher == nil {

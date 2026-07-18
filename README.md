@@ -5,7 +5,7 @@
 <p align="center"><strong>Multi-Tenant AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
+Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant SQLite.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -17,7 +17,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
+  <a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -62,10 +62,10 @@ Single binary. Production-tested. Agents that orchestrate for you.
 - **8-Stage Agent Pipeline** — context → history → prompt → think → act → observe → memory → summarize. Pluggable stages, always-on execution
 - **4-Mode Prompt System** — Full / Task / Minimal / None with section gating, cache boundary optimization, and per-session mode resolution
 - **3-Tier Memory** — Working (conversation) → Episodic (session summaries) → Semantic (knowledge graph). Progressive loading L0/L1/L2
-- **Knowledge Vault** — Document registry with [[wikilinks]], hybrid search (FTS + pgvector), filesystem sync
+- **Knowledge Vault** — Document registry with [[wikilinks]], hybrid search (FTS + ranking), filesystem sync
 - **Agent Teams & Orchestration** — Shared task boards, inter-agent delegation (sync/async), 3 orchestration modes (auto/explicit/manual)
 - **Self-Evolution** — Metrics → suggestions → auto-adapt with guardrails. Agents refine their own communication style
-- **Multi-Tenant PostgreSQL** — Per-user workspaces, per-user context files, encrypted API keys (AES-256-GCM), RBAC, isolated sessions
+- **Multi-Tenant SQLite** — Per-user workspaces, per-user context files, encrypted API keys (AES-256-GCM), RBAC, isolated sessions
 - **20+ LLM Providers** — Anthropic (native HTTP+SSE with prompt caching), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, DashScope, Claude CLI, Codex, ACP, and any OpenAI-compatible endpoint
 - **7 Messaging Channels** — Telegram, Discord, Slack, Zalo OA, Zalo Personal, Feishu/Lark, WhatsApp
 - **Production Security** — 5-layer permission system, rate limiting, prompt injection detection, SSRF protection, AES-256-GCM encryption
@@ -74,7 +74,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## Desktop Edition (GoClaw Lite)
 
-A native desktop app for local AI agents — no Docker, no PostgreSQL, no infrastructure.
+A native desktop app for local AI agents — no Docker, no external database infrastructure.
 
 **macOS:**
 ```bash
@@ -100,8 +100,8 @@ irm https://raw.githubusercontent.com/nextlevelbuilder/goclaw/main/scripts/insta
 |---------|---------------|-------------------|
 | Agents | Max 5 | Unlimited |
 | Teams | Max 1 (5 members) | Unlimited |
-| Database | SQLite (local) | PostgreSQL |
-| Memory | FTS5 text search | pgvector semantic |
+| Database | SQLite (local) | SQLite |
+| Memory | FTS5 text search | FTS + ranking |
 | Channels | — | Telegram, Discord, Slack, Zalo, Feishu, WhatsApp |
 | Knowledge Graph | — | Full |
 | RBAC / Multi-tenant | — | Full |
@@ -143,7 +143,7 @@ git tag lite-v0.1.0 && git push origin lite-v0.1.0
 
 ## Quick Start
 
-**Prerequisites:** Go 1.26+, PostgreSQL 18 with pgvector, Docker (optional)
+**Prerequisites:** Go 1.26+, SQLite, Docker (optional)
 
 ### From Source
 
@@ -248,7 +248,7 @@ Each agent runs with its own identity, tools, LLM provider, and context files. T
   <img src="_statics/Knowledge Vault.jpg" alt="Knowledge Vault" width="800" />
 </p>
 
-Document registry with `[[wikilinks]]` for bidirectional linking. Hybrid search combines full-text (BM25) and semantic (pgvector) for precise retrieval. Filesystem sync keeps vault in sync with on-disk files.
+Document registry with `[[wikilinks]]` for bidirectional linking. Hybrid search combines full-text ranking signals for precise retrieval. Filesystem sync keeps vault in sync with on-disk files.
 
 ## Self-Evolution
 

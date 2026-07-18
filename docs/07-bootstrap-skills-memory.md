@@ -305,7 +305,7 @@ Skill search uses a hybrid approach combining BM25 and vector similarity.
 flowchart TD
     Q["Search query"] --> BM25["BM25 search<br/>(in-memory index)"]
     Q --> EMB["Generate query embedding"]
-    EMB --> VEC["Vector search<br/>pgvector cosine distance<br/>(embedding <=> operator)"]
+    EMB --> VEC["Vector search<br/>SQLite-backed embedding similarity"]
     BM25 --> MERGE["Weighted merge"]
     VEC --> MERGE
     MERGE --> RESULT["Final ranked results"]
@@ -352,7 +352,7 @@ flowchart TD
 
 **Resolution**: `ListAccessible(agentID, userID)` performs a DISTINCT join across `skills`, `skill_agent_grants`, and `skill_user_grants` with the visibility filter, returning only active skills the caller can access.
 
-**Tier 4**: Global skills (Tier 4 in the hierarchy) are loaded from the `skills` PostgreSQL table instead of the filesystem.
+**Tier 4**: Global skills (Tier 4 in the hierarchy) are loaded from the managed `skills` store instead of the filesystem.
 
 ---
 
@@ -445,7 +445,7 @@ Combines full-text search and vector search with weighted merging.
 ```mermaid
 flowchart TD
     Q["Search(query)"] --> FTS["FTS Search<br/>tsvector + plainto_tsquery"]
-    Q --> VEC["Vector Search<br/>pgvector (cosine distance)"]
+    Q --> VEC["Vector Search<br/>SQLite-backed embedding similarity"]
     FTS --> MERGE["hybridMerge()"]
     VEC --> MERGE
     MERGE --> NORM["Normalize FTS scores to 0..1<br/>Vector scores already in 0..1"]
@@ -458,9 +458,9 @@ flowchart TD
 
 | Aspect | Detail |
 |--------|--------|
-| Storage | PostgreSQL + tsvector + pgvector |
-| FTS | `plainto_tsquery('simple')` |
-| Vector | pgvector type |
+| Storage | SQLite + FTS + embedding sidecar data |
+| FTS | SQLite FTS-backed indexing |
+| Vector | normalized embedding blobs |
 | Scope | Per-agent + per-user |
 
 When both FTS and vector search return results, scores are merged using the weighted sum. When only one channel returns results, its scores are used directly (weights normalized to 1.0).
@@ -661,7 +661,7 @@ WHERE agent_id = $1
 |---|---|---|
 | Bootstrap & seeding | `internal/bootstrap/` | File constants, truncation pipeline, workspace seeding, store seeding, embedded template files |
 | System prompt & agent resolver | `internal/agent/` | `BuildSystemPrompt`, section renderers, virtual file injection, context file merging, memory flush |
-| Skills | `internal/skills/` | 5-tier loader, BM25 search, fsnotify hot-reload; grant management in `internal/store/pg/skills*.go` |
+| Skills | `internal/skills/` | 5-tier loader, BM25 search, fsnotify hot-reload; grant management in `internal/store/sqlitestore/skills*.go` |
 | Memory & consolidation | `internal/memory/`, `internal/consolidation/` | Auto-injector (L0), unified search (L1), consolidation workers (episodic, semantic, dedup, dreaming) |
 
 Use `grep` or your editor's symbol search for specific files.

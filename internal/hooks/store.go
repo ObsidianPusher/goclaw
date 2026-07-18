@@ -42,8 +42,7 @@ type ListFilter struct {
 }
 
 // HookStore is the data-access contract for agent hooks.
-// PG impl lives in internal/store/pg/hooks.go;
-// SQLite impl lives in internal/store/sqlitestore/hooks.go.
+// SQLite implementation lives in internal/store/sqlitestore/hooks.go.
 //
 // All write operations must enforce tenant isolation: reads outside master scope
 // must include WHERE tenant_id = $N. See store.IsMasterScope(ctx).

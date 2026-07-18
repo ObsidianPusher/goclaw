@@ -657,7 +657,7 @@ Teams emit events for real-time UI updates and observability.
 |---|---|---|
 | Gateway RPC methods | `internal/gateway/methods/teams_*.go`, `internal/gateway/methods/agent_links.go` | Team CRUD, task board, workspace, agent links RPC handlers |
 | Team tools | `internal/tools/team_*.go`, `internal/tools/subagent_*.go`, `internal/tools/workspace_dir.go`, `internal/tools/context_keys.go` | Task board tool, mailbox, access policy, delegation execution, workspace helpers |
-| Store layer | `internal/store/team_store.go`, `internal/store/pg/teams.go`, `internal/store/agent_link_store.go`, `internal/store/pg/agent_links.go` | Team/task/message persistence, agent link persistence |
+| Store layer | `internal/store/team_store.go`, `internal/store/sqlitestore/teams.go`, `internal/store/agent_link_store.go`, `internal/store/sqlitestore/agent_links.go` | Team/task/message persistence, agent link persistence |
 | Agent integration | `internal/agent/resolver.go`, `internal/agent/systemprompt_sections.go`, `cmd/gateway_managed.go`, `cmd/gateway_consumer.go` | TEAM.md generation, system prompt injection, message routing |
 
 Use `grep` or your editor's symbol search for specific files.

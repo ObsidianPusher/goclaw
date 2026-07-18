@@ -48,3 +48,10 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }
+
+// writeCompatError writes a structured error envelope whose message is a raw
+// string instead of a nested OpenAI-style object. This is useful for older
+// HTTP endpoints that already expose simple {"error":"..."} payloads.
+func writeCompatError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

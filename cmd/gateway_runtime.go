@@ -10,6 +10,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/agent"
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
+	"github.com/nextlevelbuilder/goclaw/internal/backup"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/bootstrap"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -56,35 +57,36 @@ type gatewayRuntime struct {
 	workspace string
 	dataDir   string
 
-	msgBus           *bus.MessageBus
-	domainBus        eventbus.DomainEventBus
-	pgStores         *store.Stores
-	traceCollector   *tracing.Collector
-	snapshotWorker   *tracing.SnapshotWorker
-	toolsReg         *tools.Registry
-	execApprovalMgr  *tools.ExecApprovalManager
-	mcpMgr           *mcpbridge.Manager
-	browserMgr       *browser.Manager
-	webFetchTool     *tools.WebFetchTool
-	ttsTool          *tools.TtsTool
-	audioMgr         *audio.Manager
-	permPE           *permissions.PolicyEngine
-	toolPE           *tools.PolicyEngine
-	agentCfg         config.AgentDefaults
-	redisClient      any
-	skillsLoader     *skills.Loader
-	hasMemory        bool
-	enrichProgress   *vault.EnrichProgress
-	enrichWorker     *vault.EnrichWorker
-	agentRouter      *agent.Router
-	server           *gateway.Server
-	contextFileIntc  *tools.ContextFileInterceptor
-	mcpPool          *mcpbridge.Pool
-	mediaStore       *media.Store
-	deps             *gatewayDeps
-	quotaChecker     *channels.QuotaChecker
-	auditCh          chan bus.AuditEventPayload
-	sigCh            chan os.Signal
+	msgBus          *bus.MessageBus
+	domainBus       eventbus.DomainEventBus
+	pgStores        *store.Stores
+	traceCollector  *tracing.Collector
+	snapshotWorker  *tracing.SnapshotWorker
+	toolsReg        *tools.Registry
+	execApprovalMgr *tools.ExecApprovalManager
+	mcpMgr          *mcpbridge.Manager
+	browserMgr      *browser.Manager
+	webFetchTool    *tools.WebFetchTool
+	ttsTool         *tools.TtsTool
+	audioMgr        *audio.Manager
+	systemBackupSch *backup.SystemBackupScheduler
+	permPE          *permissions.PolicyEngine
+	toolPE          *tools.PolicyEngine
+	agentCfg        config.AgentDefaults
+	redisClient     any
+	skillsLoader    *skills.Loader
+	hasMemory       bool
+	enrichProgress  *vault.EnrichProgress
+	enrichWorker    *vault.EnrichWorker
+	agentRouter     *agent.Router
+	server          *gateway.Server
+	contextFileIntc *tools.ContextFileInterceptor
+	mcpPool         *mcpbridge.Pool
+	mediaStore      *media.Store
+	deps            *gatewayDeps
+	quotaChecker    *channels.QuotaChecker
+	auditCh         chan bus.AuditEventPayload
+	sigCh           chan os.Signal
 }
 
 func newGatewayRuntime(boot *gatewayBootstrap) *gatewayRuntime {
@@ -134,6 +136,9 @@ func (rt *gatewayRuntime) initCore() {
 }
 
 func (rt *gatewayRuntime) cleanupCore() {
+	if rt.systemBackupSch != nil {
+		rt.systemBackupSch.Stop()
+	}
 	if rt.redisClient != nil {
 		shutdownRedis(rt.redisClient)
 	}
@@ -277,7 +282,7 @@ func (rt *gatewayRuntime) initServerAndHandlers() {
 	exportTokenStore := httpapi.InitExportTokenStore()
 	defer exportTokenStore.Stop()
 
-	agentsH, skillsH, tracesH, mcpH, channelInstancesH, providersH, builtinToolsH, pendingMessagesH, teamEventsH, secureCLIH, secureCLIGrantH, mcpUserCredsH := wireHTTP(rt.pgStores, rt.cfg.Agents.Defaults.Workspace, rt.dataDir, rt.cfg.ResolvedBundledSkillsDir(), rt.msgBus, rt.toolsReg, rt.providers, rt.modelReg, rt.permPE.IsOwner, gatewayAddr, mcpToolLister, rt.cfg.Runtime.Debug)
+	agentsH, skillsH, tracesH, usersH, mcpH, channelInstancesH, providersH, builtinToolsH, pendingMessagesH, teamEventsH, secureCLIH, secureCLIGrantH, mcpUserCredsH := wireHTTP(rt.pgStores, rt.cfg.Agents.Defaults.Workspace, rt.dataDir, rt.cfg.ResolvedBundledSkillsDir(), rt.msgBus, rt.toolsReg, rt.providers, rt.modelReg, rt.permPE.IsOwner, gatewayAddr, mcpToolLister, rt.cfg.Runtime.Debug)
 	if agentsH != nil {
 		agentsH.SetPreviewDeps(rt.toolsReg, rt.skillsLoader)
 		var skillAccess store.SkillAccessStore
@@ -299,6 +304,7 @@ func (rt *gatewayRuntime) initServerAndHandlers() {
 			agents:           agentsH,
 			skills:           skillsH,
 			traces:           tracesH,
+			users:            usersH,
 			mcp:              mcpH,
 			channelInstances: channelInstancesH,
 			providers:        providersH,
@@ -366,7 +372,7 @@ func (rt *gatewayRuntime) initServerAndHandlers() {
 		instanceLoader.RegisterFactory(channels.TypeFeishu, feishu.FactoryWithPendingStoreAndAudio(rt.pgStores.PendingMessages, rt.audioMgr))
 		instanceLoader.RegisterFactory(channels.TypeZaloOA, zalo.Factory)
 		instanceLoader.RegisterFactory(channels.TypeZaloPersonal, zalopersonal.FactoryWithPendingStore(rt.pgStores.PendingMessages))
-		instanceLoader.RegisterFactory(channels.TypeWhatsApp, whatsapp.FactoryWithDBAudio(rt.pgStores.DB, rt.pgStores.PendingMessages, "pgx", rt.audioMgr, rt.pgStores.BuiltinTools))
+		instanceLoader.RegisterFactory(channels.TypeWhatsApp, whatsapp.FactoryWithDBAudio(rt.pgStores.DB, rt.pgStores.PendingMessages, "sqlite3", rt.audioMgr, rt.pgStores.BuiltinTools))
 		instanceLoader.RegisterFactory(channels.TypeSlack, slackchannel.FactoryWithPendingStore(rt.pgStores.PendingMessages))
 		instanceLoader.RegisterFactory(channels.TypeFacebook, facebook.Factory)
 		instanceLoader.RegisterFactory(channels.TypePancake, pancake.Factory)
@@ -405,6 +411,9 @@ func (rt *gatewayRuntime) initLifecycle() {
 	if err := rt.deps.channelMgr.StartAll(ctx); err != nil {
 		slog.Error("failed to start channels", "error", err)
 	}
+
+	rt.systemBackupSch = backup.NewSystemBackupScheduler(rt.cfg, systemDatabaseDSN(rt.cfg, rt.dataDir), Version, nil)
+	rt.systemBackupSch.Start(ctx)
 
 	sched := scheduler.NewScheduler(
 		toSchedulerLaneConfigs(rt.cfg.ResolvedSchedulerLaneConfigs()),

@@ -2,7 +2,7 @@
 
 Concurrency control and periodic task execution. The scheduler provides lane-based isolation and per-session serialization. Cron extends the agent loop with time-triggered behavior.
 
-> Cron jobs and run logs are stored in the `cron_jobs` and `cron_run_logs` PostgreSQL tables. Cache invalidation propagates via the `cache:cron` event on the message bus.
+> Cron jobs and run logs are stored in the `cron_jobs` and `cron_run_logs` SQLite tables. Cache invalidation propagates via the `cache:cron` event on the message bus.
 
 ### Responsibilities
 
@@ -171,7 +171,7 @@ stateDiagram-v2
 
 ### Job States
 
-Jobs have an `Enabled` boolean flag. When `false`, the job is skipped during the due-job check. When re-enabled, the next run is recomputed. Run results are logged in-memory (last 200 entries) and persisted to the PostgreSQL `cron_run_logs` table. Job state changes propagate via the message bus cache invalidation (`cache:cron` event).
+Jobs have an `Enabled` boolean flag. When `false`, the job is skipped during the due-job check. When re-enabled, the next run is recomputed. Run results are logged in-memory (last 200 entries) and persisted to the SQLite `cron_run_logs` table. Job state changes propagate via the message bus cache invalidation (`cache:cron` event).
 
 ### Retry -- Exponential Backoff with Jitter
 
@@ -208,7 +208,7 @@ Both jobs run with 5-minute timeout and tenant-scoped context. Failed analyses l
 |---|---|---|
 | Scheduler | `internal/scheduler/` | Lane-based concurrency (lanes, queue, drop policies, debounce, cancel, draining) |
 | Cron service | `internal/cron/` | In-memory run loop (1s tick), job CRUD, retry with backoff, schedule parsing, types |
-| Cron store | `internal/store/pg/cron*.go`, `internal/store/cron_store.go` | CronStore interface + PostgreSQL persistence (create, list, update, delete, execution, scanning) |
+| Cron store | `internal/store/sqlitestore/cron*.go`, `internal/store/cron_store.go` | CronStore interface + SQLite persistence (create, list, update, delete, execution, scanning) |
 | Gateway wiring | `cmd/gateway_cron.go`, `internal/gateway/methods/cron.go` | Scheduler lane routing, RPC handlers (list, create, update, delete, toggle, run, runs) |
 
 Use `grep` or your editor's symbol search for specific files.

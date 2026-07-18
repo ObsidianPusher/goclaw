@@ -5,15 +5,18 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/agent"
+	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/sessions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 // ResponsesHandler handles POST /v1/responses (OpenResponses protocol).
@@ -39,24 +42,79 @@ func NewResponsesHandler(agents *agent.Router, sess store.SessionStore) *Respons
 type responsesRequest struct {
 	Model     string        `json:"model"`
 	Messages  []chatMessage `json:"messages"`
+	Input     any           `json:"input,omitempty"`
 	Stream    bool          `json:"stream"`
 	MaxTokens int           `json:"max_tokens,omitempty"`
+	User      string        `json:"user,omitempty"`
+}
+
+func extractResponseMessages(req *responsesRequest) []chatMessage {
+	if len(req.Messages) > 0 {
+		return req.Messages
+	}
+
+	switch input := req.Input.(type) {
+	case string:
+		if input != "" {
+			return []chatMessage{{Role: "user", Content: input}}
+		}
+	case []any:
+		msgs := make([]chatMessage, 0, len(input))
+		for _, item := range input {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			role, _ := obj["role"].(string)
+			switch content := obj["content"].(type) {
+			case string:
+				msgs = append(msgs, chatMessage{Role: role, Content: content})
+			case []any:
+				var parts []string
+				for _, part := range content {
+					partObj, ok := part.(map[string]any)
+					if !ok {
+						continue
+					}
+					if partType, _ := partObj["type"].(string); partType == "input_text" || partType == "text" {
+						if text, _ := partObj["text"].(string); text != "" {
+							parts = append(parts, text)
+						}
+					}
+				}
+				if len(parts) > 0 {
+					msgs = append(msgs, chatMessage{Role: role, Content: strings.Join(parts, "\n")})
+				}
+			}
+		}
+		if len(msgs) > 0 {
+			return msgs
+		}
+	case map[string]any:
+		if prompt, _ := input["prompt"].(string); prompt != "" {
+			return []chatMessage{{Role: "user", Content: prompt}}
+		}
+	}
+
+	return nil
 }
 
 func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	locale := extractLocale(r)
+
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeError(w, http.StatusMethodNotAllowed, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgMethodNotAllowed))
 		return
 	}
 
 	// Auth + RBAC check (gateway token or API key, operator required for POST)
 	auth := resolveAuth(r)
 	if !auth.Authenticated {
-		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		writeCompatError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	if !permissions.HasMinRole(auth.Role, permissions.RoleOperator) {
-		http.Error(w, `{"error":"permission denied: insufficient role"}`, http.StatusForbidden)
+		writeCompatError(w, http.StatusForbidden, "permission denied: insufficient role")
 		return
 	}
 
@@ -73,17 +131,21 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Messages = extractResponseMessages(&req)
 	if len(req.Messages) == 0 {
-		http.Error(w, `{"error":"messages is required"}`, http.StatusBadRequest)
+		writeCompatError(w, http.StatusBadRequest, "messages is required")
 		return
 	}
 
 	agentID := extractAgentID(r, req.Model)
 	userID := store.UserIDFromContext(r.Context()) // resolved by enrichContext (respects API key owner binding)
+	if userID == "" {
+		userID = resolveOpenAIUserID(req.User)
+	}
 
 	loop, err := h.agents.Get(r.Context(), agentID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent not found: %s"}`, agentID), http.StatusNotFound)
+		writeCompatError(w, http.StatusNotFound, fmt.Sprintf("agent not found: %s", agentID))
 		return
 	}
 
@@ -95,7 +157,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if lastMessage == "" {
-		http.Error(w, `{"error":"no user message found"}`, http.StatusBadRequest)
+		writeCompatError(w, http.StatusBadRequest, "no user message found")
 		return
 	}
 
@@ -131,7 +193,7 @@ func (h *ResponsesHandler) handleNonStream(w http.ResponseWriter, r *http.Reques
 	})
 
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent error: %s"}`, err), http.StatusInternalServerError)
+		writeCompatError(w, http.StatusInternalServerError, fmt.Sprintf("agent error: %s", err))
 		return
 	}
 
@@ -160,7 +222,7 @@ func (h *ResponsesHandler) handleNonStream(w http.ResponseWriter, r *http.Reques
 func (h *ResponsesHandler) handleStream(w http.ResponseWriter, r *http.Request, loop agent.Agent, runID, responseID, sessionKey, message, userID string) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming not supported", http.StatusInternalServerError)
+		writeCompatError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 

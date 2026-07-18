@@ -85,7 +85,7 @@ Document registry: metadata pointers. Content lives on filesystem; registry hold
 | `title` | TEXT | Display name |
 | `doc_type` | TEXT | context, memory, note, skill, episodic |
 | `content_hash` | TEXT | SHA-256 of file content (detects changes) |
-| `embedding` | vector(1536) | pgvector: semantic similarity |
+| `embedding` | BLOB / JSON | Optional embedding payload for retrieval features |
 | `tsv` | tsvector | Generated: FTS index on title+path |
 | `metadata` | JSONB | Optional custom fields |
 | `created_at`, `updated_at` | TIMESTAMPTZ | Timestamps |
@@ -192,8 +192,8 @@ Hybrid search integrates vault FTS, vector embeddings, episodic memory, and know
 
 `VaultStore.Search(ctx, opts VaultSearchOptions)` on single vault:
 
-- **FTS**: PostgreSQL `plainto_tsquery()` on tsv (title+path keywords)
-- **Vector**: pgvector cosine similarity on embedding (semantic)
+- **FTS**: SQLite-native text search and scoped ranking on title/path/content signals
+- **Ranking**: application-side scoring that combines keyword relevance and document metadata
 - **Combined scoring**: Normalize each method's scores (0–1), then apply query-time weights
 - **Results:** Top N documents with score
 
@@ -458,7 +458,7 @@ Vault page in dashboard displays:
 Knowledge Vault is **v3-only** feature.
 
 - **Edition:** Standard and Lite (full support)
-- **Prerequisite:** PostgreSQL with pgvector extension
+- **Prerequisite:** SQLite-backed GoClaw deployment
 - **Storage:** vault_* tables created by migration 000038
 - **Workspace:** Documents organized in agent-level workspace directory (e.g., `~/.goclaw/workspace/agent_name/`)
 

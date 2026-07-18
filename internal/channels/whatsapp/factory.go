@@ -23,7 +23,7 @@ type whatsappInstanceConfig struct {
 }
 
 // FactoryWithDB returns a ChannelFactory with DB access for whatsmeow auth state.
-// dialect must be "pgx" (PostgreSQL) or "sqlite3" (SQLite/desktop).
+// dialect must match the SQL driver used by whatsmeow's sqlstore.
 func FactoryWithDB(db *sql.DB, pendingStore store.PendingMessageStore, dialect string) channels.ChannelFactory {
 	return FactoryWithDBAudio(db, pendingStore, dialect, nil, nil)
 }
@@ -44,14 +44,18 @@ func FactoryWithDBAudio(db *sql.DB, pendingStore store.PendingMessageStore, dial
 
 		// Detect old bridge_url config and give clear migration error.
 		if len(cfg) > 0 {
-			var legacy struct{ BridgeURL string `json:"bridge_url"` }
+			var legacy struct {
+				BridgeURL string `json:"bridge_url"`
+			}
 			if json.Unmarshal(cfg, &legacy) == nil && legacy.BridgeURL != "" {
 				return nil, fmt.Errorf("whatsapp: bridge_url is no longer supported — " +
 					"WhatsApp now runs natively via whatsmeow. Remove bridge_url from config")
 			}
 		}
 		if len(creds) > 0 {
-			var legacy struct{ BridgeURL string `json:"bridge_url"` }
+			var legacy struct {
+				BridgeURL string `json:"bridge_url"`
+			}
 			if json.Unmarshal(creds, &legacy) == nil && legacy.BridgeURL != "" {
 				return nil, fmt.Errorf("whatsapp: bridge_url is no longer supported — " +
 					"WhatsApp now runs natively via whatsmeow. Remove bridge_url from credentials")

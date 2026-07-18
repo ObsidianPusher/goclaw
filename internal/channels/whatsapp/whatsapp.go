@@ -32,17 +32,17 @@ func init() {
 }
 
 // Channel connects directly to WhatsApp via go.mau.fi/whatsmeow.
-// Auth state is stored in PostgreSQL (standard) or SQLite (desktop).
+// Auth state is stored in SQLite.
 type Channel struct {
 	*channels.BaseChannel
-	client    *whatsmeow.Client
-	container *sqlstore.Container
-	config    config.WhatsAppConfig
-	mu        sync.Mutex
-	ctx       context.Context
-	cancel    context.CancelFunc
-	parentCtx        context.Context       // stored from Start() for Reauth() context chain
-	audioMgr         *audio.Manager        // unified STT via audio.Manager (nil = no STT)
+	client           *whatsmeow.Client
+	container        *sqlstore.Container
+	config           config.WhatsAppConfig
+	mu               sync.Mutex
+	ctx              context.Context
+	cancel           context.CancelFunc
+	parentCtx        context.Context        // stored from Start() for Reauth() context chain
+	audioMgr         *audio.Manager         // unified STT via audio.Manager (nil = no STT)
 	builtinToolStore store.BuiltinToolStore // reads stt settings (whatsapp_enabled) per voice message; nil = opt-out
 
 	// QR state
@@ -82,7 +82,7 @@ func (c *Channel) cacheQR(pngB64 string) {
 }
 
 // New creates a new WhatsApp channel backed by whatsmeow.
-// dialect must be "pgx" (PostgreSQL) or "sqlite3" (SQLite/desktop).
+// dialect must match the SQL driver used by whatsmeow's sqlstore.
 // audioMgr is optional (nil = STT disabled).
 // builtinToolStore is optional (nil = STT permanently opt-out regardless of admin toggle).
 func New(cfg config.WhatsAppConfig, msgBus *bus.MessageBus,

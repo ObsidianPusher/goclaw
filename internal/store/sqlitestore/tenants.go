@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +17,16 @@ import (
 // SQLiteTenantStore implements store.TenantStore backed by SQLite.
 type SQLiteTenantStore struct {
 	db *sql.DB
+}
+
+var tenantDeleteTables = []string{
+	"agents",
+	"sessions",
+	"memory_documents",
+	"memory_chunks",
+	"kg_entities",
+	"kg_relations",
+	"vault_documents",
 }
 
 func NewSQLiteTenantStore(db *sql.DB) *SQLiteTenantStore {
@@ -52,7 +63,7 @@ const tenantSelectCols = `id, name, slug, status, settings, created_at, updated_
 func (s *SQLiteTenantStore) GetTenant(ctx context.Context, id uuid.UUID) (*store.TenantData, error) {
 	var row tenantRow
 	err := pkgSqlxDB.GetContext(ctx, &row,
-		`SELECT `+tenantSelectCols+` FROM tenants WHERE id = ?`, id)
+		`SELECT `+tenantSelectCols+` FROM tenants WHERE id = ? AND deleted_at IS NULL`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +74,7 @@ func (s *SQLiteTenantStore) GetTenant(ctx context.Context, id uuid.UUID) (*store
 func (s *SQLiteTenantStore) GetTenantBySlug(ctx context.Context, slug string) (*store.TenantData, error) {
 	var row tenantRow
 	err := pkgSqlxDB.GetContext(ctx, &row,
-		`SELECT `+tenantSelectCols+` FROM tenants WHERE slug = ?`, slug)
+		`SELECT `+tenantSelectCols+` FROM tenants WHERE slug = ? AND deleted_at IS NULL`, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +85,7 @@ func (s *SQLiteTenantStore) GetTenantBySlug(ctx context.Context, slug string) (*
 func (s *SQLiteTenantStore) ListTenants(ctx context.Context) ([]store.TenantData, error) {
 	var rows []tenantRow
 	err := pkgSqlxDB.SelectContext(ctx, &rows,
-		`SELECT `+tenantSelectCols+` FROM tenants ORDER BY created_at`)
+		`SELECT `+tenantSelectCols+` FROM tenants WHERE deleted_at IS NULL ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +111,7 @@ func (s *SQLiteTenantStore) GetTenantsByIDs(ctx context.Context, ids []uuid.UUID
 			ph[i] = "?"
 			args[i] = id.String()
 		}
-		q := `SELECT ` + tenantSelectCols + ` FROM tenants WHERE id IN (` + strings.Join(ph, ",") + `)`
+		q := `SELECT ` + tenantSelectCols + ` FROM tenants WHERE deleted_at IS NULL AND id IN (` + strings.Join(ph, ",") + `)`
 		var rows []tenantRow
 		if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
 			return nil, err
@@ -114,6 +125,38 @@ func (s *SQLiteTenantStore) GetTenantsByIDs(ctx context.Context, ids []uuid.UUID
 
 func (s *SQLiteTenantStore) UpdateTenant(ctx context.Context, id uuid.UUID, updates map[string]any) error {
 	return execMapUpdate(ctx, s.db, "tenants", id, updates)
+}
+
+func (s *SQLiteTenantStore) DeleteTenant(ctx context.Context, id uuid.UUID, force bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if force {
+		for _, table := range tenantDeleteTables {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE tenant_id = ?", table), id); err != nil {
+				return rollback(err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tenant_users WHERE tenant_id = ?`, id); err != nil {
+			return rollback(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tenants WHERE id = ?`, id); err != nil {
+			return rollback(err)
+		}
+	} else {
+		now := time.Now()
+		if _, err := tx.ExecContext(ctx, `UPDATE tenants SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, now, now, id); err != nil {
+			return rollback(err)
+		}
+	}
+
+	return tx.Commit()
 }
 
 // ============================================================
@@ -131,43 +174,18 @@ func (s *SQLiteTenantStore) AddUser(ctx context.Context, tenantID uuid.UUID, use
 	return err
 }
 
-const tenantUserSelectCols = `id, tenant_id, user_id, display_name, role, metadata, created_at, updated_at`
-
-func (s *SQLiteTenantStore) GetTenantUser(ctx context.Context, id uuid.UUID) (*store.TenantUserData, error) {
-	var row tenantUserRow
-	err := pkgSqlxDB.GetContext(ctx, &row,
-		`SELECT `+tenantUserSelectCols+` FROM tenant_users WHERE id = ?`, id)
+func (s *SQLiteTenantStore) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]store.TenantUserData, error) {
+	var rows []tenantUserRow
+	err := pkgSqlxDB.SelectContext(ctx, &rows,
+		`SELECT tu.`+tenantUserSelectCols+`
+		 FROM tenant_users tu
+		 JOIN tenants t ON t.id = tu.tenant_id
+		 WHERE tu.tenant_id = ? AND t.deleted_at IS NULL
+		 ORDER BY tu.created_at`, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	d := row.toTenantUserData()
-	return &d, nil
-}
-
-func (s *SQLiteTenantStore) CreateTenantUserReturning(ctx context.Context, tenantID uuid.UUID, userID, displayName, role string) (*store.TenantUserData, error) {
-	now := time.Now()
-	var dn *string
-	if displayName != "" {
-		dn = &displayName
-	}
-	// SQLite 3.35+ supports RETURNING.
-	row := s.db.QueryRowContext(ctx,
-		`INSERT INTO tenant_users (id, tenant_id, user_id, display_name, role, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (tenant_id, user_id) DO UPDATE SET
-		   display_name = COALESCE(excluded.display_name, tenant_users.display_name),
-		   updated_at = excluded.updated_at
-		 RETURNING id, tenant_id, user_id, display_name, role, metadata, created_at, updated_at`,
-		store.GenNewID(), tenantID, userID, dn, role, now, now,
-	)
-	var d store.TenantUserData
-	createdAt, updatedAt := scanTimePair()
-	if err := row.Scan(&d.ID, &d.TenantID, &d.UserID, &d.DisplayName, &d.Role, &d.Metadata, createdAt, updatedAt); err != nil {
-		return nil, err
-	}
-	d.CreatedAt = createdAt.Time
-	d.UpdatedAt = updatedAt.Time
-	return &d, nil
+	return convertTenantUserRows(rows), nil
 }
 
 func (s *SQLiteTenantStore) RemoveUser(ctx context.Context, tenantID uuid.UUID, userID string) error {
@@ -190,20 +208,52 @@ func (s *SQLiteTenantStore) GetUserRole(ctx context.Context, tenantID uuid.UUID,
 	return role, err
 }
 
-func (s *SQLiteTenantStore) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]store.TenantUserData, error) {
-	var rows []tenantUserRow
-	err := pkgSqlxDB.SelectContext(ctx, &rows,
-		`SELECT `+tenantUserSelectCols+` FROM tenant_users WHERE tenant_id = ? ORDER BY created_at`, tenantID)
+const tenantUserSelectCols = `id, tenant_id, user_id, display_name, role, metadata, created_at, updated_at`
+
+func (s *SQLiteTenantStore) GetTenantUser(ctx context.Context, id uuid.UUID) (*store.TenantUserData, error) {
+	var row tenantUserRow
+	err := pkgSqlxDB.GetContext(ctx, &row,
+		`SELECT `+tenantUserSelectCols+` FROM tenant_users WHERE id = ?`, id)
 	if err != nil {
 		return nil, err
 	}
-	return convertTenantUserRows(rows), nil
+	d := row.toTenantUserData()
+	return &d, nil
+}
+
+func (s *SQLiteTenantStore) CreateTenantUserReturning(ctx context.Context, tenantID uuid.UUID, userID, displayName, role string) (*store.TenantUserData, error) {
+	now := time.Now()
+	var dn *string
+	if displayName != "" {
+		dn = &displayName
+	}
+	row := s.db.QueryRowContext(ctx,
+		`INSERT INTO tenant_users (id, tenant_id, user_id, display_name, role, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+		   display_name = COALESCE(excluded.display_name, tenant_users.display_name),
+		   updated_at = excluded.updated_at
+		 RETURNING id, tenant_id, user_id, display_name, role, metadata, created_at, updated_at`,
+		store.GenNewID(), tenantID, userID, dn, role, now, now,
+	)
+	var d store.TenantUserData
+	createdAt, updatedAt := scanTimePair()
+	if err := row.Scan(&d.ID, &d.TenantID, &d.UserID, &d.DisplayName, &d.Role, &d.Metadata, createdAt, updatedAt); err != nil {
+		return nil, err
+	}
+	d.CreatedAt = createdAt.Time
+	d.UpdatedAt = updatedAt.Time
+	return &d, nil
 }
 
 func (s *SQLiteTenantStore) ListUserTenants(ctx context.Context, userID string) ([]store.TenantUserData, error) {
 	var rows []tenantUserRow
 	err := pkgSqlxDB.SelectContext(ctx, &rows,
-		`SELECT `+tenantUserSelectCols+` FROM tenant_users WHERE user_id = ? ORDER BY created_at`, userID)
+		`SELECT tu.`+tenantUserSelectCols+`
+		 FROM tenant_users tu
+		 JOIN tenants t ON t.id = tu.tenant_id
+		 WHERE tu.user_id = ? AND t.deleted_at IS NULL
+		 ORDER BY tu.created_at`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +263,12 @@ func (s *SQLiteTenantStore) ListUserTenants(ctx context.Context, userID string) 
 func (s *SQLiteTenantStore) ResolveUserTenant(ctx context.Context, userID string) (uuid.UUID, error) {
 	var tenantID uuid.UUID
 	err := s.db.QueryRowContext(ctx,
-		`SELECT tenant_id FROM tenant_users WHERE user_id = ? ORDER BY created_at LIMIT 1`,
+		`SELECT tu.tenant_id
+		 FROM tenant_users tu
+		 JOIN tenants t ON t.id = tu.tenant_id
+		 WHERE tu.user_id = ? AND t.deleted_at IS NULL
+		 ORDER BY tu.created_at
+		 LIMIT 1`,
 		userID,
 	).Scan(&tenantID)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/backup"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
@@ -15,8 +17,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
-
-const maxRestoreSize = 10 << 30 // 10 GB
 
 // RestoreHandler handles the POST /v1/system/restore endpoint.
 type RestoreHandler struct {
@@ -34,10 +34,61 @@ func NewRestoreHandler(cfg *config.Config, dsn string, isOwner func(string) bool
 func (h *RestoreHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/system/restore",
 		requireAuth(permissions.RoleAdmin, h.handleRestore))
+	mux.HandleFunc("GET /v1/system/restore/files",
+		requireAuth(permissions.RoleAdmin, h.handleListFiles))
 }
 
-// handleRestore accepts a multipart tar.gz upload and streams restore progress via SSE.
-// Query params: skip_db=true, skip_files=true, dry_run=true
+type restoreArchiveInfo struct {
+	FileName      string `json:"file_name"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ModifiedAt    string `json:"modified_at"`
+	CreatedAt     string `json:"created_at,omitempty"`
+	CreatedBy     string `json:"created_by,omitempty"`
+	SchemaVersion int    `json:"schema_version,omitempty"`
+}
+
+func (h *RestoreHandler) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	userID := store.UserIDFromContext(r.Context())
+	locale := extractLocale(r)
+
+	if !h.isOwnerUser(userID) {
+		slog.Warn("security.restore_owner_denied", "user_id", userID, "path", r.URL.Path)
+		writeError(w, http.StatusForbidden, protocol.ErrUnauthorized,
+			i18n.T(locale, i18n.MsgNoAccess, "system restore files"))
+		return
+	}
+
+	dir := backup.ResolveSystemBackupDir(h.cfg.Backup.OutputDir)
+	entries, err := backup.ListSystemArchives(dir)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, err.Error())
+		return
+	}
+
+	out := make([]restoreArchiveInfo, 0, len(entries))
+	for _, path := range entries {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		manifest, err := backup.ValidateSystemArchive(path)
+		if err != nil {
+			continue
+		}
+		out = append(out, restoreArchiveInfo{
+			FileName:      filepath.Base(path),
+			SizeBytes:     info.Size(),
+			ModifiedAt:    info.ModTime().UTC().Format(time.RFC3339),
+			CreatedAt:     manifest.CreatedAt,
+			CreatedBy:     manifest.CreatedBy,
+			SchemaVersion: manifest.SchemaVersion,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": out, "output_dir": dir})
+}
+
+// handleRestore accepts a tar.gz archive selected from the backup directory and streams restore progress via SSE.
+// Query params: file=<name>, skip_db=true, skip_files=true, dry_run=true
 func (h *RestoreHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 	userID := store.UserIDFromContext(r.Context())
 	locale := extractLocale(r)
@@ -49,52 +100,33 @@ func (h *RestoreHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !backupInProgress.CompareAndSwap(false, true) {
-		writeError(w, http.StatusConflict, protocol.ErrInternal, "a backup or restore operation is already in progress")
+	if !backup.TryStartOperation() {
+		writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, "a backup or restore operation is already in progress")
 		return
 	}
-	defer backupInProgress.Store(false)
+	defer backup.EndOperation()
 
 	q := r.URL.Query()
+	fileName := q.Get("file")
 	skipDB := q.Get("skip_db") == "true" || q.Get("skip_db") == "1"
 	skipFiles := q.Get("skip_files") == "true" || q.Get("skip_files") == "1"
 	dryRun := q.Get("dry_run") == "true" || q.Get("dry_run") == "1"
 
-	// Parse multipart upload.
-	r.Body = http.MaxBytesReader(w, r.Body, maxRestoreSize)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest,
-			i18n.T(locale, i18n.MsgFileTooLarge))
+	dir := backup.ResolveSystemBackupDir(h.cfg.Backup.OutputDir)
+	var archivePath string
+	var err error
+	if fileName != "" {
+		archivePath = filepath.Join(dir, filepath.Base(fileName))
+	} else {
+		archivePath, err = backup.LatestSystemArchive(dir)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
 
-	file, _, err := r.FormFile("archive")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest,
-			i18n.T(locale, i18n.MsgMissingFileField))
-		return
-	}
-	defer file.Close()
-
-	// Save upload to a temp file so we can seek / re-read.
-	tmp, err := os.CreateTemp("", "goclaw-restore-*.tar.gz")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, protocol.ErrInternal,
-			i18n.T(locale, i18n.MsgInternalError))
-		return
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-
-	written, err := copyWithLimit(tmp, file, maxRestoreSize)
-	tmp.Close()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest,
-			i18n.T(locale, i18n.MsgFileTooLarge))
-		return
-	}
-	if written == 0 {
-		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, "archive is empty")
+	if _, err := backup.ValidateSystemArchive(archivePath); err != nil {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
 
@@ -106,7 +138,7 @@ func (h *RestoreHandler) handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := backup.RestoreOptions{
-		ArchivePath:   tmpPath,
+		ArchivePath:   archivePath,
 		DSN:           h.dsn,
 		DataDir:       h.cfg.ResolvedDataDir(),
 		WorkspacePath: h.cfg.WorkspacePath(),

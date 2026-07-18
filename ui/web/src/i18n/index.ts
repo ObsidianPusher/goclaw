@@ -17,7 +17,6 @@ import enProviders from "./locales/en/providers.json";
 import enTraces from "./locales/en/traces.json";
 import enEvents from "./locales/en/events.json";
 import enUsage from "./locales/en/usage.json";
-import enApprovals from "./locales/en/approvals.json";
 import enLogs from "./locales/en/logs.json";
 import enTools from "./locales/en/tools.json";
 import enMcp from "./locales/en/mcp.json";
@@ -54,7 +53,6 @@ import zhProviders from "./locales/zh/providers.json";
 import zhTraces from "./locales/zh/traces.json";
 import zhEvents from "./locales/zh/events.json";
 import zhUsage from "./locales/zh/usage.json";
-import zhApprovals from "./locales/zh/approvals.json";
 import zhLogs from "./locales/zh/logs.json";
 import zhTools from "./locales/zh/tools.json";
 import zhMcp from "./locales/zh/mcp.json";
@@ -74,29 +72,15 @@ import zhSystemSettings from "./locales/zh/system-settings.json";
 import zhImportExport from "./locales/zh/import-export.json";
 import zhV3Capabilities from "./locales/zh/v3-capabilities.json";
 import zhBackup from "./locales/zh/backup.json";
+import { getInitialLanguage, getLocalStorage } from "@/lib/browser";
 
 const STORAGE_KEY = "goclaw:language";
-
-function getSystemLanguage(): "en" | "zh" {
-  const candidates = [...navigator.languages, navigator.language].filter(Boolean).map((lang) => lang.toLowerCase());
-  for (const lang of candidates) {
-    if (lang.startsWith("zh")) return "zh";
-    if (lang.startsWith("en")) return "en";
-  }
-  return "en";
-}
-
-function getInitialLanguage(): string {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === "en" || stored === "zh") return stored;
-  return getSystemLanguage();
-}
 
 const ns = [
   "common", "sidebar", "topbar", "login", "overview", "chat",
   "agents", "sessions", "skills", "config",
   "channels", "providers", "traces", "events",
-  "usage", "approvals", "logs", "tools", "mcp", "tts",
+  "usage", "logs", "tools", "mcp", "tts",
   "setup", "memory", "vault", "storage", "pending-messages", "contacts", "activity", "api-keys",
   "cli-credentials", "packages", "tenants", "system-settings", "import-export",
   "v3-capabilities",
@@ -111,7 +95,7 @@ i18n.use(initReactI18next).init({
       sessions: enSessions, skills: enSkills, config: enConfig,
       channels: enChannels, providers: enProviders, traces: enTraces,
       events: enEvents, usage: enUsage,
-      approvals: enApprovals, logs: enLogs, tools: enTools,
+      logs: enLogs, tools: enTools,
       mcp: enMcp, tts: enTts, setup: enSetup, memory: enMemory, vault: enVault, storage: enStorage,
       "pending-messages": enPendingMessages,
       contacts: enContacts, activity: enActivity, "api-keys": enApiKeys,
@@ -129,7 +113,7 @@ i18n.use(initReactI18next).init({
       sessions: zhSessions, skills: zhSkills, config: zhConfig,
       channels: zhChannels, providers: zhProviders, traces: zhTraces,
       events: zhEvents, usage: zhUsage,
-      approvals: zhApprovals, logs: zhLogs, tools: zhTools,
+      logs: zhLogs, tools: zhTools,
       mcp: zhMcp, tts: zhTts, setup: zhSetup, memory: zhMemory, vault: zhVault, storage: zhStorage,
       "pending-messages": zhPendingMessages,
       contacts: zhContacts, activity: zhActivity, "api-keys": zhApiKeys,
@@ -151,7 +135,7 @@ i18n.use(initReactI18next).init({
 });
 
 i18n.on("languageChanged", (lng) => {
-  localStorage.setItem(STORAGE_KEY, lng);
+  getLocalStorage()?.setItem(STORAGE_KEY, lng);
   document.documentElement.lang = lng;
 });
 

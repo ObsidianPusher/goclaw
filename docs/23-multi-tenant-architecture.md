@@ -17,7 +17,7 @@ Use GoClaw as a standalone AI backend with its built-in web dashboard. No separa
 graph LR
     U[You] -->|browser| GC[GoClaw Dashboard<br/>+ Gateway]
     GC --> AG[Agents / Chat / Tools]
-    AG --> DB[(PostgreSQL)]
+    AG --> DB[(SQLite)]
     AG -->|LLM calls| LLM[Anthropic / OpenAI / Gemini / ...]
 ```
 
@@ -79,7 +79,7 @@ graph TB
             MEM[Memory / KG]
         end
 
-        DB[(PostgreSQL<br/>WHERE tenant_id = $N)]
+        DB[(SQLite<br/>tenant-scoped rows)]
     end
 
     FEa -->|authenticated| BEa
@@ -255,7 +255,7 @@ sequenceDiagram
     participant CH as Channel Manager
     participant TI as Tenant Isolation
     participant AG as Agent Loop
-    participant DB as PostgreSQL
+    participant DB as SQLite
 
     Note over CH: Channel instance loaded from DB<br/>with tenant_id baked in
 

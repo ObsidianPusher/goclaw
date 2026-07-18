@@ -2,7 +2,7 @@
 
 Defense-in-depth with five independent layers from transport to isolation. Each layer operates independently -- even if one layer is bypassed, the remaining layers continue to protect the system.
 
-> AES-256-GCM encryption protects secrets stored in PostgreSQL (LLM provider API keys, MCP server API keys, custom tool environment variables). Agent-level access control uses the 4-step `CanAccess` pipeline (see [06-store-data-model.md](./06-store-data-model.md)).
+> AES-256-GCM encryption protects secrets stored in SQLite (LLM provider API keys, MCP server API keys, custom tool environment variables). Agent-level access control uses the 4-step `CanAccess` pipeline (see [06-store-data-model.md](./06-store-data-model.md)).
 
 ---
 
@@ -210,7 +210,7 @@ Docker-compose.yml mounts data volume at `/app/data`, which contains:
 
 ## 3. Encryption
 
-AES-256-GCM encryption for secrets stored in PostgreSQL. Key provided via `GOCLAW_ENCRYPTION_KEY` environment variable.
+AES-256-GCM encryption for secrets stored in SQLite. Key provided via `GOCLAW_ENCRYPTION_KEY` environment variable.
 
 | What's Encrypted | Table | Column |
 |-----------------|-------|--------|
@@ -430,7 +430,7 @@ Browser pairing allows web UI clients to authenticate without full admin credent
 
 | Mechanism | Detail |
 |-----------|--------|
-| Pairing code | 8-character alphanumeric code (A-Z, 2-9, excludes I/O/L for clarity), generated via `generatePairingCode()` in `internal/store/pg/pairing.go` |
+| Pairing code | 8-character alphanumeric code (A-Z, 2-9, excludes I/O/L for clarity), generated via `generatePairingCode()` in `internal/store/sqlitestore/pairing.go` |
 | Code TTL | 60 minutes; expired codes are auto-pruned from database |
 | Paired device TTL | 30 days; provides defense-in-depth expiry (paired devices auto-cleaned if unused) |
 | Pending limit | Max 3 pending pairing requests per account; prevents spam/enumeration |
@@ -459,7 +459,7 @@ When concurrency limits are hit, the error message is written for LLM reasoning:
 | Input & output protection | `internal/agent/input_guard.go`, `internal/tools/scrub.go`, `internal/tools/shell.go`, `internal/tools/web_fetch.go` | Injection detection, credential scrubbing, shell deny patterns, SSRF protection |
 | Crypto, RBAC & rate limiting | `internal/crypto/`, `internal/permissions/policy.go`, `internal/gateway/ratelimit.go` | AES-256-GCM, API key generation, 3-role RBAC, token bucket |
 | Sandbox & filesystem isolation | `internal/sandbox/`, `internal/tools/filesystem*.go`, `internal/tools/types.go` | Docker sandbox lifecycle, FsBridge, PathDenyable interface |
-| Pairing, packages & container init | `internal/gateway/methods/pairing.go`, `internal/store/pg/pairing.go`, `docker-entrypoint.sh` | Browser pairing, writable runtime directories, container privilege drop |
+| Pairing, packages & container init | `internal/gateway/methods/pairing.go`, `internal/store/sqlitestore/pairing.go`, `docker-entrypoint.sh` | Browser pairing, writable runtime directories, container privilege drop |
 
 Use `grep` or your editor's symbol search for specific files.
 
