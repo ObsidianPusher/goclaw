@@ -1215,6 +1215,28 @@ func TestObserveStage_FinalContent_NotSetWhenToolCalls(t *testing.T) {
 	}
 }
 
+func TestObserveStage_TracksInjectedMessages(t *testing.T) {
+	t.Parallel()
+	deps := &PipelineDeps{
+		DrainInjectCh: func() []providers.Message {
+			return []providers.Message{
+				{Role: "user", Content: "injected-1"},
+				{Role: "user", Content: "injected-2"},
+			}
+		},
+	}
+	stage := NewObserveStage(deps)
+	state := defaultState()
+
+	_, err := stage.Execute(context.Background(), state)
+	if err != nil {
+		t.Fatalf("Execute() error: %v", err)
+	}
+	if state.Observe.InjectedMessages != 2 {
+		t.Fatalf("InjectedMessages = %d, want 2", state.Observe.InjectedMessages)
+	}
+}
+
 func TestThinkStage_TruncationRetryPreservesThinking(t *testing.T) {
 	t.Parallel()
 

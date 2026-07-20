@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ShieldAlert, LogOut } from "lucide-react";
 import { useAuthStore } from "@/stores/use-auth-store";
@@ -12,8 +12,14 @@ export function TenantSelectorPage() {
   const availableTenants = useAuthStore((s) => s.availableTenants);
   const isOwner = useAuthStore((s) => s.isOwner);
   const logout = useAuthStore((s) => s.logout);
+  const tenantSelected = useAuthStore((s) => s.tenantSelected);
 
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+
+  // Single-tenant users should never stay on this page.
+  if (tenantSelected || availableTenants.length <= 1) {
+    return <Navigate to={from || ROUTES.OVERVIEW} replace />;
+  }
 
   const handleSelect = (slug: string) => {
     localStorage.setItem(LOCAL_STORAGE_KEYS.TENANT_ID, slug);

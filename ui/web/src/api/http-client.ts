@@ -6,6 +6,7 @@ export class HttpClient {
   private readonly defaultTimeoutMs = 30_000;
   private readonly uploadTimeoutMs = 120_000;
   private readonly downloadTimeoutMs = 60_000;
+  private readonly safeRetryAttempts = 3;
   private static readonly timeoutErrorName = "AbortError";
 
   constructor(
@@ -46,7 +47,7 @@ export class HttpClient {
   }
 
   async downloadBlob(path: string): Promise<Blob> {
-    const res = await this.fetchWithTimeout(this.buildUrl(path), {
+    const res = await this.sendWithRetry(this.buildUrl(path), {
       method: "GET",
       headers: this.headers(),
     }, this.downloadTimeoutMs);
@@ -75,7 +76,7 @@ export class HttpClient {
   /** Fetch raw blob with auth headers (for images, binary files). */
   async fetchBlob(path: string, params?: Record<string, string>): Promise<Blob> {
     const url = this.buildUrl(path, params);
-    const res = await this.fetchWithTimeout(url, {
+    const res = await this.sendWithRetry(url, {
       method: "GET",
       headers: this.authHeaders(),
     }, this.downloadTimeoutMs);
@@ -134,7 +135,7 @@ export class HttpClient {
   private async request<T>(url: string, init: RequestInit): Promise<T> {
     let res: Response;
     try {
-      res = await this.fetchWithTimeout(url, {
+      res = await this.sendWithRetry(url, {
         ...init,
         headers: { ...this.headers(), ...(init.headers as Record<string, string>) },
       }, this.defaultTimeoutMs);
@@ -157,6 +158,42 @@ export class HttpClient {
     }
 
     return this.readJson<T>(res);
+  }
+
+  private async sendWithRetry(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+  ): Promise<Response> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const canRetry = this.isSafeRetryMethod(method) && !init.signal;
+    const maxAttempts = canRetry ? this.safeRetryAttempts : 1;
+
+    let lastResponse: Response | null = null;
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await this.fetchWithTimeout(url, init, timeoutMs);
+        if (!canRetry || !this.shouldRetryStatus(response.status) || attempt === maxAttempts) {
+          return response;
+        }
+        lastResponse = response;
+        response.body?.cancel().catch(() => undefined);
+      } catch (error) {
+        lastError = error;
+        if (!canRetry || !this.shouldRetryError(error) || attempt === maxAttempts) {
+          throw error;
+        }
+      }
+
+      await this.sleep(this.retryDelayMs(attempt));
+    }
+
+    if (lastResponse) {
+      return lastResponse;
+    }
+    throw lastError instanceof Error ? lastError : new ApiError("NETWORK_ERROR", "Cannot connect to server. Check if the gateway is running.");
   }
 
   private async readJson<T>(res: Response): Promise<T> {
@@ -221,5 +258,31 @@ export class HttpClient {
         externalSignal.removeEventListener("abort", abortExternal);
       }
     }
+  }
+
+  private isSafeRetryMethod(method: string): boolean {
+    return method === "GET" || method === "HEAD";
+  }
+
+  private shouldRetryStatus(status: number): boolean {
+    return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
+  }
+
+  private shouldRetryError(error: unknown): boolean {
+    if (error instanceof TypeError) {
+      return true;
+    }
+    if (!(error instanceof ApiError)) {
+      return false;
+    }
+    return error.code === "NETWORK_ERROR" || error.retryable === true;
+  }
+
+  private retryDelayMs(attempt: number): number {
+    return attempt === 1 ? 300 : 800;
+  }
+
+  private async sleep(ms: number): Promise<void> {
+    await new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 }

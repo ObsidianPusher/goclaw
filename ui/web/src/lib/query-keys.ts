@@ -97,6 +97,7 @@ export const queryKeys = {
   },
   users: {
     all: ["users"] as const,
+    list: (params: Record<string, unknown>) => ["users", params] as const,
     search: (params: Record<string, unknown>) => ["users", "search", params] as const,
   },
   tenants: {

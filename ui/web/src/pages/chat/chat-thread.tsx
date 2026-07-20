@@ -10,15 +10,15 @@ import { ThinkingBlock } from "@/components/chat/thinking-block";
 import { ChatImageGalleryProvider } from "@/components/chat/chat-image-gallery-context";
 import { useAutoScroll } from "@/hooks/use-auto-scroll";
 import { stripAssistantProcessLeakage } from "@/lib/chat-content";
-import type { ChatMessage, ToolStreamEntry, RunActivity } from "@/types/chat";
+import type { ChatMessage, RunActivity, ToolStreamEntry } from "@/types/chat";
 import type { LightboxImage } from "@/components/shared/image-lightbox";
 
 interface ChatThreadProps {
   messages: ChatMessage[];
   streamText: string | null;
   thinkingText: string | null;
-  toolStream: ToolStreamEntry[];
   blockReplies: ChatMessage[];
+  toolStream: ToolStreamEntry[];
   activity: RunActivity | null;
   isRunning: boolean;
   isBusy: boolean;
@@ -97,8 +97,20 @@ function mergeToolGroupIntoMessage(toolMsgs: ChatMessage[], msg: ChatMessage): C
   return {
     ...msg,
     thinking: [...groupedThinking, currentThinking].filter(Boolean).join("\n\n") || undefined,
-    toolDetails: [...groupedTools, ...currentTools],
+    toolDetails: dedupeToolDetails([...groupedTools, ...currentTools]),
   };
+}
+
+function dedupeToolDetails(entries: ToolStreamEntry[]): ToolStreamEntry[] {
+  const seen = new Set<string>();
+  const result: ToolStreamEntry[] = [];
+  for (const entry of entries) {
+    const key = entry.toolCallId || `${entry.runId}:${entry.name}:${entry.startedAt}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(entry);
+  }
+  return result;
 }
 
 /** Merge consecutive tool-only assistant messages into single groups */
@@ -107,6 +119,9 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
   for (let transcriptIndex = 0; transcriptIndex < messages.length; transcriptIndex += 1) {
     const msg = messages[transcriptIndex]!;
     if (msg.role === "user" && typeof msg.content === "string" && msg.content.startsWith("[System]")) {
+      continue;
+    }
+    if (msg.role === "assistant" && msg.isStreaming) {
       continue;
     }
     filtered.push({ msg, transcriptIndex });
@@ -141,11 +156,17 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
       }
       toolGroup.push(msg);
     } else {
+      const hasToolGroup = toolGroup.length > 0;
       const nextMsg =
-        toolGroup.length > 0 && msg.role === "assistant"
+        hasToolGroup && msg.role === "assistant"
           ? mergeToolGroupIntoMessage(toolGroup, msg)
           : msg;
-      flushToolGroup();
+      if (hasToolGroup && msg.role === "assistant") {
+        toolGroup = [];
+        groupStartTranscriptIndex = -1;
+      } else {
+        flushToolGroup();
+      }
       items.push({ kind: "message", msg: nextMsg, idx: i, transcriptIndex });
     }
   });
@@ -155,7 +176,7 @@ function buildDisplayItems(messages: ChatMessage[]): DisplayItem[] {
 }
 
 export const ChatThread = memo(function ChatThread({
-  messages, streamText, thinkingText, toolStream, blockReplies,
+  messages, streamText, thinkingText, blockReplies, toolStream,
   activity, isRunning, isBusy, loading, scrollTrigger = 0, disablePromptMutations, onEditPrompt, onDeletePrompt,
 }: ChatThreadProps) {
   const { t } = useTranslation("chat");
@@ -256,8 +277,8 @@ export const ChatThread = memo(function ChatThread({
             activity={activity}
             thinkingText={thinkingText}
             streamText={streamText}
-            toolStream={toolStream}
             blockReplies={blockReplies}
+            toolStream={toolStream}
           />
         </div>
       </div>
@@ -268,7 +289,7 @@ export const ChatThread = memo(function ChatThread({
 /** Renders multiple consecutive tool-only messages as a single compact card */
 function MergedToolGroup({ msgs }: { msgs: ChatMessage[] }) {
   // Collect all tool details from all messages
-  const allTools = msgs.flatMap((msg) => msg.toolDetails ?? []);
+  const allTools = dedupeToolDetails(msgs.flatMap((msg) => msg.toolDetails ?? []));
   const allThinking = msgs.map((m) => m.thinking?.trim()).filter((value): value is string => Boolean(value));
   const commentaryContent = msgs
     .map((m) => (m.phase === "commentary" ? stripAssistantProcessLeakage(m.content ?? "").trim() : ""))

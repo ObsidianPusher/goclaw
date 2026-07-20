@@ -35,8 +35,22 @@ type TenantData struct {
 	Slug      string          `json:"slug" db:"slug"`
 	Status    string          `json:"status" db:"status"`
 	Settings  json.RawMessage `json:"settings,omitempty" db:"settings"`
+	DeletedAt *time.Time       `json:"deleted_at,omitempty" db:"deleted_at"`
 	CreatedAt time.Time       `json:"created_at" db:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at" db:"updated_at"`
+}
+
+// UserData represents a managed user account in the system.
+type UserData struct {
+	ID          uuid.UUID       `json:"id" db:"id"`
+	UserID      string          `json:"user_id" db:"user_id"`
+	DisplayName *string         `json:"display_name,omitempty" db:"display_name"`
+	Email       *string         `json:"email,omitempty" db:"email"`
+	Status      string          `json:"status" db:"status"`
+	Metadata    json.RawMessage `json:"metadata,omitempty" db:"metadata"`
+	DeletedAt   *time.Time       `json:"deleted_at,omitempty" db:"deleted_at"`
+	CreatedAt   time.Time       `json:"created_at" db:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at" db:"updated_at"`
 }
 
 // TenantUserData represents a user's membership in a tenant.
@@ -59,6 +73,7 @@ type TenantStore interface {
 	GetTenantBySlug(ctx context.Context, slug string) (*TenantData, error)
 	ListTenants(ctx context.Context) ([]TenantData, error)
 	UpdateTenant(ctx context.Context, id uuid.UUID, updates map[string]any) error
+	DeleteTenant(ctx context.Context, id uuid.UUID, force bool) error
 
 	// Tenant-user membership
 	AddUser(ctx context.Context, tenantID uuid.UUID, userID, role string) error
@@ -81,4 +96,14 @@ type TenantStore interface {
 	// CreateTenantUserReturning creates a tenant_user and returns the row.
 	// On conflict (tenant_id, user_id), updates role/display_name and returns existing row.
 	CreateTenantUserReturning(ctx context.Context, tenantID uuid.UUID, userID, displayName, role string) (*TenantUserData, error)
+}
+
+// UserStore manages global user records.
+type UserStore interface {
+	CreateUser(ctx context.Context, user *UserData) error
+	GetUser(ctx context.Context, id uuid.UUID) (*UserData, error)
+	GetUserByUserID(ctx context.Context, userID string) (*UserData, error)
+	ListUsers(ctx context.Context, search string, limit, offset int) ([]UserData, error)
+	UpdateUser(ctx context.Context, id uuid.UUID, updates map[string]any) error
+	DeleteUser(ctx context.Context, id uuid.UUID, hard bool) error
 }

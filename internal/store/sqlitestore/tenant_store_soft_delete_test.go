@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/google/uuid"
@@ -102,5 +103,48 @@ func TestSQLiteTenantStore_ResolveUserTenantFallsBackWhenOnlyDeletedTenantsRemai
 	}
 	if resolvedTenantID != store.MasterTenantID {
 		t.Fatalf("ResolveUserTenant = %s, want master tenant %s", resolvedTenantID, store.MasterTenantID)
+	}
+}
+
+func TestSQLiteTenantStore_SQLXQueriesStayBoundToStoreDatabase(t *testing.T) {
+	db1 := openTestDB(t)
+	db2 := openTestDB(t)
+	for _, db := range []*sql.DB{db1, db2} {
+		if err := EnsureSchema(db); err != nil {
+			t.Fatalf("EnsureSchema: %v", err)
+		}
+	}
+
+	initSqlx(db1)
+	initSqlx(db2)
+
+	store1 := NewSQLiteTenantStore(db1)
+	store2 := NewSQLiteTenantStore(db2)
+	ctx := context.Background()
+
+	tenant := &store.TenantData{
+		ID:     uuid.New(),
+		Name:   "Only In DB2",
+		Slug:   "only-in-db2",
+		Status: store.TenantStatusActive,
+	}
+	if err := store2.CreateTenant(ctx, tenant); err != nil {
+		t.Fatalf("CreateTenant(db2): %v", err)
+	}
+
+	tenants1, err := store1.ListTenants(ctx)
+	if err != nil {
+		t.Fatalf("ListTenants(db1): %v", err)
+	}
+	if len(tenants1) != 1 || tenants1[0].ID != store.MasterTenantID {
+		t.Fatalf("ListTenants(db1) = %+v, want only master tenant", tenants1)
+	}
+
+	tenants2, err := store2.ListTenants(ctx)
+	if err != nil {
+		t.Fatalf("ListTenants(db2): %v", err)
+	}
+	if len(tenants2) != 2 {
+		t.Fatalf("ListTenants(db2) count = %d, want 2", len(tenants2))
 	}
 }

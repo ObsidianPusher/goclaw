@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, RefreshCw, Users, Trash2, Calendar, Hash, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import {
   Select,
   SelectContent,
@@ -32,6 +34,8 @@ import { useDeferredLoading } from "@/hooks/use-deferred-loading";
 import { useMinLoading } from "@/hooks/use-min-loading";
 import { useTenantDetail } from "./hooks/use-tenant-detail";
 import { ROUTES } from "@/lib/constants";
+import { queryKeys } from "@/lib/query-keys";
+import { useHttp } from "@/hooks/use-ws";
 
 const TENANT_ROLES = ["owner", "admin", "operator", "member", "viewer"] as const;
 
@@ -51,6 +55,8 @@ const ROLE_COLORS: Record<string, string> = {
 export function TenantDetailPage() {
   const { id = "" } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const http = useHttp();
+  const queryClient = useQueryClient();
   const { t } = useTranslation("tenants");
   const { t: tc } = useTranslation("common");
 
@@ -70,6 +76,8 @@ export function TenantDetailPage() {
   const [adding, setAdding] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [deleteTenantOpen, setDeleteTenantOpen] = useState(false);
+  const [deletingTenant, setDeletingTenant] = useState(false);
 
   const handleAdd = async () => {
     if (!userId.trim()) return;
@@ -95,6 +103,19 @@ export function TenantDetailPage() {
     }
   };
 
+  const handleDeleteTenant = async () => {
+    if (!tenant?.id) return;
+    setDeletingTenant(true);
+    try {
+      await http.delete(`/v1/tenants/${tenant.id}?confirm=true`);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.tenants.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.tenants.detail(tenant.id) });
+      navigate(ROUTES.TENANTS);
+    } finally {
+      setDeletingTenant(false);
+    }
+  };
+
   if (tenantLoading) {
     return <PageShell contentClassName="space-y-4"><TableSkeleton rows={3} /></PageShell>;
   }
@@ -105,9 +126,14 @@ export function TenantDetailPage() {
         title={tenant?.name ?? t("detail")}
         description=""
         actions={
-          <Button variant="outline" size="sm" onClick={() => navigate(ROUTES.TENANTS)} className="gap-1">
-            <ArrowLeft className="h-3.5 w-3.5" /> {t("back")}
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => navigate(ROUTES.TENANTS)} className="gap-1">
+              <ArrowLeft className="h-3.5 w-3.5" /> {t("back")}
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => setDeleteTenantOpen(true)} className="gap-1">
+              <Trash2 className="h-3.5 w-3.5" /> {t("deleteTenant", "删除租户")}
+            </Button>
+          </div>
         }
       />
 
@@ -195,7 +221,7 @@ export function TenantDetailPage() {
                 value={userId}
                 onChange={setUserId}
                 placeholder="user-id"
-                source="tenant_user"
+                source="user"
                 allowCustom={true}
               />
             </div>
@@ -227,6 +253,19 @@ export function TenantDetailPage() {
         variant="destructive"
         onConfirm={handleRemove}
         loading={removing}
+      />
+
+      <ConfirmDeleteDialog
+        open={deleteTenantOpen}
+        onOpenChange={setDeleteTenantOpen}
+        title={t("deleteTenant", "删除租户")}
+        description={t("confirmDeleteTenant", {
+          defaultValue: "输入租户 slug 以确认删除，默认执行软删除。",
+        })}
+        confirmValue={tenant?.slug ?? ""}
+        confirmLabel={t("deleteTenant", "删除租户")}
+        onConfirm={handleDeleteTenant}
+        loading={deletingTenant}
       />
     </PageShell>
   );

@@ -535,6 +535,15 @@ export function useChatMessages(sessionKey: string, agentId: string) {
     refreshActiveSendTimeout();
   }, [refreshActiveSendTimeout]);
 
+  const cancelExpectedRun = useCallback((requestId?: string) => {
+    if (requestId && pendingSendRequestIdRef.current && pendingSendRequestIdRef.current !== requestId) {
+      return;
+    }
+    expectingRunRef.current = false;
+    pendingSendRequestIdRef.current = null;
+    pendingRunSessionKeyRef.current = null;
+  }, []);
+
   // Agent event handler
   const handleAgentEvent = useCallback(
     (payload: unknown) => {
@@ -747,6 +756,6 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   return {
     messages, streamText, thinkingText, toolStream, isRunning, isBusy,
-    loading, activity, blockReplies, sessionUsage, expectRun, loadHistory, addLocalMessage, removeLocalMessage, deleteMessageThread,
+    loading, activity, blockReplies, sessionUsage, expectRun, cancelExpectedRun, loadHistory, addLocalMessage, removeLocalMessage, deleteMessageThread,
   };
 }

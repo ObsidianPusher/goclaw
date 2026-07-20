@@ -30,7 +30,6 @@ const ALL_SCOPES = [
   "operator.admin",
   "operator.read",
   "operator.write",
-  "operator.approvals",
   "operator.pairing",
   "operator.provision",
 ] as const;

@@ -41,6 +41,7 @@ func NewSQLiteStores(cfg store.StoreConfig) (*store.Stores, error) {
 		DB:                    db,
 		Sessions:              NewSQLiteSessionStore(db),
 		Agents:                NewSQLiteAgentStore(db),
+		Users:                 NewSQLiteUserStore(db),
 		Providers:             NewSQLiteProviderStore(db, cfg.EncryptionKey),
 		Tracing:               NewSQLiteTracingStore(db),
 		ConfigSecrets:         NewSQLiteConfigSecretsStore(db, cfg.EncryptionKey),

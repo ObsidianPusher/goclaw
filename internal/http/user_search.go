@@ -11,7 +11,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
-// UserSearchResult is a unified result from contacts + tenant_users.
+// UserSearchResult is a unified result from contacts + tenant_users + global users.
 // ID is the user_id string (human-facing identifier). UUID is the tenant_user
 // primary key (only populated when Source == "tenant_user"); callers that need
 // to reference a tenant_user by foreign key (e.g. contact merge) must use UUID.
@@ -27,7 +27,7 @@ type UserSearchResult struct {
 	Role               *string `json:"role,omitempty"`
 }
 
-// handleSearchUsers returns unified results from channel_contacts + tenant_users.
+// handleSearchUsers returns unified results from channel_contacts + tenant_users + users.
 // GET /v1/users/search?q=&limit=30&peer_kind=
 // Empty q → return most recent. With q → ILIKE search across both tables.
 func (h *ChannelInstancesHandler) handleSearchUsers(w http.ResponseWriter, r *http.Request) {
@@ -46,8 +46,8 @@ func (h *ChannelInstancesHandler) handleSearchUsers(w http.ResponseWriter, r *ht
 	var results []UserSearchResult
 	mergedUserIDs := make(map[string]bool) // for deduplication between contacts and tenant_users
 
-	// 1. Search channel_contacts (skip if source=tenant_user)
-	if h.contactStore != nil && source != "tenant_user" {
+	// 1. Search channel_contacts (only when source is empty or contact-specific)
+	if h.contactStore != nil && source != "tenant_user" && source != "user" {
 		opts := store.ContactListOpts{
 			Search:   q,
 			PeerKind: peerKind,
@@ -76,8 +76,30 @@ func (h *ChannelInstancesHandler) handleSearchUsers(w http.ResponseWriter, r *ht
 		}
 	}
 
-	// 2. Search tenant_users (skip if source=contact)
-	if h.tenantStore != nil && tid != uuid.Nil && source != "contact" {
+	// 2. Search global users (only when source=user or when no source filter is set).
+	if h.userStore != nil && (source == "user" || source == "") {
+		users, err := h.userStore.ListUsers(ctx, q, limit, 0)
+		if err != nil {
+			slog.Warn("user_search.users", "error", err)
+		}
+		for _, u := range users {
+			if mergedUserIDs[u.UserID] {
+				continue
+			}
+			if len(results) >= limit {
+				break
+			}
+			results = append(results, UserSearchResult{
+				ID:          u.UserID,
+				DisplayName: u.DisplayName,
+				Username:    u.Email,
+				Source:      "user",
+			})
+		}
+	}
+
+	// 3. Search tenant_users (only when source is empty or tenant-user-specific).
+	if h.tenantStore != nil && tid != uuid.Nil && source != "contact" && source != "user" {
 		users, err := h.tenantStore.ListUsers(ctx, tid)
 		if err != nil {
 			slog.Warn("user_search.tenant_users", "error", err)

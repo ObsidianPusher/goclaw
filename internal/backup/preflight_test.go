@@ -21,8 +21,8 @@ func TestFormatBytes(t *testing.T) {
 		{"340 MB", 340 * (1 << 20), "340.0 MB"},
 		{"1 GB", 1 << 30, "1.0 GB"},
 		{"15 GB", 15 * (1 << 30), "15.0 GB"},
-		{"1.5 MB (computed)", 1572864, "1.5 MB"},     // 1.5 * 1048576
-		{"2.3 GB (computed)", 2469493248, "2.3 GB"},  // 2.3 * 1073741824
+		{"1.5 MB (computed)", 1572864, "1.5 MB"},    // 1.5 * 1048576
+		{"2.3 GB (computed)", 2469493248, "2.3 GB"}, // 2.3 * 1073741824
 	}
 
 	for _, tc := range tests {
@@ -208,7 +208,7 @@ func TestCollectWarnings_IncludesDetailAndHint(t *testing.T) {
 	checks := []PreflightCheck{
 		{Name: "ok_check", Status: "ok", Detail: "all good"},
 		{Name: "warn_check", Status: "warning", Detail: "degraded service", Hint: "do X to recover"},
-		{Name: "missing_check", Status: "missing", Detail: "pg_dump 17 cannot dump PostgreSQL 18 server", Hint: "Install postgresql18-client"},
+		{Name: "missing_check", Status: "missing", Detail: "sqlite backup file is unavailable", Hint: "check database path and file permissions"},
 		{Name: "ok_with_hint", Status: "ok", Detail: "informational", Hint: "optional tune-up"},
 	}
 
@@ -225,8 +225,8 @@ func TestCollectWarnings_IncludesDetailAndHint(t *testing.T) {
 	want := []string{
 		"degraded service",
 		"do X to recover",
-		"pg_dump 17 cannot dump PostgreSQL 18 server",
-		"Install postgresql18-client",
+		"sqlite backup file is unavailable",
+		"check database path and file permissions",
 		"optional tune-up",
 	}
 	if len(warnings) != len(want) {
@@ -245,12 +245,12 @@ func TestFormatBytes_EdgeCases(t *testing.T) {
 		b int64
 		// Just verify it doesn't panic and returns a string
 	}{
-		{1 << 30},       // 1 GB exact
-		{1<<30 - 1},     // Just below 1 GB
-		{1<<30 + 1},     // Just above 1 GB
-		{1 << 40},       // 1 TB (should still use GB)
-		{-1},            // Negative (edge case)
-		{1<<63 - 1},     // Max int64
+		{1 << 30},   // 1 GB exact
+		{1<<30 - 1}, // Just below 1 GB
+		{1<<30 + 1}, // Just above 1 GB
+		{1 << 40},   // 1 TB (should still use GB)
+		{-1},        // Negative (edge case)
+		{1<<63 - 1}, // Max int64
 	}
 
 	for _, tc := range tests {

@@ -12,6 +12,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
+	"github.com/google/uuid"
 )
 
 // runViaPipeline delegates a run to the v3 pipeline.
@@ -160,18 +161,19 @@ func (l *Loop) buildPipelineDeps(req *RunRequest, bridgeRS *runState) pipeline.P
 			if req.InjectCh == nil {
 				return nil
 			}
-			var msgs []providers.Message
-			for {
-				select {
-				case injected := <-req.InjectCh:
-					msgs = append(msgs, providers.Message{
-						Role:    "user",
-						Content: injected.Content,
-					})
-				default:
-					return msgs
-				}
+			forLLM, forSession := l.drainInjectChannel(req.InjectCh, cb.emitRun)
+			persistCtx := context.Background()
+			if l.tenantID != uuid.Nil {
+				persistCtx = store.WithTenantID(persistCtx, l.tenantID)
 			}
+			if req.UserID != "" {
+				persistCtx = store.WithUserID(persistCtx, req.UserID)
+			}
+			persistCtx = store.WithAgentID(persistCtx, l.agentUUID)
+			for _, msg := range forSession {
+				l.sessions.AddMessage(persistCtx, req.SessionKey, msg)
+			}
+			return forLLM
 		},
 
 		// Checkpoint + Finalize

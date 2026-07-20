@@ -79,7 +79,7 @@ func (s *SQLiteMCPServerStore) GetServer(ctx context.Context, id uuid.UUID) (*st
 		qArgs = append(qArgs, tenantID)
 	}
 	var row mcpServerRow
-	if err := pkgSqlxDB.GetContext(ctx, &row, q, qArgs...); err != nil {
+	if err := sqlxDBFor(s.db).GetContext(ctx, &row, q, qArgs...); err != nil {
 		return nil, err
 	}
 	srv := row.toMCPServerData()
@@ -99,7 +99,7 @@ func (s *SQLiteMCPServerStore) GetServerByName(ctx context.Context, name string)
 		qArgs = append(qArgs, tenantID)
 	}
 	var row mcpServerRow
-	if err := pkgSqlxDB.GetContext(ctx, &row, q, qArgs...); err != nil {
+	if err := sqlxDBFor(s.db).GetContext(ctx, &row, q, qArgs...); err != nil {
 		return nil, err
 	}
 	srv := row.toMCPServerData()
@@ -134,7 +134,7 @@ func (s *SQLiteMCPServerStore) ListServers(ctx context.Context) ([]store.MCPServ
 	q += ` ORDER BY name`
 
 	var rows []mcpServerRow
-	if err := pkgSqlxDB.SelectContext(ctx, &rows, q, qArgs...); err != nil {
+	if err := sqlxDBFor(s.db).SelectContext(ctx, &rows, q, qArgs...); err != nil {
 		return nil, err
 	}
 	result := make([]store.MCPServerData, 0, len(rows))

@@ -48,23 +48,28 @@ describe("HttpClient", () => {
 
   it("fails fast when request times out", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
-      new Promise((_resolve, reject) => {
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      const promise = new Promise((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => {
           reject(new DOMException("timeout", "AbortError"));
         });
-      }),
-    );
+      });
+      void promise.catch(() => undefined);
+      return promise;
+    });
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
 
     const client = createClient();
     const promise = client.get("/v1/hang");
-    await vi.advanceTimersByTimeAsync(30_001);
-
-    await expect(promise).rejects.toMatchObject({
+    const assertion = expect(promise).rejects.toMatchObject({
       code: "NETWORK_TIMEOUT",
     });
-    vi.useRealTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(30_001);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps non-timeout fetch failures to a network error", async () => {
@@ -76,6 +81,58 @@ describe("HttpClient", () => {
     await expect(client.get("/v1/fail")).rejects.toMatchObject({
       code: "NETWORK_ERROR",
     });
+  });
+
+  it("retries transient GET failures before succeeding", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+
+    const client = createClient();
+    try {
+      const promise = client.get<{ ok: boolean }>("/v1/retry");
+      await vi.advanceTimersByTimeAsync(301);
+      const result = await promise;
+
+      expect(result).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries retryable GET status codes before succeeding", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503, statusText: "Service Unavailable" }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+
+    const client = createClient();
+    try {
+      const promise = client.get<{ ok: boolean }>("/v1/retry-status");
+      await vi.advanceTimersByTimeAsync(301);
+      const result = await promise;
+
+      expect(result).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps external aborts as abort errors", async () => {

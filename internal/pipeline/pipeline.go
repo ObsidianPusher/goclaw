@@ -85,6 +85,19 @@ func (p *Pipeline) Run(ctx context.Context, state *RunState) (*RunResult, error)
 			}
 		}
 
+		if state.ExitCode == BreakLoop &&
+			state.Observe.InjectedMessages > 0 &&
+			state.Think.LastResponse != nil &&
+			len(state.Think.LastResponse.ToolCalls) == 0 {
+			// A user follow-up arrived while the model was wrapping up a final answer.
+			// Continue with another iteration so the injected message is actually handled
+			// instead of being flushed to history and left unanswered.
+			state.ExitCode = Continue
+			state.Observe.FinalContent = ""
+			state.Observe.FinalThinking = ""
+			continue
+		}
+
 		if state.ExitCode == AbortRun || state.ExitCode == BreakLoop {
 			break
 		}

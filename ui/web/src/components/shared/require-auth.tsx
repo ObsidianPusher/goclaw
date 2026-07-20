@@ -17,13 +17,13 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
     return <Navigate to={ROUTES.LOGIN} state={{ from: location }} replace />;
   }
 
-  // Connected but no tenant selected — show tenant selector
-  // (only gate after WS is connected and tenants have loaded)
-  if (connected && !tenantSelected && availableTenants.length > 0) {
+  // Connected but no tenant selected — only show selector when user has
+  // multiple tenants. Single-tenant users should flow through directly.
+  if (connected && !tenantSelected && availableTenants.length > 1) {
     return <Navigate to={ROUTES.SELECT_TENANT} state={{ from: location }} replace />;
   }
 
-  // Connected, no tenants, not owner — blocked
+  // Connected, no tenants, not owner — blocked.
   if (connected && !tenantSelected && availableTenants.length === 0 && !isOwner) {
     return <Navigate to={ROUTES.SELECT_TENANT} replace />;
   }

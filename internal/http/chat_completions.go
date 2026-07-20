@@ -52,6 +52,17 @@ type chatCompletionsRequest struct {
 	User     string        `json:"user,omitempty"`
 }
 
+func resolveOpenAIUserID(reqUser string) string {
+	userID := reqUser
+	if userID == "" {
+		userID = "system"
+	}
+	if err := store.ValidateUserID(userID); err != nil {
+		return "system"
+	}
+	return userID
+}
+
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -131,9 +142,8 @@ func (h *ChatCompletionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 
 	agentID := extractAgentID(r, req.Model)
 	userID := store.UserIDFromContext(r.Context()) // resolved by enrichContext (respects API key owner binding)
-	if h.isManaged && userID == "" {
-		http.Error(w, fmt.Sprintf(`{"error":{"message":"%s"}}`, i18n.T(locale, i18n.MsgUserIDHeader)), http.StatusBadRequest)
-		return
+	if userID == "" {
+		userID = resolveOpenAIUserID(req.User)
 	}
 
 	loop, err := h.agents.Get(r.Context(), agentID)

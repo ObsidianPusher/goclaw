@@ -9,7 +9,6 @@ import {
   Radar,
   Terminal,
   Settings,
-  ShieldCheck,
   Package,
   Blocks,
   Plug,
@@ -22,7 +21,7 @@ import {
   Contact,
   KeyRound,
   Building2,
-  Briefcase,
+  UserCircle2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarGroup } from "./sidebar-group";
@@ -116,6 +115,7 @@ export function Sidebar({ collapsed, onNavItemClick }: SidebarProps) {
           {isOwner && (
             <SidebarItem to={ROUTES.TENANTS} icon={Building2} label={t("nav.tenants")} collapsed={collapsed} />
           )}
+          <SidebarItem to={ROUTES.USERS} icon={UserCircle2} label={t("nav.users", "用户")} collapsed={collapsed} />
           <SidebarItem to={ROUTES.PROVIDERS} icon={Cpu} label={t("nav.providers")} collapsed={collapsed} />
           <SidebarItem to={ROUTES.CLI_CREDENTIALS} icon={KeyRound} label={t("nav.cliCredentials")} collapsed={collapsed} />
           <SidebarItem to={ROUTES.API_KEYS} icon={KeyRound} label={t("nav.apiKeys")} collapsed={collapsed} />
@@ -123,8 +123,6 @@ export function Sidebar({ collapsed, onNavItemClick }: SidebarProps) {
           {isOwner && (
             <SidebarItem to={ROUTES.CONFIG} icon={Settings} label={t("nav.config")} collapsed={collapsed} />
           )}
-          <SidebarItem to={ROUTES.APPROVALS} icon={ShieldCheck} label={t("nav.approvals")} collapsed={collapsed} />
-          <SidebarItem to={ROUTES.OPERATIONS} icon={Briefcase} label={t("nav.operations", "运维")} collapsed={collapsed} />
         </SidebarGroup>
         )}
       </nav>

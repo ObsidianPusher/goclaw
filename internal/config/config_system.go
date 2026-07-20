@@ -44,6 +44,8 @@ func (c *Config) ApplySystemConfigs(configs map[string]string) {
 	boolean("gateway.tool_status", &c.Gateway.ToolStatus)
 	integer("gateway.task_recovery_interval_sec", &c.Gateway.TaskRecoveryIntervalSec)
 	integer("runtime.memory_limit_mb", &c.Runtime.MemoryLimitMB)
+	str("backup.output_dir", &c.Backup.OutputDir)
+	integer("backup.interval_minutes", &c.Backup.IntervalMinutes)
 
 	// Background workers (vault enrichment, consolidation)
 	str("background.provider", &c.Gateway.BackgroundProvider)

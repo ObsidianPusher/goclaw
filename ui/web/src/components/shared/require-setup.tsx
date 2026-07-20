@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { WifiOff, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -39,9 +39,18 @@ export function RequireSetup({ children }: { children: React.ReactNode }) {
   const { needsSetup, loading } = useBootstrapStatus();
   const connected = useAuthStore((s) => s.connected);
   const [timedOut, setTimedOut] = useState(false);
+  const hasConnectedOnceRef = useRef(false);
 
   useEffect(() => {
     if (connected) {
+      hasConnectedOnceRef.current = true;
+      setTimedOut(false);
+      return;
+    }
+    // Cold start should stay on the neutral loader instead of flipping to a
+    // hard "server unreachable" screen before the initial websocket handshake
+    // has had a chance to complete.
+    if (!hasConnectedOnceRef.current) {
       setTimedOut(false);
       return;
     }

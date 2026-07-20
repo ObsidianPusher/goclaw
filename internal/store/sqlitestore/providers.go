@@ -82,7 +82,7 @@ func (s *SQLiteProviderStore) GetProvider(ctx context.Context, id uuid.UUID) (*s
 	}
 	var row providerRow
 	args := append([]any{id}, tArgs...)
-	err = pkgSqlxDB.GetContext(ctx, &row,
+	err = sqlxDBFor(s.db).GetContext(ctx, &row,
 		`SELECT `+providerSelectCols+` FROM llm_providers WHERE id = ?`+tClause,
 		args...,
 	)
@@ -101,7 +101,7 @@ func (s *SQLiteProviderStore) GetProviderByName(ctx context.Context, name string
 	}
 	var row providerRow
 	args := append([]any{name}, tArgs...)
-	err = pkgSqlxDB.GetContext(ctx, &row,
+	err = sqlxDBFor(s.db).GetContext(ctx, &row,
 		`SELECT `+providerSelectCols+` FROM llm_providers WHERE name = ?`+tClause,
 		args...,
 	)
@@ -119,7 +119,7 @@ func (s *SQLiteProviderStore) ListProviders(ctx context.Context) ([]store.LLMPro
 		return nil, err
 	}
 	var rows []providerRow
-	err = pkgSqlxDB.SelectContext(ctx, &rows,
+	err = sqlxDBFor(s.db).SelectContext(ctx, &rows,
 		`SELECT `+providerSelectCols+` FROM llm_providers WHERE true`+tClause+` ORDER BY name`,
 		tArgs...,
 	)
@@ -132,7 +132,7 @@ func (s *SQLiteProviderStore) ListProviders(ctx context.Context) ([]store.LLMPro
 // ListAllProviders returns all providers across all tenants. Server-internal only.
 func (s *SQLiteProviderStore) ListAllProviders(ctx context.Context) ([]store.LLMProviderData, error) {
 	var rows []providerRow
-	err := pkgSqlxDB.SelectContext(ctx, &rows,
+	err := sqlxDBFor(s.db).SelectContext(ctx, &rows,
 		`SELECT `+providerSelectCols+` FROM llm_providers ORDER BY name`,
 	)
 	if err != nil {
@@ -195,4 +195,3 @@ func (s *SQLiteProviderStore) convertAndDecryptProviders(rows []providerRow) []s
 	}
 	return result
 }
-

@@ -48,13 +48,16 @@ export function ConfirmDeleteDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        mobileMode="card"
+        className="max-w-[min(92vw,32rem)] gap-5 rounded-t-3xl max-sm:p-4"
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription className="leading-6">{description}</DialogDescription>
         </DialogHeader>
-        <div className="py-2">
-          <p className="mb-2 text-sm text-muted-foreground">
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
             {t("typeToConfirmPrefix")} <span className="font-semibold text-foreground">{confirmationTarget}</span> {t("typeToConfirmSuffix")}
           </p>
           <Input
@@ -62,16 +65,18 @@ export function ConfirmDeleteDialog({
             onChange={(e) => setInputValue(e.target.value)}
             placeholder={confirmationTarget}
             autoFocus
+            className="h-11"
           />
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading} className="h-11 min-w-24">
             {t("cancel")}
           </Button>
           <Button
             variant="destructive"
             onClick={onConfirm}
             disabled={!isMatch || loading}
+            className="h-11 min-w-24"
           >
             {loading ? "..." : (confirmLabel ?? t("delete"))}
           </Button>

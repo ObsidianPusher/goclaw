@@ -169,5 +169,5 @@ func (w *Watcher) flush() {
 	w.mu.Unlock()
 
 	w.loader.BumpVersion()
-	slog.Info("skills changed, version bumped", "version", w.loader.Version())
+	slog.Debug("skills changed, version bumped", "version", w.loader.Version())
 }

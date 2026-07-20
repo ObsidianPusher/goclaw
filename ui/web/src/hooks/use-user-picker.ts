@@ -4,14 +4,14 @@ import { useHttp } from "@/hooks/use-ws";
 import { queryKeys } from "@/lib/query-keys";
 import type { ComboboxOption } from "@/components/ui/combobox";
 
-/** Unified search result from contacts + tenant_users. */
+/** Unified search result from contacts + tenant_users + global users. */
 export interface UserPickerItem {
   id: string;
   /** Tenant_user primary key (UUID). Only present when source === "tenant_user". */
   uuid?: string;
   display_name?: string;
   username?: string;
-  source: "contact" | "tenant_user";
+  source: "contact" | "tenant_user" | "user";
   channel_type?: string;
   peer_kind?: string;
   merged_tenant_user_id?: string;
@@ -19,14 +19,14 @@ export interface UserPickerItem {
 }
 
 /**
- * Unified user picker hook — searches both channel_contacts and tenant_users.
+ * Unified user picker hook — searches contacts, tenant_users, and global users.
  * - Empty search: returns 30 most recent
  * - With search: debounced server-side ILIKE search
  * - Deduplicates merged contacts (shows tenant_user badge instead)
  */
 /**
- * @param source - Filter by source: "contact" | "tenant_user" | undefined (both).
- *   Use "tenant_user" for merge dialog / add tenant user (contacts excluded).
+ * @param source - Filter by source: "contact" | "tenant_user" | "user" | undefined (all).
+ *   Use "tenant_user" for merge dialog, "user" for tenant member search, contacts excluded.
  * @param valueMode - "user_id" (default) or "uuid". When "uuid", the combobox
  *   commits the tenant_user primary key instead of the user_id string. Only
  *   callers forwarding the value as a tenant_user foreign key (contact merge)
@@ -35,7 +35,7 @@ export interface UserPickerItem {
 export function useUserPicker(
   search: string,
   peerKind?: string,
-  source?: "contact" | "tenant_user",
+  source?: "contact" | "tenant_user" | "user",
   valueMode?: "user_id" | "uuid",
 ) {
   const http = useHttp();
@@ -73,6 +73,7 @@ export function useUserPicker(
       if (r.username) parts.push(`@${r.username}`);
       parts.push(`(${r.id})`);
       if (r.source === "contact" && r.channel_type) parts.push(`[${r.channel_type}]`);
+      if (r.source === "user") parts.push("[user]");
       if (r.source === "tenant_user") parts.push("[tenant]");
       if (r.merged_tenant_user_id) parts.push(`→ ${r.merged_tenant_user_id}`);
       const value = valueMode === "uuid" && r.source === "tenant_user" && r.uuid ? r.uuid : r.id;

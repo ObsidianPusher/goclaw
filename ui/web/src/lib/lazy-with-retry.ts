@@ -1,4 +1,5 @@
 import { lazy } from "react";
+import type { ComponentType } from "react";
 import { getSessionStorage } from "@/lib/browser";
 
 const CHUNK_RELOAD_KEY_PREFIX = "chunk-failed-reload";
@@ -31,7 +32,7 @@ function isChunkLoadFailure(error: unknown): boolean {
  * - sessionStorage guard prevents infinite reload loops per route
  */
 export function lazyWithRetry(
-  importFn: () => Promise<{ default: React.ComponentType }>,
+  importFn: () => Promise<{ default: ComponentType<any> }>,
 ) {
   return lazy(async () => {
     try {

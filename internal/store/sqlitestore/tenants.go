@@ -62,7 +62,7 @@ const tenantSelectCols = `id, name, slug, status, settings, created_at, updated_
 
 func (s *SQLiteTenantStore) GetTenant(ctx context.Context, id uuid.UUID) (*store.TenantData, error) {
 	var row tenantRow
-	err := pkgSqlxDB.GetContext(ctx, &row,
+	err := sqlxDBFor(s.db).GetContext(ctx, &row,
 		`SELECT `+tenantSelectCols+` FROM tenants WHERE id = ? AND deleted_at IS NULL`, id)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (s *SQLiteTenantStore) GetTenant(ctx context.Context, id uuid.UUID) (*store
 
 func (s *SQLiteTenantStore) GetTenantBySlug(ctx context.Context, slug string) (*store.TenantData, error) {
 	var row tenantRow
-	err := pkgSqlxDB.GetContext(ctx, &row,
+	err := sqlxDBFor(s.db).GetContext(ctx, &row,
 		`SELECT `+tenantSelectCols+` FROM tenants WHERE slug = ? AND deleted_at IS NULL`, slug)
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func (s *SQLiteTenantStore) GetTenantBySlug(ctx context.Context, slug string) (*
 
 func (s *SQLiteTenantStore) ListTenants(ctx context.Context) ([]store.TenantData, error) {
 	var rows []tenantRow
-	err := pkgSqlxDB.SelectContext(ctx, &rows,
+	err := sqlxDBFor(s.db).SelectContext(ctx, &rows,
 		`SELECT `+tenantSelectCols+` FROM tenants WHERE deleted_at IS NULL ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (s *SQLiteTenantStore) GetTenantsByIDs(ctx context.Context, ids []uuid.UUID
 		}
 		q := `SELECT ` + tenantSelectCols + ` FROM tenants WHERE deleted_at IS NULL AND id IN (` + strings.Join(ph, ",") + `)`
 		var rows []tenantRow
-		if err := pkgSqlxDB.SelectContext(ctx, &rows, q, args...); err != nil {
+		if err := sqlxDBFor(s.db).SelectContext(ctx, &rows, q, args...); err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
@@ -176,8 +176,8 @@ func (s *SQLiteTenantStore) AddUser(ctx context.Context, tenantID uuid.UUID, use
 
 func (s *SQLiteTenantStore) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]store.TenantUserData, error) {
 	var rows []tenantUserRow
-	err := pkgSqlxDB.SelectContext(ctx, &rows,
-		`SELECT tu.`+tenantUserSelectCols+`
+	err := sqlxDBFor(s.db).SelectContext(ctx, &rows,
+		`SELECT `+tenantUserSelectColsQualified+`
 		 FROM tenant_users tu
 		 JOIN tenants t ON t.id = tu.tenant_id
 		 WHERE tu.tenant_id = ? AND t.deleted_at IS NULL
@@ -210,9 +210,11 @@ func (s *SQLiteTenantStore) GetUserRole(ctx context.Context, tenantID uuid.UUID,
 
 const tenantUserSelectCols = `id, tenant_id, user_id, display_name, role, metadata, created_at, updated_at`
 
+var tenantUserSelectColsQualified = qualifySelectCols("tu", tenantUserSelectCols)
+
 func (s *SQLiteTenantStore) GetTenantUser(ctx context.Context, id uuid.UUID) (*store.TenantUserData, error) {
 	var row tenantUserRow
-	err := pkgSqlxDB.GetContext(ctx, &row,
+	err := sqlxDBFor(s.db).GetContext(ctx, &row,
 		`SELECT `+tenantUserSelectCols+` FROM tenant_users WHERE id = ?`, id)
 	if err != nil {
 		return nil, err
@@ -248,8 +250,8 @@ func (s *SQLiteTenantStore) CreateTenantUserReturning(ctx context.Context, tenan
 
 func (s *SQLiteTenantStore) ListUserTenants(ctx context.Context, userID string) ([]store.TenantUserData, error) {
 	var rows []tenantUserRow
-	err := pkgSqlxDB.SelectContext(ctx, &rows,
-		`SELECT tu.`+tenantUserSelectCols+`
+	err := sqlxDBFor(s.db).SelectContext(ctx, &rows,
+		`SELECT `+tenantUserSelectColsQualified+`
 		 FROM tenant_users tu
 		 JOIN tenants t ON t.id = tu.tenant_id
 		 WHERE tu.user_id = ? AND t.deleted_at IS NULL
@@ -290,4 +292,12 @@ func convertTenantUserRows(rows []tenantUserRow) []store.TenantUserData {
 		result = append(result, r.toTenantUserData())
 	}
 	return result
+}
+
+func qualifySelectCols(alias, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, part := range parts {
+		parts[i] = alias + "." + strings.TrimSpace(part)
+	}
+	return strings.Join(parts, ", ")
 }

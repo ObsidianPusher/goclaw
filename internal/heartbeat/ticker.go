@@ -255,7 +255,7 @@ func (t *Ticker) runOne(ctx context.Context, hb store.AgentHeartbeat) {
 		if provData, err := t.providerStore.GetProvider(ctx, *hb.ProviderID); err == nil {
 			if prov, err := t.providerReg.GetForTenant(ag.TenantID, provData.Name); err == nil {
 				providerOverride = prov
-				slog.Info("heartbeat.provider_override",
+				slog.Debug("heartbeat.provider_override",
 					"agent", agentKey, "provider", provData.Name)
 			} else {
 				slog.Warn("heartbeat.provider_not_in_registry",

@@ -53,12 +53,18 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayTransparent = false,
+  mobileMode = "sheet",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   overlayTransparent?: boolean
+  mobileMode?: "sheet" | "card"
 }) {
   const { t } = useTranslation("common")
+  const mobileClass =
+    mobileMode === "card"
+      ? "max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-3 max-sm:max-h-[calc(100dvh-1.5rem)] max-sm:rounded-3xl max-sm:border max-sm:shadow-2xl max-sm:overflow-y-auto max-sm:touch-scroll max-sm:safe-bottom max-sm:pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
+      : "max-sm:inset-0 max-sm:min-h-dvh max-sm:max-h-dvh max-sm:overflow-y-auto max-sm:safe-bottom max-sm:touch-scroll";
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay style={overlayTransparent ? { background: "rgba(0,0,0,0.15)" } : undefined} />
@@ -67,7 +73,7 @@ function DialogContent({
         className={cn(
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed z-50 grid w-full gap-4 border p-4 shadow-lg duration-200 outline-none",
           "sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95 sm:top-[50%] sm:left-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-lg sm:rounded-lg sm:p-6",
-          "max-sm:inset-0 max-sm:min-h-dvh max-sm:max-h-dvh max-sm:overflow-y-auto max-sm:safe-bottom max-sm:touch-scroll max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4",
+          mobileClass,
           className
         )}
         {...props}

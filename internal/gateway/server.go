@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -339,6 +340,23 @@ func (s *Server) Start(ctx context.Context) error {
 		s.httpServer.Shutdown(shutdownCtx)
 	}()
 
+	certFile := strings.TrimSpace(s.cfg.Gateway.CertFile)
+	keyFile := strings.TrimSpace(s.cfg.Gateway.KeyFile)
+	if certFile != "" && keyFile != "" {
+		if _, err := os.Stat(certFile); err == nil {
+			if _, err := os.Stat(keyFile); err == nil {
+				slog.Info("gateway tls enabled", "cert_file", certFile, "key_file", keyFile)
+				if err := s.httpServer.ListenAndServeTLS(certFile, keyFile); !errors.Is(err, http.ErrServerClosed) {
+					return fmt.Errorf("gateway server tls: %w", err)
+				}
+				return nil
+			}
+			slog.Warn("gateway tls key file missing, falling back to http", "key_file", keyFile)
+		} else {
+			slog.Warn("gateway tls cert file missing, falling back to http", "cert_file", certFile)
+		}
+	}
+
 	if err := s.httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("gateway server: %w", err)
 	}
@@ -483,6 +501,11 @@ func (s *Server) SetAPIKeysHandler(h *httpapi.APIKeysHandler) {
 
 // SetTenantsHandler sets the tenant management handler.
 func (s *Server) SetTenantsHandler(h *httpapi.TenantsHandler) {
+	s.handlers = append(s.handlers, h)
+}
+
+// SetUsersHandler sets the user management handler.
+func (s *Server) SetUsersHandler(h *httpapi.UsersHandler) {
 	s.handlers = append(s.handlers, h)
 }
 

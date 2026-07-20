@@ -11,6 +11,8 @@
   "deleteQuestionDescription": "确认删除这条提问及其对应回复？",
   "deleteQuestionBusy": "当前回答进行中，请等待回答结束后再编辑或删除提问。",
   "sessionMutationBusy": "当前回答进行中，请等待回答结束后再切换、删除或新建对话。",
+  "followUpQueuedTitle": "已追加到当前执行",
+  "followUpQueuedDescription": "当前任务仍在运行，你的新消息已作为补充指令加入本轮执行，请稍候查看后续回复。",
   "forwardedFrom": "转发自",
   "media": {
     "animation": "动画",

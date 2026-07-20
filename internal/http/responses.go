@@ -120,7 +120,6 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Inject tenant, role, user, and locale into context for downstream stores/tools.
 	r = r.WithContext(enrichContext(r.Context(), r, auth))
-	locale := extractLocale(r)
 
 	// Limit request body size to prevent DoS
 	const maxRequestBodySize = 1 << 20 // 1MB

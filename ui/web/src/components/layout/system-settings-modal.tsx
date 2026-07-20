@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Settings2, Loader2, Save, Info, ExternalLink, Network, Cog } from "lucide-react";
+import { Settings2, Loader2, Save, Info, ExternalLink, Network, Cog, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
   const [toolStatus, setToolStatus] = useState(true);
   const [blockReply, setBlockReply] = useState(false);
   const [intentClassify, setIntentClassify] = useState(true);
+  const [backupOutputDir, setBackupOutputDir] = useState("");
+  const [backupIntervalMinutes, setBackupIntervalMinutes] = useState("");
 
   // Compaction
   const [compProvider, setCompProvider] = useState("");
@@ -57,6 +59,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
     const s: InitState = {
       toolStatus: parseBool(configs["gateway.tool_status"], true), blockReply: parseBool(configs["gateway.block_reply"], false),
       intentClassify: parseBool(configs["gateway.intent_classify"], true),
+      backupOutputDir: configs["backup.output_dir"] ?? "",
+      backupIntervalMinutes: configs["backup.interval_minutes"] ?? "",
       compProvider: configs["compaction.provider"] ?? "", compModel: configs["compaction.model"] ?? "",
       compThreshold: configs["compaction.threshold"] ?? "", compKeepRecent: configs["compaction.keep_recent"] ?? "",
       compMaxTokens: configs["compaction.max_tokens"] ?? "",
@@ -66,6 +70,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
     };
     setInit(s);
     setToolStatus(s.toolStatus); setBlockReply(s.blockReply); setIntentClassify(s.intentClassify);
+    setBackupOutputDir(s.backupOutputDir); setBackupIntervalMinutes(s.backupIntervalMinutes);
     setCompProvider(s.compProvider); setCompModel(s.compModel); setCompThreshold(s.compThreshold); setCompKeepRecent(s.compKeepRecent); setCompMaxTokens(s.compMaxTokens);
     setKgProvider(s.kgProvider); setKgModel(s.kgModel); setKgMinConfidence(s.kgMinConfidence);
     setBgProvider(s.bgProvider); setBgModel(s.bgModel);
@@ -93,6 +98,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       if (toolStatus !== init.toolStatus) updates["gateway.tool_status"] = String(toolStatus);
       if (blockReply !== init.blockReply) updates["gateway.block_reply"] = String(blockReply);
       if (intentClassify !== init.intentClassify) updates["gateway.intent_classify"] = String(intentClassify);
+      if (backupOutputDir !== init.backupOutputDir) updates["backup.output_dir"] = backupOutputDir;
+      if (backupIntervalMinutes !== init.backupIntervalMinutes) updates["backup.interval_minutes"] = backupIntervalMinutes;
       if (compProvider !== init.compProvider) updates["compaction.provider"] = compProvider;
       if (compModel !== init.compModel) updates["compaction.model"] = compModel;
       if (compThreshold !== init.compThreshold) updates["compaction.threshold"] = compThreshold;
@@ -165,6 +172,42 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
             </Card>
 
             <FeatureSwitchGroup title={t("ux.title")} description={t("ux.description")} items={uxItems} />
+
+            <Card className="border-amber-200 dark:border-amber-800">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ShieldCheck className="h-4 w-4 text-amber-500" />
+                  {t("backup.title", { defaultValue: "系统备份" })}
+                </CardTitle>
+                <CardDescription>{t("backup.description", { defaultValue: "配置系统备份目录与自动执行间隔。" })}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-0">
+                <div className="space-y-1.5">
+                  <Label htmlFor="backupOutputDir" className="text-xs">{t("backup.outputDir", { defaultValue: "备份输出目录" })}</Label>
+                  <Input
+                    id="backupOutputDir"
+                    value={backupOutputDir}
+                    onChange={(e) => setBackupOutputDir(e.target.value)}
+                    placeholder={t("backup.outputDirPlaceholder", { defaultValue: "./data/backups" })}
+                    className="text-base md:text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="backupIntervalMinutes" className="text-xs">{t("backup.intervalMinutes", { defaultValue: "自动备份间隔（分钟）" })}</Label>
+                  <Input
+                    id="backupIntervalMinutes"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={backupIntervalMinutes}
+                    onChange={(e) => setBackupIntervalMinutes(e.target.value)}
+                    placeholder="0"
+                    className="max-w-[180px] text-base md:text-sm"
+                  />
+                  <p className="text-xs text-muted-foreground">{t("backup.intervalHint", { defaultValue: "0 表示关闭自动备份" })}</p>
+                </div>
+              </CardContent>
+            </Card>
 
             <SystemSettingsCompactionCard
               compProvider={compProvider} setCompProvider={setCompProvider}

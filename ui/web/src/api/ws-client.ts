@@ -221,7 +221,6 @@ export class WsClient {
         token: this.getToken(),
         user_id: this.getUserId(),
         sender_id: this.getSenderID(),
-        locale: resolveLocale(),
         locale: getInitialLanguage(),
         tenant_hint: getLocalStorage()?.getItem("goclaw:tenant_hint") || "",
         tenant_id: getLocalStorage()?.getItem("goclaw:tenant_id") || "",

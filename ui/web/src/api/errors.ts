@@ -29,7 +29,7 @@ export class ApiError extends Error {
 export async function parseApiError(res: Response): Promise<ApiError> {
   const fallbackMessage = res.statusText || `HTTP ${res.status}`;
   const payload = await res.json().catch(() => null) as
-    | { error?: string | { code?: string; message?: string }; code?: string; message?: string }
+    | { error?: string | { code?: string; message?: string; retryable?: boolean }; code?: string; message?: string; retryable?: boolean }
     | null;
 
   const nested = payload && typeof payload.error === "object" && payload.error !== null ? payload.error : null;
@@ -39,6 +39,16 @@ export async function parseApiError(res: Response): Promise<ApiError> {
     (payload && typeof payload.error === "string" ? payload.error : null) ??
     payload?.message ??
     fallbackMessage;
+  const retryable =
+    nested?.retryable ??
+    payload?.retryable ??
+    (
+      res.status === 408 ||
+      res.status === 429 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504
+    );
 
-  return new ApiError(code, message);
+  return new ApiError(code, message, undefined, retryable);
 }

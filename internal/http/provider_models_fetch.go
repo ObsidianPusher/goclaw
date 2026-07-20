@@ -7,9 +7,45 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
+
+var providerModelsHTTPClient = &http.Client{Timeout: 12 * time.Second}
+
+var providerModelsRetryConfig = providers.RetryConfig{
+	Attempts: 3,
+	MinDelay: 250 * time.Millisecond,
+	MaxDelay: 2 * time.Second,
+	Jitter:   0.1,
+}
+
+func doProviderModelsRequest(ctx context.Context, req *http.Request, target any) error {
+	resp, err := providers.RetryDo[*http.Response](ctx, providerModelsRetryConfig, func() (*http.Response, error) {
+		resp, err := providerModelsHTTPClient.Do(req.Clone(ctx))
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+			retryAfter := providers.ParseRetryAfter(resp.Header.Get("Retry-After"))
+			_ = resp.Body.Close()
+			return nil, &providers.HTTPError{Status: resp.StatusCode, Body: string(body), RetryAfter: retryAfter}
+		}
+		return resp, nil
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
+		return fmt.Errorf("failed to decode provider response: %w", err)
+	}
+	return nil
+}
 
 // fetchAnthropicModels calls the Anthropic models API.
 func fetchAnthropicModels(ctx context.Context, apiKey, apiBase string) ([]ModelInfo, error) {
@@ -24,25 +60,14 @@ func fetchAnthropicModels(ctx context.Context, apiKey, apiBase string) ([]ModelI
 	req.Header.Set("x-api-key", apiKey)
 	req.Header.Set("anthropic-version", "2023-06-01")
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("anthropic API returned %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		Data []struct {
 			ID          string `json:"id"`
 			DisplayName string `json:"display_name"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode anthropic response: %w", err)
+	if err := doProviderModelsRequest(ctx, req, &result); err != nil {
+		return nil, fmt.Errorf("anthropic API request failed: %w", err)
 	}
 
 	models := make([]ModelInfo, 0, len(result.Data))
@@ -60,25 +85,14 @@ func fetchGeminiModels(ctx context.Context, apiKey string) ([]ModelInfo, error) 
 		return nil, err
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("gemini API returned %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		Models []struct {
 			Name        string `json:"name"`        // e.g. "models/gemini-2.0-flash"
 			DisplayName string `json:"displayName"` // e.g. "Gemini 2.0 Flash"
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode gemini response: %w", err)
+	if err := doProviderModelsRequest(ctx, req, &result); err != nil {
+		return nil, fmt.Errorf("gemini API request failed: %w", err)
 	}
 
 	models := make([]ModelInfo, 0, len(result.Models))
@@ -98,25 +112,14 @@ func fetchOpenAIModels(ctx context.Context, apiBase, apiKey string) ([]ModelInfo
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("provider API returned %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		Data []struct {
 			ID      string `json:"id"`
 			OwnedBy string `json:"owned_by"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode provider response: %w", err)
+	if err := doProviderModelsRequest(ctx, req, &result); err != nil {
+		return nil, fmt.Errorf("provider API request failed: %w", err)
 	}
 
 	models := make([]ModelInfo, 0, len(result.Data))
@@ -143,17 +146,6 @@ func (h *ProvidersHandler) fetchOllamaModels(ctx context.Context, apiBase, apiKe
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("ollama /api/tags returned %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		Models []struct {
 			Name    string `json:"name"`
@@ -164,8 +156,8 @@ func (h *ProvidersHandler) fetchOllamaModels(ctx context.Context, apiBase, apiKe
 			} `json:"details"`
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode ollama response: %w", err)
+	if err := doProviderModelsRequest(ctx, req, &result); err != nil {
+		return nil, fmt.Errorf("ollama /api/tags request failed: %w", err)
 	}
 
 	models := make([]ModelInfo, 0, len(result.Models))

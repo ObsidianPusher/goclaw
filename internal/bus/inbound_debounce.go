@@ -119,7 +119,7 @@ func (d *InboundDebouncer) flushKey(key string) {
 	merged := mergeInboundMessages(msgs)
 
 	if len(msgs) > 1 {
-		slog.Info("inbound debounce: merged messages",
+		slog.Debug("inbound debounce: merged messages",
 			"key", key, "count", len(msgs),
 			"content_preview", truncateStr(merged.Content, 80))
 	}

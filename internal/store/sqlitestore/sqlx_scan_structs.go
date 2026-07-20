@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -75,6 +76,7 @@ type tenantRow struct {
 	Slug      string               `json:"slug" db:"slug"`
 	Status    string               `json:"status" db:"status"`
 	Settings  sqliteJSONRawMessage `json:"settings" db:"settings"`
+	DeletedAt *sqliteTime          `json:"deleted_at" db:"deleted_at"`
 	CreatedAt sqliteTime           `json:"created_at" db:"created_at"`
 	UpdatedAt sqliteTime           `json:"updated_at" db:"updated_at"`
 }
@@ -86,8 +88,35 @@ func (r *tenantRow) toTenantData() store.TenantData {
 		Slug:      r.Slug,
 		Status:    r.Status,
 		Settings:  json.RawMessage(r.Settings),
+		DeletedAt: sqliteTimePtrToTime(r.DeletedAt),
 		CreatedAt: r.CreatedAt.Time,
 		UpdatedAt: r.UpdatedAt.Time,
+	}
+}
+
+type userRow struct {
+	ID          uuid.UUID            `json:"id" db:"id"`
+	UserID      string               `json:"user_id" db:"user_id"`
+	DisplayName *string              `json:"display_name" db:"display_name"`
+	Email       *string              `json:"email" db:"email"`
+	Status      string               `json:"status" db:"status"`
+	Metadata    sqliteJSONRawMessage `json:"metadata" db:"metadata"`
+	DeletedAt   *sqliteTime          `json:"deleted_at" db:"deleted_at"`
+	CreatedAt   sqliteTime           `json:"created_at" db:"created_at"`
+	UpdatedAt   sqliteTime           `json:"updated_at" db:"updated_at"`
+}
+
+func (r *userRow) toUserData() store.UserData {
+	return store.UserData{
+		ID:          r.ID,
+		UserID:      r.UserID,
+		DisplayName: r.DisplayName,
+		Email:       r.Email,
+		Status:      r.Status,
+		Metadata:    json.RawMessage(r.Metadata),
+		DeletedAt:   sqliteTimePtrToTime(r.DeletedAt),
+		CreatedAt:   r.CreatedAt.Time,
+		UpdatedAt:   r.UpdatedAt.Time,
 	}
 }
 
@@ -114,6 +143,14 @@ func (r *tenantUserRow) toTenantUserData() store.TenantUserData {
 		CreatedAt:   r.CreatedAt.Time,
 		UpdatedAt:   r.UpdatedAt.Time,
 	}
+}
+
+func sqliteTimePtrToTime(v *sqliteTime) *time.Time {
+	if v == nil {
+		return nil
+	}
+	t := v.Time
+	return &t
 }
 
 // mcpServerRow is a scan struct for mcp_servers rows.

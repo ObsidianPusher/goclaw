@@ -32,8 +32,15 @@ export function AppLayout() {
   const connected = useAuthStore((s) => s.connected);
   const isMobile = useIsTablet();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const hasConnectedOnce = useRef(false);
   const isChatRoute = location.pathname === "/chat" || location.pathname.startsWith("/chat/");
   const prevPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    if (connected) {
+      hasConnectedOnce.current = true;
+    }
+  }, [connected]);
 
   useEffect(() => {
     // Close the drawer only after a real route change, never on open.
@@ -71,7 +78,7 @@ export function AppLayout() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar settingsOpen={settingsOpen} onSettingsOpenChange={setSettingsOpen} />
         <BackgroundErrorBanner settingsOpen={settingsOpen} onOpenSettings={() => setSettingsOpen(true)} />
-        {!connected && (
+        {hasConnectedOnce.current && !connected && (
           <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive safe-left safe-right">
             <WifiOff className="h-4 w-4 shrink-0" />
             <span className="break-anywhere">{t("disconnectedGateway")}</span>

@@ -34,6 +34,7 @@ import zhSessions from './locales/zh/sessions.json'
 import zhDesktop from './locales/zh/desktop.json'
 import zhChannels from './locales/zh/channels.json'
 import zhTts from './locales/zh/tts.json'
+import { getLocalStorage } from '../lib/browser'
 import { getInitialLanguage } from '../lib/constants'
 
 const STORAGE_KEY = 'goclaw:language'
@@ -62,7 +63,7 @@ i18n.use(initReactI18next).init({
 
 // Persist language on change
 i18n.on('languageChanged', (lng) => {
-  localStorage.setItem(STORAGE_KEY, lng)
+  getLocalStorage()?.setItem(STORAGE_KEY, lng)
   document.documentElement.lang = lng
 })
 

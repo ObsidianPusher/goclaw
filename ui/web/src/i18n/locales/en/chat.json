@@ -35,5 +35,7 @@
   },
   "imageGenDownloadName": "generated-{{timestamp}}.png",
   "deleteQuestionBusy": "A reply is still in progress. Please wait until it finishes before editing or deleting the prompt.",
-  "sessionMutationBusy": "A reply is still in progress. Please wait until it finishes before switching, deleting, or creating a chat."
+  "sessionMutationBusy": "A reply is still in progress. Please wait until it finishes before switching, deleting, or creating a chat.",
+  "followUpQueuedTitle": "Follow-up queued",
+  "followUpQueuedDescription": "The current task is still running. Your new message was appended to the active run and will be handled in the next step."
 }

@@ -5,15 +5,15 @@ import { BlockReplyBubble } from "./block-reply-bubble";
 import { ThinkingBlock } from "./thinking-block";
 import { StreamingText } from "./streaming-text";
 import { ToolCallCard } from "./tool-call-card";
-import type { RunActivity, ToolStreamEntry, ChatMessage } from "@/types/chat";
+import type { RunActivity, ChatMessage, ToolStreamEntry } from "@/types/chat";
 
 interface ActiveRunZoneProps {
   isRunning: boolean;
   activity: RunActivity | null;
   thinkingText: string | null;
   streamText: string | null;
-  toolStream: ToolStreamEntry[];
   blockReplies: ChatMessage[];
+  toolStream: ToolStreamEntry[];
 }
 
 export const ActiveRunZone = memo(function ActiveRunZone({
@@ -21,14 +21,14 @@ export const ActiveRunZone = memo(function ActiveRunZone({
   activity,
   thinkingText,
   streamText,
-  toolStream,
   blockReplies,
+  toolStream,
 }: ActiveRunZoneProps) {
   const hasContent =
     blockReplies.length > 0 ||
-    toolStream.length > 0 ||
     thinkingText !== null ||
-    streamText !== null;
+    streamText !== null ||
+    toolStream.length > 0;
 
   if (!isRunning && !hasContent) return null;
 
@@ -43,15 +43,6 @@ export const ActiveRunZone = memo(function ActiveRunZone({
           <BlockReplyBubble key={msg.timestamp ?? i} message={msg} />
         ))}
 
-        {/* Tool cards: match MessageBubble's compact grouped layout */}
-        {toolStream.length > 0 && (
-          <div className="max-w-[min(100%,72rem)] rounded-2xl border bg-muted shadow-sm divide-y divide-border">
-            {toolStream.map((entry) => (
-              <ToolCallCard key={entry.toolCallId} entry={entry} compact />
-            ))}
-          </div>
-        )}
-
         {/* Streaming text: wrap in bubble matching MessageBubble's assistant style */}
         {(thinkingText !== null || streamText !== null) && (
           <div className="min-w-0 max-w-[min(100%,72rem)] rounded-2xl border bg-card px-4 py-3 text-card-foreground shadow-sm lg:px-5 lg:py-4">
@@ -61,6 +52,18 @@ export const ActiveRunZone = memo(function ActiveRunZone({
               </div>
             )}
             {streamText !== null && <StreamingText text={streamText} />}
+          </div>
+        )}
+
+        {toolStream.length > 0 && (
+          <div className="min-w-0 max-w-[min(100%,72rem)] overflow-hidden rounded-2xl border border-border/55 bg-card px-1 shadow-sm lg:px-1.5">
+            {toolStream.map((entry) => (
+              <ToolCallCard
+                key={entry.toolCallId || `${entry.runId}:${entry.name}:${entry.startedAt}`}
+                entry={entry}
+                compact
+              />
+            ))}
           </div>
         )}
 

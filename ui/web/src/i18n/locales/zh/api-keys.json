@@ -28,7 +28,6 @@
       "operator.admin": "完全管理员权限",
       "operator.read": "只读权限",
       "operator.write": "读写权限",
-      "operator.approvals": "管理执行审批",
       "operator.pairing": "管理设备配对",
       "operator.provision": "开通新租户"
     },

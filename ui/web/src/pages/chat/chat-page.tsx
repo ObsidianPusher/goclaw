@@ -89,6 +89,7 @@ export function ChatPage() {
     blockReplies,
     sessionUsage,
     expectRun,
+    cancelExpectedRun,
     loadHistory,
     addLocalMessage,
     removeLocalMessage,
@@ -162,13 +163,19 @@ export function ChatPage() {
     [addLocalMessage],
   );
 
-  const { send, abort, error: sendError } = useChatSend({
+  const { send, abort, sending, error: sendError } = useChatSend({
     agentId,
     onMessageAdded: handleMessageAdded,
     onMessageRemoved: useCallback((messageId: string, key?: string) => {
       removeLocalMessage(messageId, key);
     }, [removeLocalMessage]),
     onExpectRun: expectRun,
+    onNoRunStarted: useCallback((requestId, reason) => {
+      cancelExpectedRun(requestId);
+      if (reason === "injected") {
+        toast.info(t("followUpQueuedTitle"), t("followUpQueuedDescription"));
+      }
+    }, [cancelExpectedRun, t]),
   });
 
   const activeSessionLocked = !!sessionKey && !!sessionStates[sessionKey]?.isRunning;
@@ -443,7 +450,7 @@ export function ChatPage() {
                   onSend={handleSend}
                   onAbort={handleAbort}
                   isBusy={isBusy}
-                  disabled={!connected}
+                  disabled={!connected || sending}
                   files={files}
                   onFilesChange={setFiles}
                   draftMessage={draftMessage}

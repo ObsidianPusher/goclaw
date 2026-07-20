@@ -73,6 +73,7 @@ type ObserveState struct {
 	FinalThinking  string // reasoning output
 	BlockReplies   int
 	LastBlockReply string
+	InjectedMessages int // number of mid-run injected user messages drained this iteration
 
 	// AssistantImages accumulates final (non-partial) images from every iteration's
 	// ChatResponse.Images. FinalizeStage persists these to workspace/media/.

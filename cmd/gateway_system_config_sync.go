@@ -99,6 +99,8 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 	setBool("gateway.tool_status", cfg.Gateway.ToolStatus)
 	setInt("gateway.task_recovery_interval_sec", cfg.Gateway.TaskRecoveryIntervalSec)
 	setInt("runtime.memory_limit_mb", cfg.Runtime.MemoryLimitMB)
+	set("backup.output_dir", cfg.Backup.OutputDir)
+	setInt("backup.interval_minutes", cfg.Backup.IntervalMinutes)
 
 	// Background workers
 	set("background.provider", cfg.Gateway.BackgroundProvider)

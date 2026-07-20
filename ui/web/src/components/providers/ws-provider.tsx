@@ -53,18 +53,14 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
                 // Already scoped via localStorage — auto-select
                 store.setTenantSelected(true);
               } else if (!client.isOwner && tenants.length === 1) {
-                // Non-owner with single tenant — auto-select
-                 
+                // Non-owner with a single tenant — auto-select silently.
                 localStorage.setItem(LOCAL_STORAGE_KEYS.TENANT_ID, tenants[0]!.slug);
                 store.setTenantSelected(true);
               } else if (!client.isOwner && tenants.length === 0) {
                 // No tenants — leave tenantSelected=false (blocked)
               } else if (client.isOwner && !savedScope && tenants.length > 0) {
-                // Owner without scope — auto-select first tenant
-                 
-                localStorage.setItem(LOCAL_STORAGE_KEYS.TENANT_ID, tenants[0]!.slug);
-                window.location.reload();
-                return;
+                // Owner with multiple tenants — require explicit choice.
+                store.setTenantSelected(false);
               } else if (client.isOwner && !savedScope) {
                 // Owner, no tenants available — use server default (MasterTenantID)
                 store.setTenantSelected(true);

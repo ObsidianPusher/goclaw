@@ -30,7 +30,6 @@ func TestSQLitePathFromDSN(t *testing.T) {
 		{"/tmp/goclaw.db", "/tmp/goclaw.db"},
 		{"file:/tmp/goclaw.db?_txlock=immediate", "/tmp/goclaw.db"},
 		{"file:///tmp/goclaw.db", "/tmp/goclaw.db"},
-		{"postgres://user@localhost/db", ""},
 		{":memory:", ":memory:"},
 	}
 
@@ -61,12 +60,9 @@ func TestRunPreflight_SQLiteMode(t *testing.T) {
 	if !result.DatabaseToolReady {
 		t.Fatalf("DatabaseToolReady = false, want true")
 	}
-	if !result.PgDumpAvailable {
-		t.Fatalf("PgDumpAvailable = false, want true for sqlite compatibility")
-	}
 	for _, check := range result.Checks {
-		if check.Name == "pg_dump" {
-			t.Fatalf("sqlite preflight should not include pg_dump check: %+v", result.Checks)
+		if check.Name == "db_size" && check.Status != "ok" {
+			t.Fatalf("db_size check = %+v, want ok", check)
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { getLocalStorage } from "@/lib/browser";
 import { LOCAL_STORAGE_KEYS } from "@/lib/constants";
 import { clearSetupSkippedState } from "@/lib/setup-skip";
@@ -34,6 +34,14 @@ interface AuthState {
   setTenantSelected: (selected: boolean) => void;
   logout: () => void;
 }
+
+type PersistedAuthState = Pick<AuthState, "token" | "userId" | "senderID">;
+
+const noopStorage: StateStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -100,12 +108,8 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: "goclaw:auth", // localStorage key
-      storage: {
-        getItem: (name) => getLocalStorage()?.getItem(name) ?? null,
-        setItem: (name, value) => getLocalStorage()?.setItem(name, value),
-        removeItem: (name) => getLocalStorage()?.removeItem(name),
-      },
-      partialize: (state) => ({
+      storage: createJSONStorage(() => getLocalStorage() ?? noopStorage),
+      partialize: (state): PersistedAuthState => ({
         // Only persist credentials — not transient runtime state
         token: state.token,
         userId: state.userId,

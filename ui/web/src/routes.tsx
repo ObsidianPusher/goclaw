@@ -24,8 +24,11 @@ const AgentsPage = lazyWithRetry(() =>
 const AgentCodexPoolPage = lazyWithRetry(() =>
   import("@/pages/agents/agent-detail/agent-codex-pool-page").then((m) => ({ default: m.AgentCodexPoolPage })),
 );
-const OperationsPage = lazyWithRetry(() =>
-  import("@/pages/operations/operations-page").then((m) => ({ default: m.OperationsPage })),
+const ImportExportPage = lazyWithRetry(() =>
+  import("@/pages/import-export/import-export-page").then((m) => ({ default: m.ImportExportPage })),
+);
+const BackupRestorePage = lazyWithRetry(() =>
+  import("@/pages/backup-restore/backup-restore-page").then((m) => ({ default: m.BackupRestorePage })),
 );
 const SessionsPage = lazyWithRetry(() =>
   import("@/pages/sessions/sessions-page").then((m) => ({ default: m.SessionsPage })),
@@ -41,9 +44,6 @@ const TracesPage = lazyWithRetry(() =>
 );
 const ChannelsPage = lazyWithRetry(() =>
   import("@/pages/channels/channels-page").then((m) => ({ default: m.ChannelsPage })),
-);
-const ApprovalsPage = lazyWithRetry(() =>
-  import("@/pages/approvals/approvals-page").then((m) => ({ default: m.ApprovalsPage })),
 );
 const LogsPage = lazyWithRetry(() =>
   import("@/pages/logs/logs-page").then((m) => ({ default: m.LogsPage })),
@@ -96,6 +96,9 @@ const TenantsAdminPage = lazyWithRetry(() =>
 const TenantDetailPage = lazyWithRetry(() =>
   import("@/pages/tenants-admin/tenant-detail-page").then((m) => ({ default: m.TenantDetailPage })),
 );
+const UsersPage = lazyWithRetry(() =>
+  import("@/pages/users/users-page").then((m) => ({ default: m.UsersPage })),
+);
 const TenantSelectorPage = lazyWithRetry(() =>
   import("@/pages/login/tenant-selector").then((m) => ({ default: m.TenantSelectorPage })),
 );
@@ -142,9 +145,8 @@ export function AppRoutes() {
           <Route path={ROUTES.OVERVIEW} element={<OverviewPage />} />
           <Route path={ROUTES.CHAT_PATTERN} element={<ChatPage />} />
           <Route path={ROUTES.AGENTS} element={<AgentsPage key="list" />} />
-          <Route path={ROUTES.OPERATIONS} element={<RequireAdmin><OperationsPage /></RequireAdmin>} />
-          <Route path={ROUTES.IMPORT_EXPORT} element={<RequireAdmin><Navigate to={`${ROUTES.OPERATIONS}?tab=import-export`} replace /></RequireAdmin>} />
-          <Route path={ROUTES.BACKUP_RESTORE} element={<RequireAdmin><Navigate to={`${ROUTES.OPERATIONS}?tab=backup-restore`} replace /></RequireAdmin>} />
+          <Route path={ROUTES.IMPORT_EXPORT} element={<RequireAdmin><ImportExportPage /></RequireAdmin>} />
+          <Route path={ROUTES.BACKUP_RESTORE} element={<RequireAdmin><BackupRestorePage /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_CODEX_POOL} element={<RequireAdmin><AgentCodexPoolPage /></RequireAdmin>} />
           <Route path={ROUTES.AGENT_DETAIL} element={<AgentsPage key="detail" />} />
           <Route path={ROUTES.SESSIONS} element={<SessionsPage key="list" />} />
@@ -167,6 +169,7 @@ export function AppRoutes() {
           <Route path={ROUTES.PACKAGES} element={<RequireAdmin><PackagesPage /></RequireAdmin>} />
           <Route path={ROUTES.TENANTS} element={<RequireCrossTenant><TenantsAdminPage /></RequireCrossTenant>} />
           <Route path={ROUTES.TENANT_DETAIL} element={<RequireCrossTenant><TenantDetailPage /></RequireCrossTenant>} />
+          <Route path={ROUTES.USERS} element={<RequireAdmin><UsersPage /></RequireAdmin>} />
 
           {/* Operator+ pages */}
           <Route path={ROUTES.TRACES} element={<TracesPage key="list" />} />
@@ -175,7 +178,6 @@ export function AppRoutes() {
           <Route path={ROUTES.USAGE} element={<Navigate to={ROUTES.OVERVIEW} replace />} />
           <Route path={ROUTES.ACTIVITY} element={<ActivityPage />} />
           <Route path={ROUTES.CONTACTS} element={<ContactsPage />} />
-          <Route path={ROUTES.APPROVALS} element={<ApprovalsPage />} />
           <Route path={ROUTES.PENDING_MESSAGES} element={<PendingMessagesPage />} />
           <Route path={ROUTES.KNOWLEDGE} element={<KnowledgePage />} />
           <Route path={ROUTES.MEMORY} element={<Navigate to={`${ROUTES.KNOWLEDGE}?tab=memory`} replace />} />

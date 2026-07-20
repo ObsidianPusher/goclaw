@@ -10,9 +10,9 @@ interface UserPickerComboboxProps {
   className?: string;
   /** Filter contacts by peer_kind: "direct" | "group" | undefined (all). */
   peerKind?: "direct" | "group";
-  /** Filter by source: "contact" | "tenant_user" | undefined (both).
-   *  Use "tenant_user" for merge dialogs and tenant user pickers. */
-  source?: "contact" | "tenant_user";
+  /** Filter by source: "contact" | "tenant_user" | "user" | undefined (all).
+   *  Use "tenant_user" for merge dialogs and "user" for tenant member pickers. */
+  source?: "contact" | "tenant_user" | "user";
   /** Committed value shape. "user_id" (default) returns the human-facing user_id
    *  string; "uuid" returns the tenant_user primary key UUID and is only useful
    *  when the consumer forwards the value to a backend expecting a tenant_user
@@ -25,7 +25,7 @@ interface UserPickerComboboxProps {
 }
 
 /**
- * Unified user picker that searches both channel_contacts and tenant_users.
+ * Unified user picker that searches contacts, tenant_users, and global users.
  * Drop-in replacement for Combobox + useContactSearch/useContactPicker.
  *
  * - Shows 30 most recent results when opened (no typing needed)

@@ -10,7 +10,8 @@ interface UseChatSendOptions {
   agentId: string;
   onMessageAdded: (msg: ChatMessage, sessionKey?: string) => void;
   onMessageRemoved: (messageId: string, sessionKey?: string) => void;
-  onExpectRun: (requestId?: string) => void;
+  onExpectRun: (requestId?: string, sessionKey?: string) => void;
+  onNoRunStarted?: (requestId?: string, reason?: "injected" | "error") => void;
 }
 
 interface MediaUploadResponse {
@@ -43,6 +44,7 @@ export function useChatSend({
   onMessageAdded,
   onMessageRemoved,
   onExpectRun,
+  onNoRunStarted,
 }: UseChatSendOptions) {
   const { t } = useTranslation("chat");
   const ws = useWs();
@@ -93,6 +95,7 @@ export function useChatSend({
         mediaItems: optimisticMediaItems,
       }, sessionKey);
 
+      let pendingRequestId: string | undefined;
       try {
         // Upload files first, then pass path+filename to chat.send
         let mediaItems: { path: string; filename: string }[] | undefined;
@@ -127,15 +130,18 @@ export function useChatSend({
           },
           600_000,
         );
-        onExpectRun(requestId);
+        pendingRequestId = requestId;
+        onExpectRun(requestId, sessionKey);
         const res = await promise;
 
         // If message was injected into running agent, no new run was started.
         // The running agent will naturally process the injected message.
         if (res?.injected) {
+          onNoRunStarted?.(pendingRequestId, "injected");
           return;
         }
       } catch (err) {
+        onNoRunStarted?.(pendingRequestId, "error");
         onMessageRemoved(optimisticMessageId, sessionKey);
         setError(err instanceof Error ? err.message : "Failed to send message");
       } finally {
@@ -147,7 +153,7 @@ export function useChatSend({
         setSending(false);
       }
     },
-    [ws, http, agentId, onMessageAdded, onMessageRemoved, onExpectRun],
+    [ws, http, agentId, onMessageAdded, onMessageRemoved, onExpectRun, onNoRunStarted],
   );
 
   const abort = useCallback(

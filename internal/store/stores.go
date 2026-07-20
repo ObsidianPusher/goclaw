@@ -11,6 +11,7 @@ type Stores struct {
 	Pairing   PairingStore
 	Skills    SkillStore
 	Agents    AgentStore
+	Users     UserStore
 	Providers ProviderStore
 	Tracing   TracingStore
 	MCP              MCPServerStore

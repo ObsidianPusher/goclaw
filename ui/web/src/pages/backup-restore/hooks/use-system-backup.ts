@@ -4,11 +4,22 @@ import { toast } from "@/stores/use-toast-store";
 import { useSseProgress, type UseSseProgressReturn } from "@/hooks/use-sse-progress";
 
 export interface UseSystemBackupReturn extends UseSseProgressReturn {
-  startBackup: (opts?: { toS3?: boolean }) => void;
+  startBackup: () => void;
   downloadReady: boolean;
   download: () => void;
   backupToken: string | null;
-  uploadToS3: () => void;
+  outputDir: string;
+  files: BackupArchiveInfo[];
+  refreshFiles: () => Promise<void>;
+}
+
+export interface BackupArchiveInfo {
+  file_name: string;
+  size_bytes: number;
+  modified_at: string;
+  created_at?: string;
+  created_by?: string;
+  schema_version?: number;
 }
 
 /**
@@ -22,9 +33,17 @@ export function useSystemBackup(): UseSystemBackupReturn {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [backupToken, setBackupToken] = useState<string | null>(null);
+  const [files, setFiles] = useState<BackupArchiveInfo[]>([]);
+  const [outputDir, setOutputDir] = useState("");
 
   const authHeaders = useCallback(() => http.getAuthHeaders(), [http]);
   const sse = useSseProgress(authHeaders);
+
+  const refreshFiles = useCallback(async () => {
+    const res = await http.get<{ files: BackupArchiveInfo[]; output_dir: string }>("/v1/system/backup/files");
+    setFiles(res.files ?? []);
+    setOutputDir(res.output_dir ?? "");
+  }, [http]);
 
   useEffect(() => {
     if (sse.result?.download_url && !downloadUrl) {
@@ -35,22 +54,17 @@ export function useSystemBackup(): UseSystemBackupReturn {
     }
   }, [sse.result, downloadUrl]);
 
-  const startBackup = useCallback(
-    (opts?: { toS3?: boolean }) => {
-      setDownloadUrl(null);
-      setDownloadName("");
-      setBackupToken(null);
+  useEffect(() => {
+    void refreshFiles();
+  }, [refreshFiles]);
 
-      const endpoint = opts?.toS3
-        ? "/v1/system/backup/s3/backup"
-        : "/v1/system/backup";
-
-      const url = `${window.location.origin}${endpoint}?stream=true`;
-      // Backend decodeJSONOptional defaults to include everything with empty FormData
-      sse.startPost(url, new FormData());
-    },
-    [sse],
-  );
+  const startBackup = useCallback(() => {
+    setDownloadUrl(null);
+    setDownloadName("");
+    setBackupToken(null);
+    const url = `${window.location.origin}/v1/system/backup?stream=true`;
+    sse.startPost(url, new FormData());
+  }, [sse]);
 
   const download = useCallback(async () => {
     if (!downloadUrl) return;
@@ -66,11 +80,5 @@ export function useSystemBackup(): UseSystemBackupReturn {
     }
   }, [downloadUrl, downloadName, http]);
 
-  const uploadToS3 = useCallback(() => {
-    if (!backupToken) return;
-    const url = `${window.location.origin}/v1/system/backup/s3/upload?stream=true&backup_token=${backupToken}`;
-    sse.startPost(url, new FormData());
-  }, [backupToken, sse]);
-
-  return { ...sse, startBackup, downloadReady: !!downloadUrl, download, backupToken, uploadToS3 };
+  return { ...sse, startBackup, downloadReady: !!downloadUrl, download, backupToken, outputDir, files, refreshFiles };
 }

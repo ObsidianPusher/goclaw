@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -17,7 +18,7 @@ var schemaSQL string
 
 // SchemaVersion is the current SQLite schema version.
 // Bump this when adding new migration steps below.
-const SchemaVersion = 30
+const SchemaVersion = 32
 
 const bootstrapSystemUserID = "system"
 
@@ -625,6 +626,38 @@ SELECT
     c.tenant_id, c.agent_id, c.user_id, c.document_id, c.id, c.path, c.text, c.start_line, c.end_line
   FROM memory_chunks c
   JOIN memory_documents d ON d.id = c.document_id;`,
+	// Version 30 → 31: add first-class global users and soft-delete tenants.
+	30: `ALTER TABLE tenants ADD COLUMN deleted_at TEXT;
+CREATE INDEX IF NOT EXISTS idx_tenants_deleted_at ON tenants(deleted_at) WHERE deleted_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS users (
+    id           TEXT NOT NULL PRIMARY KEY,
+    user_id      VARCHAR(255) NOT NULL UNIQUE,
+    display_name VARCHAR(255),
+    email        VARCHAR(255),
+    status       VARCHAR(20) NOT NULL DEFAULT 'active',
+    metadata     TEXT NOT NULL DEFAULT '{}',
+    deleted_at   TEXT,
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_users_status ON users(status) WHERE status = 'active' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_users_deleted_at ON users(deleted_at) WHERE deleted_at IS NOT NULL;`,
+	31: `INSERT INTO tenant_users (id, tenant_id, user_id, role, created_at, updated_at)
+SELECT
+    lower(hex(randomblob(16))),
+    '0193a5b0-7000-7000-8000-000000000001',
+    u.user_id,
+    'member',
+    COALESCE(u.created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    COALESCE(u.updated_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+FROM users u
+WHERE COALESCE(u.deleted_at, '') = ''
+  AND NOT EXISTS (
+      SELECT 1 FROM tenant_users tu
+      WHERE tu.tenant_id = '0193a5b0-7000-7000-8000-000000000001'
+        AND tu.user_id = u.user_id
+  );`,
 }
 
 // addHooksTables is the SQLite incremental migration for schema v19 → v20.
@@ -823,7 +856,7 @@ func EnsureSchema(db *sql.DB) error {
 			if txErr != nil {
 				return fmt.Errorf("begin migration tx v%d: %w", v, txErr)
 			}
-			if _, err := tx.Exec(patch); err != nil {
+			if err := applySQLiteMigrationPatch(tx, patch); err != nil {
 				tx.Rollback()
 				return fmt.Errorf("apply migration v%d: %w", v, err)
 			}
@@ -855,6 +888,37 @@ func EnsureSchema(db *sql.DB) error {
 		return fmt.Errorf("rebuild memory fts index: %w", err)
 	}
 	return seedMasterTenant(db)
+}
+
+func applySQLiteMigrationPatch(tx *sql.Tx, patch string) error {
+	if _, err := tx.Exec(patch); err == nil {
+		return nil
+	}
+
+	normalized := strings.ReplaceAll(patch, "\r\n", "\n")
+	stmts := strings.Split(normalized, ";")
+	for _, stmt := range stmts {
+		stmt = strings.TrimSpace(stmt)
+		if stmt == "" {
+			continue
+		}
+		if _, err := tx.Exec(stmt); err != nil {
+			if !sqliteMigrationStatementAlreadyApplied(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func sqliteMigrationStatementAlreadyApplied(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate column name") ||
+		strings.Contains(msg, "duplicate index") ||
+		strings.Contains(msg, "already exists")
 }
 
 type sqliteColumnRepair struct {

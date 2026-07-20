@@ -28,7 +28,6 @@
       "operator.admin": "Full admin access",
       "operator.read": "Read-only access",
       "operator.write": "Read + write access",
-      "operator.approvals": "Manage exec approvals",
       "operator.pairing": "Manage device pairing",
       "operator.provision": "Provision new tenants"
     },

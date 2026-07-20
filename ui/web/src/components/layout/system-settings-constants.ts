@@ -2,6 +2,8 @@ export interface InitState {
   toolStatus: boolean;
   blockReply: boolean;
   intentClassify: boolean;
+  backupOutputDir: string;
+  backupIntervalMinutes: string;
   compProvider: string;
   compModel: string;
   compThreshold: string;
@@ -16,6 +18,7 @@ export interface InitState {
 
 export const DEFAULTS: InitState = {
   toolStatus: true, blockReply: false, intentClassify: true,
+  backupOutputDir: "", backupIntervalMinutes: "",
   compProvider: "", compModel: "",
   compThreshold: "", compKeepRecent: "", compMaxTokens: "",
   kgProvider: "", kgModel: "", kgMinConfidence: "0.75",

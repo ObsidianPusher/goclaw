@@ -1,1 +1,0 @@
-import"./chunk-K5T4RW27-C7ri4pL8.js";import{n as e}from"./chunk-FOC6F5B3-B5uL-l4F.js";export{e as createPacketServices};

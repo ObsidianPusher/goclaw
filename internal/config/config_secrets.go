@@ -162,9 +162,14 @@ func (c *Config) StripMaskedSecrets() {
 }
 
 // ApplyDBSecrets overlays secrets from the config_secrets table onto the config.
-// Precedence chain: config.json defaults → DB secrets.
+// Explicit values already present in config.json win; DB secrets only fill blanks.
+// This keeps UI-saved secrets working (config file stores blanks after save) while
+// preserving manual file-based overrides for operators.
 func (c *Config) ApplyDBSecrets(secrets map[string]string) {
 	apply := func(key string, dst *string) {
+		if *dst != "" {
+			return
+		}
 		if v, ok := secrets[key]; ok && v != "" {
 			*dst = v
 		}

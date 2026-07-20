@@ -363,6 +363,8 @@ type GatewayConfig struct {
 	TaskRecoveryIntervalSec int          `json:"task_recovery_interval_sec,omitempty"` // team task recovery ticker interval in seconds (default 300 = 5min)
 	BackgroundProvider      string       `json:"background_provider,omitempty"`        // LLM provider for background workers (vault enrichment, consolidation)
 	BackgroundModel         string       `json:"background_model,omitempty"`           // LLM model for background workers
+	CertFile                string       `json:"cert_file,omitempty"`                   // TLS certificate file (default: /etc/ssl/certs/server.crt)
+	KeyFile                 string       `json:"key_file,omitempty"`                    // TLS private key file (default: /etc/ssl/private/server.key)
 }
 
 // ToolsConfig controls tool availability, policy, and web search.

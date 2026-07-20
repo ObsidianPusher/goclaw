@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,6 +168,22 @@ func dumpSQLiteDatabase(ctx context.Context, dsn string, w io.Writer) error {
 		return fmt.Errorf("copy sqlite snapshot: %w", err)
 	}
 	return nil
+}
+
+// SanitizeDSN strips secrets from a DSN or path for safe logging/manifest usage.
+func SanitizeDSN(dsn string) string {
+	if path := SQLitePathFromDSN(dsn); path != "" {
+		return path
+	}
+
+	u, err := url.Parse(strings.TrimSpace(dsn))
+	if err != nil || u.Scheme == "" {
+		return "***"
+	}
+	if u.User != nil {
+		u.User = url.User(u.User.Username())
+	}
+	return u.String()
 }
 
 func restoreSQLiteDatabase(ctx context.Context, dsn string, dumpReader io.Reader) error {

@@ -41,11 +41,9 @@ describe('VoicePicker (desktop)', () => {
     // Wait for voices to load
     await waitFor(() => expect(screen.queryByText('Loading voices…')).toBeNull())
 
-    // Open combobox by clicking the input
-    const input = screen.getByRole('textbox')
-    fireEvent.focus(input)
+    // Open the picker, then select a voice from the portal list.
+    fireEvent.click(screen.getByRole('button', { name: /select a voice/i }))
 
-    // Click Rachel option
     await waitFor(() => {
       expect(screen.getByText('Rachel')).toBeInTheDocument()
     })
@@ -69,8 +67,8 @@ describe('VoicePicker (desktop)', () => {
   it('(d) loads voices via API mock — Rachel appears in list', async () => {
     renderWithI18n(<VoicePicker value={null} onChange={() => {}} />)
 
-    const input = screen.getByRole('textbox')
-    fireEvent.focus(input)
+    await waitFor(() => expect(screen.queryByText('Loading voices…')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: /select a voice/i }))
 
     await waitFor(() => {
       expect(screen.getByText('Rachel')).toBeInTheDocument()

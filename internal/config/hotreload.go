@@ -104,7 +104,7 @@ func (cw *Watcher) watchLoop() {
 }
 
 func (cw *Watcher) reload() {
-	slog.Info("config file changed, reloading", "path", cw.path)
+	slog.Debug("config file changed, reloading", "path", cw.path)
 
 	cfg, err := Load(cw.path)
 	if err != nil {
@@ -121,5 +121,5 @@ func (cw *Watcher) reload() {
 		h(cfg)
 	}
 
-	slog.Info("config reloaded successfully")
+	slog.Debug("config reloaded successfully")
 }

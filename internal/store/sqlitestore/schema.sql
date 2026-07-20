@@ -1,4 +1,4 @@
--- GoClaw SQLite Schema (auto-translated from PG migrations 000001-000029)
+-- GoClaw SQLite Schema (auto-translated from PG migrations 000001-000030)
 --
 -- Translation rules applied:
 --   UUID          → TEXT (36-char string)
@@ -41,12 +41,14 @@ CREATE TABLE IF NOT EXISTS tenants (
     slug       VARCHAR(100) NOT NULL,
     status     VARCHAR(20) NOT NULL DEFAULT 'active',
     settings   TEXT NOT NULL DEFAULT '{}',
+    deleted_at TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_tenants_slug ON tenants(slug);
-CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status) WHERE status = 'active' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_tenants_deleted_at ON tenants(deleted_at) WHERE deleted_at IS NOT NULL;
 
 -- Seed master tenant (required by all FK references)
 INSERT OR IGNORE INTO tenants (id, name, slug, status)
@@ -70,6 +72,25 @@ CREATE TABLE IF NOT EXISTS tenant_users (
 
 CREATE INDEX IF NOT EXISTS idx_tenant_users_user ON tenant_users(user_id);
 CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant ON tenant_users(tenant_id);
+
+-- ============================================================
+-- Table: users
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS users (
+    id           TEXT NOT NULL PRIMARY KEY,
+    user_id      VARCHAR(255) NOT NULL UNIQUE,
+    display_name VARCHAR(255),
+    email        VARCHAR(255),
+    status       VARCHAR(20) NOT NULL DEFAULT 'active',
+    metadata     TEXT NOT NULL DEFAULT '{}',
+    deleted_at   TEXT,
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_status ON users(status) WHERE status = 'active' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_users_deleted_at ON users(deleted_at) WHERE deleted_at IS NOT NULL;
 
 -- ============================================================
 -- Table: llm_providers

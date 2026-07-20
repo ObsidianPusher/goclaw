@@ -66,7 +66,18 @@ func (m *mockProviderStore) UpdateProvider(_ context.Context, id uuid.UUID, upda
 				p.APIKey = v.(string)
 			}
 			if v, ok := updates["settings"]; ok {
-				p.Settings = v.(json.RawMessage)
+				switch s := v.(type) {
+				case json.RawMessage:
+					p.Settings = s
+				case []byte:
+					p.Settings = json.RawMessage(s)
+				default:
+					b, err := json.Marshal(s)
+					if err != nil {
+						return err
+					}
+					p.Settings = json.RawMessage(b)
+				}
 			}
 			if v, ok := updates["enabled"]; ok {
 				p.Enabled = v.(bool)

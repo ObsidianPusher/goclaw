@@ -34,7 +34,6 @@
     "storage": "Storage",
     "providers": "Providers",
     "config": "Config",
-    "approvals": "Approvals",
     "importExport": "Import & Export",
     "nodes": "Nodes",
     "tts": "TTS",
@@ -45,8 +44,6 @@
     "packages": "Packages",
     "tenants": "Tenants",
     "backupRestore": "Backup & Restore",
-    "operations": "Operations",
-    "operationsDesc": "Centralize low-frequency admin workflows like import/export and backup/restore.",
     "knowledgeDesc": "Manage memory, vault documents, and knowledge graph from one place."
   }
 }

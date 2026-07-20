@@ -50,9 +50,14 @@ func Default() *Config {
 			Port:            18790,
 			MaxMessageChars: DefaultMaxMessageChars,
 			RateLimitRPM:    20,
+			CertFile:        "/etc/ssl/certs/server.crt",
+			KeyFile:         "/etc/ssl/private/server.key",
 		},
 		Database: DatabaseConfig{
 			SQLitePath: "./data/goclaw.db",
+		},
+		Backup: BackupConfig{
+			OutputDir: "./data/backups",
 		},
 		Tools: ToolsConfig{
 			Browser: BrowserToolConfig{
@@ -157,6 +162,12 @@ func (c *Config) normalizeLoadedConfig() {
 	if c.Gateway.Port == 0 {
 		c.Gateway.Port = 18790
 	}
+	if c.Gateway.CertFile == "" {
+		c.Gateway.CertFile = "/etc/ssl/certs/server.crt"
+	}
+	if c.Gateway.KeyFile == "" {
+		c.Gateway.KeyFile = "/etc/ssl/private/server.key"
+	}
 	if c.DataDir == "" {
 		c.DataDir = "./data"
 	}
@@ -189,6 +200,9 @@ func (c *Config) normalizeLoadedConfig() {
 	}
 	if c.Packages.GitHub.MaxAssetSizeMB <= 0 {
 		c.Packages.GitHub.MaxAssetSizeMB = 200
+	}
+	if c.Backup.OutputDir == "" {
+		c.Backup.OutputDir = "./data/backups"
 	}
 	if c.Channels.Telegram.Token != "" {
 		c.Channels.Telegram.Enabled = true

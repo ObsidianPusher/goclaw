@@ -126,6 +126,49 @@ func TestPipeline_BreakLoopExitsIteration(t *testing.T) {
 	}
 }
 
+func TestPipeline_BreakLoopContinuesWhenInjectedMessagesArrive(t *testing.T) {
+	t.Parallel()
+
+	breaker := newMockStageNoResult("breaker")
+	breaker.execFn = func(_ context.Context, state *RunState) (StageResult, error) {
+		if breaker.execCnt == 1 {
+			state.Think.LastResponse = &providers.ChatResponse{Content: "final answer"}
+			return BreakLoop, nil
+		}
+		state.Think.LastResponse = &providers.ChatResponse{Content: "follow-up answer"}
+		return Continue, nil
+	}
+
+	observer := newMockStageNoResult("observer")
+	observer.execFn = func(_ context.Context, state *RunState) (StageResult, error) {
+		if observer.execCnt == 1 {
+			state.Observe.InjectedMessages = 1
+		} else {
+			state.Observe.InjectedMessages = 0
+		}
+		return Continue, nil
+	}
+
+	p := NewPipeline(
+		nil,
+		[]Stage{breaker, observer},
+		nil,
+		PipelineDeps{Config: PipelineConfig{MaxIterations: 2}},
+	)
+
+	state := buildMinimalRunState()
+	_, err := p.Run(context.Background(), state)
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	if breaker.execCnt != 2 {
+		t.Fatalf("breaker execCnt = %d, want 2", breaker.execCnt)
+	}
+	if observer.execCnt != 2 {
+		t.Fatalf("observer execCnt = %d, want 2", observer.execCnt)
+	}
+}
+
 func TestPipeline_AbortRunExitsIteration(t *testing.T) {
 	t.Parallel()
 	aborter := newMockStageWithResult("aborter", AbortRun)

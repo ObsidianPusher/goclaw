@@ -2,14 +2,19 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/rand"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
 // gatewayHTTPError represents a structured error from the gateway HTTP API.
@@ -26,6 +31,16 @@ var httpClient = &http.Client{Timeout: 10 * time.Second}
 
 // healthClient has a shorter timeout for quick health checks.
 var healthClient = &http.Client{Timeout: 3 * time.Second}
+
+var gatewayHTTPRetryConfig = providers.RetryConfig{
+	Attempts: 3,
+	MinDelay: 200 * time.Millisecond,
+	MaxDelay: 1200 * time.Millisecond,
+	Jitter:   0.1,
+}
+
+var gatewayBaseURLResolver = resolveGatewayBaseURL
+var gatewayTokenResolver = resolveGatewayToken
 
 // resolveGatewayBaseURL reads host/port from config and returns http://host:port.
 func resolveGatewayBaseURL() string {
@@ -99,7 +114,7 @@ func gatewayHTTPDelete(path string) error {
 // gatewayHTTPDoRaw executes an HTTP request and returns the raw response bytes.
 // Shared by both map-based and typed response functions.
 func gatewayHTTPDoRaw(method, path string, body any) ([]byte, int, error) {
-	base := resolveGatewayBaseURL()
+	base := gatewayBaseURLResolver()
 
 	var bodyReader io.Reader
 	if body != nil {
@@ -116,11 +131,11 @@ func gatewayHTTPDoRaw(method, path string, body any) ([]byte, int, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-GoClaw-User-Id", "system")
-	if token := resolveGatewayToken(); token != "" {
+	if token := gatewayTokenResolver(); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := httpClient.Do(req)
+	resp, err := doGatewayRequest(httpClient, req, shouldRetryGatewayRequest(method))
 	if err != nil {
 		return nil, 0, fmt.Errorf("cannot reach gateway at %s: %w", base, err)
 	}
@@ -146,6 +161,94 @@ func parseHTTPError(raw []byte, statusCode int) error {
 		}
 	}
 	return &gatewayHTTPError{StatusCode: statusCode, Message: string(raw)}
+}
+
+func shouldRetryGatewayRequest(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
+}
+
+func isRetryableGatewayStatus(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+func doGatewayRequest(client *http.Client, req *http.Request, enableRetry bool) (*http.Response, error) {
+	if !enableRetry {
+		return client.Do(req)
+	}
+
+	attempts := gatewayHTTPRetryConfig.Attempts
+	if attempts <= 0 {
+		attempts = 1
+	}
+
+	for attempt := 1; attempt <= attempts; attempt++ {
+		currentReq := req
+		if attempt > 1 {
+			currentReq = req.Clone(req.Context())
+		}
+
+		resp, err := client.Do(currentReq)
+		if err == nil {
+			if !isRetryableGatewayStatus(resp.StatusCode) || attempt == attempts {
+				return resp, nil
+			}
+			err = buildGatewayRetryError(resp)
+		}
+
+		if !providers.IsRetryableError(err) || attempt == attempts {
+			return nil, err
+		}
+		if err := waitBeforeGatewayRetry(req.Context(), attempt, err); err != nil {
+			return nil, err
+		}
+	}
+
+	return nil, fmt.Errorf("gateway request exhausted retries")
+}
+
+func buildGatewayRetryError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	_ = resp.Body.Close()
+	return &providers.HTTPError{
+		Status:     resp.StatusCode,
+		Body:       string(body),
+		RetryAfter: providers.ParseRetryAfter(resp.Header.Get("Retry-After")),
+	}
+}
+
+func waitBeforeGatewayRetry(ctx context.Context, attempt int, err error) error {
+	delay := gatewayRetryDelay(gatewayHTTPRetryConfig, attempt, err)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
+}
+
+func gatewayRetryDelay(cfg providers.RetryConfig, attempt int, err error) time.Duration {
+	var httpErr *providers.HTTPError
+	if errors.As(err, &httpErr) && httpErr.RetryAfter > 0 {
+		return httpErr.RetryAfter
+	}
+
+	delay := float64(cfg.MinDelay) * math.Pow(2, float64(attempt-1))
+	if cfg.MaxDelay > 0 && time.Duration(delay) > cfg.MaxDelay {
+		delay = float64(cfg.MaxDelay)
+	}
+	if cfg.Jitter > 0 {
+		jitterRange := delay * cfg.Jitter
+		delay += (rand.Float64()*2 - 1) * jitterRange
+	}
+	if delay < 0 {
+		delay = float64(cfg.MinDelay)
+	}
+	return time.Duration(delay)
 }
 
 // gatewayHTTPGetTyped sends a GET request and unmarshals the response into the typed struct.
@@ -184,24 +287,28 @@ func gatewayHTTPPostTyped[T any](path string, body any) (T, error) {
 
 // requireRunningGatewayHTTP checks /health endpoint, exits with message if gateway is down.
 func requireRunningGatewayHTTP() {
-	base := resolveGatewayBaseURL()
-	req, err := http.NewRequest(http.MethodGet, base+"/health", nil)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error: cannot build health check request.")
+	base := gatewayBaseURLResolver()
+	if err := gatewayHealthCheck(base); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
+}
 
-	resp, err := healthClient.Do(req)
+func gatewayHealthCheck(base string) error {
+	req, err := http.NewRequest(http.MethodGet, base+"/health", nil)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error: the gateway is not running.")
-		fmt.Fprintf(os.Stderr, "Start it first:  goclaw\n")
-		fmt.Fprintf(os.Stderr, "  (tried %s/health)\n", base)
-		os.Exit(1)
+		return fmt.Errorf("Error: cannot build health check request.")
+	}
+
+	resp, err := doGatewayRequest(healthClient, req, true)
+	if err != nil {
+		return fmt.Errorf("Error: the gateway is not running.\nStart it first:  goclaw\n  (tried %s/health)", base)
 	}
 	resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintf(os.Stderr, "Error: gateway health check returned %d.\n", resp.StatusCode)
-		os.Exit(1)
+		return fmt.Errorf("Error: gateway health check returned %d.", resp.StatusCode)
 	}
+
+	return nil
 }

@@ -4,6 +4,12 @@ import { Button } from "@/components/ui/button";
 import i18n from "@/i18n";
 import { toast } from "@/stores/use-toast-store";
 
+function isChunkLoadError(error: Error): boolean {
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(
+    `${error.name}: ${error.message}`,
+  );
+}
+
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
@@ -23,6 +29,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("[ErrorBoundary]", error, info.componentStack);
+    if (isChunkLoadError(error) && typeof window !== "undefined") {
+      const alreadyReloaded = sessionStorage.getItem("chunk-failed-reload:boundary");
+      if (!alreadyReloaded) {
+        sessionStorage.setItem("chunk-failed-reload:boundary", "1");
+        window.location.reload();
+        return;
+      }
+    }
     // Surface the error name + first line of message via toast so users see a
     // visual indicator instead of just the fallback card. Full stack stays in
     // console for devs; toast keeps it short to avoid wall-of-text.
@@ -31,6 +45,11 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleRetry = () => {
+    if (typeof window !== "undefined") {
+      const current = window.location.href;
+      window.location.replace(current.includes("?") ? `${current}&__retry=${Date.now()}` : `${current}?__retry=${Date.now()}`);
+      return;
+    }
     this.setState((prev) => ({ hasError: false, retryKey: prev.retryKey + 1 }));
   };
 

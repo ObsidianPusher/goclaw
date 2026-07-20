@@ -19,6 +19,7 @@ type httpHandlers struct {
 	agents           *httpapi.AgentsHandler
 	skills           *httpapi.SkillsHandler
 	traces           *httpapi.TracesHandler
+	users            *httpapi.UsersHandler
 	mcp              *httpapi.MCPHandler
 	channelInstances *httpapi.ChannelInstancesHandler
 	providers        *httpapi.ProvidersHandler
@@ -49,6 +50,9 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	}
 	if h.traces != nil {
 		d.server.SetTracesHandler(h.traces)
+	}
+	if h.users != nil {
+		d.server.SetUsersHandler(h.users)
 	}
 	if d.pgStores != nil && d.pgStores.Sessions != nil {
 		d.server.SetSessionsHandler(httpapi.NewSessionsHandler(d.pgStores.Sessions, d.pgStores.Agents, d.msgBus, d.cfg))

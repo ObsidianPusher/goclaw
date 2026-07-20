@@ -267,6 +267,20 @@ func normalizeProviderForWrite(p *store.LLMProviderData) {
 	normalizeOllamaAPIBase(p)
 }
 
+func validateProviderEmbeddingSettings(p *store.LLMProviderData) error {
+	if p == nil {
+		return nil
+	}
+	embedding := store.ParseEmbeddingSettings(p.Settings)
+	if embedding == nil || !embedding.Enabled {
+		return nil
+	}
+	if embedding.Dimensions != 0 && embedding.Dimensions != store.RequiredMemoryEmbeddingDimensions {
+		return fmt.Errorf("embedding dimensions must be %d", store.RequiredMemoryEmbeddingDimensions)
+	}
+	return nil
+}
+
 // validateProviderURL rejects provider base URLs pointing to internal/private networks.
 // Defense-in-depth: prevents SSRF when providers are later used for API calls.
 func validateProviderURL(rawURL string, providerType string) error {
@@ -367,6 +381,11 @@ func (h *ProvidersHandler) handleCreateProvider(w http.ResponseWriter, r *http.R
 	}
 
 	if err := validateChatGPTOAuthProviderCandidate(r.Context(), h.store, uuid.Nil, &p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if err := validateProviderEmbeddingSettings(&p); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
@@ -481,6 +500,11 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 
 	if pt, ok := updates["provider_type"].(string); ok && pt != "" && !store.ValidProviderTypes[pt] {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidRequest, "unsupported provider_type")})
+		return
+	}
+
+	if err := validateProviderEmbeddingSettings(&candidate); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
