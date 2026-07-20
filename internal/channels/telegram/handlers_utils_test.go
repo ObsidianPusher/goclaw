@@ -129,6 +129,32 @@ func TestDetectMention_BotCommandWithAtSuffix(t *testing.T) {
 	}
 }
 
+func TestDetectMention_UnicodePrefixUsesUTF16Offsets(t *testing.T) {
+	ch := &Channel{}
+	msg := &telego.Message{
+		Text: "你@testbot 帮忙看看",
+		Entities: []telego.MessageEntity{
+			{Type: "mention", Offset: 1, Length: 8},
+		},
+	}
+	if !ch.detectMention(msg, "testbot") {
+		t.Error("detectMention should handle UTF-16 entity offsets without panicking")
+	}
+}
+
+func TestDetectMention_InvalidEntityRangeFallsBackSafely(t *testing.T) {
+	ch := &Channel{}
+	msg := &telego.Message{
+		Text: "hello @testbot",
+		Entities: []telego.MessageEntity{
+			{Type: "mention", Offset: 999, Length: 8},
+		},
+	}
+	if !ch.detectMention(msg, "testbot") {
+		t.Error("detectMention should ignore invalid entity ranges and still use fallback detection")
+	}
+}
+
 // --- hasOtherMention ---
 
 func TestHasOtherMention_NoMentions(t *testing.T) {
@@ -205,6 +231,19 @@ func TestHasOtherMention_CaptionWithOtherMention(t *testing.T) {
 	}
 	if !ch.hasOtherMention(msg, "mybot") {
 		t.Error("hasOtherMention should detect other @mention in caption")
+	}
+}
+
+func TestHasOtherMention_UnicodePrefixUsesUTF16Offsets(t *testing.T) {
+	ch := &Channel{}
+	msg := &telego.Message{
+		Text: "你@otherbot hi",
+		Entities: []telego.MessageEntity{
+			{Type: "mention", Offset: 1, Length: 9},
+		},
+	}
+	if !ch.hasOtherMention(msg, "mybot") {
+		t.Error("hasOtherMention should handle UTF-16 entity offsets without panicking")
 	}
 }
 

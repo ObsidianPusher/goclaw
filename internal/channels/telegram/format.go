@@ -32,6 +32,21 @@ var htmlToMdReplacers = []struct {
 	{regexp.MustCompile(`(?i)<a\s+href="([^"]+)"[^>]*>([\s\S]*?)</a>`), "[$2]($1)"},
 }
 
+var (
+	tgURLRe            = regexp.MustCompile(`https?://[^\s<>\)\]]+`)
+	tgHeaderRe         = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
+	tgBlockquoteRe     = regexp.MustCompile(`(?m)^>\s*(.*)$`)
+	tgMarkdownLinkRe   = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
+	tgBoldAsteriskRe   = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	tgBoldUnderscoreRe = regexp.MustCompile(`__(.+?)__`)
+	tgMentionRe        = regexp.MustCompile(`(^|\W)(@\w+)`)
+	tgItalicRe         = regexp.MustCompile(`_([^_]+)_`)
+	tgStrikeRe         = regexp.MustCompile(`~~(.+?)~~`)
+	tgListItemRe       = regexp.MustCompile(`(?m)^[-*]\s+`)
+	tgCodeBlockRe      = regexp.MustCompile("```[\\w]*\\n?([\\s\\S]*?)```")
+	tgInlineCodeRe     = regexp.MustCompile("`([^`]+)`")
+)
+
 func htmlTagToMarkdown(text string) string {
 	for _, r := range htmlToMdReplacers {
 		text = r.re.ReplaceAllString(text, r.repl)
@@ -63,40 +78,37 @@ func markdownToTelegramHTML(text string) string {
 	inlineCodes := extractInlineCodes(text)
 	text = inlineCodes.text
 
-
 	// Extract and protect bare URLs from italic parsing.
 	// URLs with underscores (e.g. syngas_dailymail_2026_ai) get broken by
 	// the italic regex which matches _text_ patterns inside URLs.
 	var urlPlaceholders []string
-	reURL := regexp.MustCompile(`https?://[^\s<>\)\]]+`)
-	text = reURL.ReplaceAllStringFunc(text, func(s string) string {
+	text = tgURLRe.ReplaceAllStringFunc(text, func(s string) string {
 		idx := len(urlPlaceholders)
 		urlPlaceholders = append(urlPlaceholders, s)
 		return fmt.Sprintf("\x00URL%d\x00", idx)
 	})
 	// Strip markdown headers
-	text = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`).ReplaceAllString(text, "$1")
+	text = tgHeaderRe.ReplaceAllString(text, "$1")
 
 	// Strip blockquotes
-	text = regexp.MustCompile(`(?m)^>\s*(.*)$`).ReplaceAllString(text, "$1")
+	text = tgBlockquoteRe.ReplaceAllString(text, "$1")
 
 	// Escape HTML
 	text = escapeHTML(text)
 
 	// Convert markdown links
-	text = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`).ReplaceAllString(text, `<a href="$2">$1</a>`)
+	text = tgMarkdownLinkRe.ReplaceAllString(text, `<a href="$2">$1</a>`)
 
 	// Bold
-	text = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(text, "<b>$1</b>")
-	text = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(text, "<b>$1</b>")
+	text = tgBoldAsteriskRe.ReplaceAllString(text, "<b>$1</b>")
+	text = tgBoldUnderscoreRe.ReplaceAllString(text, "<b>$1</b>")
 
 	// Protect @mentions from italic conversion and convert to clickable Telegram links.
 	// In HTML parse_mode, Telegram does NOT auto-link @username — we must use <a> tags.
 	// Uses (^|\W) prefix to avoid matching emails like user@domain.com.
 	var mentionPlaceholders []string
-	reMention := regexp.MustCompile(`(^|\W)(@\w+)`)
-	text = reMention.ReplaceAllStringFunc(text, func(s string) string {
-		match := reMention.FindStringSubmatch(s)
+	text = tgMentionRe.ReplaceAllStringFunc(text, func(s string) string {
+		match := tgMentionRe.FindStringSubmatch(s)
 		if len(match) < 3 {
 			return s
 		}
@@ -106,9 +118,8 @@ func markdownToTelegramHTML(text string) string {
 	})
 
 	// Italic
-	reItalic := regexp.MustCompile(`_([^_]+)_`)
-	text = reItalic.ReplaceAllStringFunc(text, func(s string) string {
-		match := reItalic.FindStringSubmatch(s)
+	text = tgItalicRe.ReplaceAllStringFunc(text, func(s string) string {
+		match := tgItalicRe.FindStringSubmatch(s)
 		if len(match) < 2 {
 			return s
 		}
@@ -116,7 +127,7 @@ func markdownToTelegramHTML(text string) string {
 	})
 
 	// Strikethrough
-	text = regexp.MustCompile(`~~(.+?)~~`).ReplaceAllString(text, "<s>$1</s>")
+	text = tgStrikeRe.ReplaceAllString(text, "<s>$1</s>")
 
 	// Restore @mentions as plain text (protected from italic conversion above).
 	// Do NOT wrap in <a href="https://t.me/..."> — LLM @mentions are not
@@ -126,7 +137,7 @@ func markdownToTelegramHTML(text string) string {
 	}
 
 	// List items
-	text = regexp.MustCompile(`(?m)^[-*]\s+`).ReplaceAllString(text, "• ")
+	text = tgListItemRe.ReplaceAllString(text, "• ")
 
 	// Restore bare URLs (protected from italic parsing above).
 	for i, u := range urlPlaceholders {
@@ -161,8 +172,7 @@ type codeBlockMatch struct {
 }
 
 func extractCodeBlocks(text string) codeBlockMatch {
-	re := regexp.MustCompile("```[\\w]*\\n?([\\s\\S]*?)```")
-	matches := re.FindAllStringSubmatch(text, -1)
+	matches := tgCodeBlockRe.FindAllStringSubmatch(text, -1)
 
 	codes := make([]string, 0, len(matches))
 	for _, match := range matches {
@@ -170,7 +180,7 @@ func extractCodeBlocks(text string) codeBlockMatch {
 	}
 
 	i := 0
-	text = re.ReplaceAllStringFunc(text, func(_ string) string {
+	text = tgCodeBlockRe.ReplaceAllStringFunc(text, func(_ string) string {
 		placeholder := fmt.Sprintf("\x00CB%d\x00", i)
 		i++
 		return placeholder
@@ -185,8 +195,7 @@ type inlineCodeMatch struct {
 }
 
 func extractInlineCodes(text string) inlineCodeMatch {
-	re := regexp.MustCompile("`([^`]+)`")
-	matches := re.FindAllStringSubmatch(text, -1)
+	matches := tgInlineCodeRe.FindAllStringSubmatch(text, -1)
 
 	codes := make([]string, 0, len(matches))
 	for _, match := range matches {
@@ -194,7 +203,7 @@ func extractInlineCodes(text string) inlineCodeMatch {
 	}
 
 	i := 0
-	text = re.ReplaceAllStringFunc(text, func(_ string) string {
+	text = tgInlineCodeRe.ReplaceAllStringFunc(text, func(_ string) string {
 		placeholder := fmt.Sprintf("\x00IC%d\x00", i)
 		i++
 		return placeholder

@@ -117,7 +117,14 @@ func collectTableRows(table *html.Node, mode convertMode) [][]string {
 
 // --- output cleanup ---
 
-var reMultiNL = regexp.MustCompile(`\n{3,}`)
+var (
+	reMultiNL            = regexp.MustCompile(`\n{3,}`)
+	reStripTags          = regexp.MustCompile(`<[^>]+>`)
+	reMarkdownHeader     = regexp.MustCompile(`(?m)^#{1,6}\s+`)
+	reMarkdownInlineCode = regexp.MustCompile("`[^`]+`")
+	reMarkdownLink       = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
+	reMarkdownImage      = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
+)
 
 func cleanOutput(s string) string {
 	s = reMultiNL.ReplaceAllString(s, "\n\n")
@@ -136,9 +143,6 @@ func cleanTextOutput(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// stripTagsFallback is a last-resort fallback if the HTML parser fails.
-var reStripTags = regexp.MustCompile(`<[^>]+>`)
-
 func stripTagsFallback(s string) string {
 	return strings.TrimSpace(reStripTags.ReplaceAllString(s, ""))
 }
@@ -146,14 +150,14 @@ func stripTagsFallback(s string) string {
 // markdownToText strips markdown formatting for text mode.
 func markdownToText(md string) string {
 	s := md
-	s = regexp.MustCompile(`(?m)^#{1,6}\s+`).ReplaceAllString(s, "")
+	s = reMarkdownHeader.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "**", "")
 	s = strings.ReplaceAll(s, "__", "")
-	s = regexp.MustCompile("`[^`]+`").ReplaceAllStringFunc(s, func(m string) string {
+	s = reMarkdownInlineCode.ReplaceAllStringFunc(s, func(m string) string {
 		return strings.Trim(m, "`")
 	})
-	s = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(s, "$1")
-	s = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`).ReplaceAllString(s, "$1")
+	s = reMarkdownImage.ReplaceAllString(s, "$1")
+	s = reMarkdownLink.ReplaceAllString(s, "$1")
 	s = reMultiNL.ReplaceAllString(s, "\n\n")
 	return strings.TrimSpace(s)
 }

@@ -6,6 +6,19 @@ import (
 	"strings"
 )
 
+var (
+	waHeaderRe         = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
+	waBlockquoteRe     = regexp.MustCompile(`(?m)^>\s*(.*)$`)
+	waMarkdownLinkRe   = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
+	waBoldAsteriskRe   = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	waBoldUnderscoreRe = regexp.MustCompile(`__(.+?)__`)
+	waStrikeRe         = regexp.MustCompile(`~~(.+?)~~`)
+	waInlineCodeRe     = regexp.MustCompile("`([^`]+)`")
+	waListItemRe       = regexp.MustCompile(`(?m)^[-*]\s+`)
+	waMultiBlankLineRe = regexp.MustCompile(`\n{3,}`)
+	waCodeBlockRe      = regexp.MustCompile("```[\\w]*\\n?([\\s\\S]*?)```")
+)
+
 // markdownToWhatsApp converts Markdown-formatted LLM output to WhatsApp's native
 // formatting syntax. WhatsApp supports: *bold*, _italic_, ~strikethrough~, ```code```.
 // Unsupported features are simplified: headers → bold, links → "text url", tables → plain.
@@ -22,26 +35,26 @@ func markdownToWhatsApp(text string) string {
 	text = codeBlocks.text
 
 	// Headers (##, ###, etc.) → *bold text* (WhatsApp has no header concept).
-	text = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`).ReplaceAllString(text, "*$1*")
+	text = waHeaderRe.ReplaceAllString(text, "*$1*")
 
 	// Blockquotes → plain text.
-	text = regexp.MustCompile(`(?m)^>\s*(.*)$`).ReplaceAllString(text, "$1")
+	text = waBlockquoteRe.ReplaceAllString(text, "$1")
 
 	// Links [text](url) → "text url" (WhatsApp doesn't support markdown links).
-	text = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`).ReplaceAllString(text, "$1 $2")
+	text = waMarkdownLinkRe.ReplaceAllString(text, "$1 $2")
 
 	// Bold: **text** or __text__ → *text*
-	text = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(text, "*$1*")
-	text = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(text, "*$1*")
+	text = waBoldAsteriskRe.ReplaceAllString(text, "*$1*")
+	text = waBoldUnderscoreRe.ReplaceAllString(text, "*$1*")
 
 	// Strikethrough: ~~text~~ → ~text~
-	text = regexp.MustCompile(`~~(.+?)~~`).ReplaceAllString(text, "~$1~")
+	text = waStrikeRe.ReplaceAllString(text, "~$1~")
 
 	// Inline code: `code` → ```code``` (WhatsApp has no inline code, only blocks).
-	text = regexp.MustCompile("`([^`]+)`").ReplaceAllString(text, "```$1```")
+	text = waInlineCodeRe.ReplaceAllString(text, "```$1```")
 
 	// List items: leading - or * → bullet •
-	text = regexp.MustCompile(`(?m)^[-*]\s+`).ReplaceAllString(text, "• ")
+	text = waListItemRe.ReplaceAllString(text, "• ")
 
 	// Restore code blocks as ``` … ``` preserving original content.
 	for i, code := range codeBlocks.codes {
@@ -51,7 +64,7 @@ func markdownToWhatsApp(text string) string {
 	}
 
 	// Collapse 3+ blank lines to 2.
-	text = regexp.MustCompile(`\n{3,}`).ReplaceAllString(text, "\n\n")
+	text = waMultiBlankLineRe.ReplaceAllString(text, "\n\n")
 
 	return strings.TrimSpace(text)
 }
@@ -90,8 +103,7 @@ type waCodeBlockMatch struct {
 // waExtractCodeBlocks pulls fenced code blocks out of text and replaces them with
 // \x00CB{n}\x00 placeholders so other regex passes don't mangle their contents.
 func waExtractCodeBlocks(text string) waCodeBlockMatch {
-	re := regexp.MustCompile("```[\\w]*\\n?([\\s\\S]*?)```")
-	matches := re.FindAllStringSubmatch(text, -1)
+	matches := waCodeBlockRe.FindAllStringSubmatch(text, -1)
 
 	codes := make([]string, 0, len(matches))
 	for _, m := range matches {
@@ -99,7 +111,7 @@ func waExtractCodeBlocks(text string) waCodeBlockMatch {
 	}
 
 	i := 0
-	text = re.ReplaceAllStringFunc(text, func(_ string) string {
+	text = waCodeBlockRe.ReplaceAllStringFunc(text, func(_ string) string {
 		placeholder := fmt.Sprintf("\x00CB%d\x00", i)
 		i++
 		return placeholder

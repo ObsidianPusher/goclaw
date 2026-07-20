@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 )
@@ -41,6 +42,25 @@ func stripBotMention(text, botUsername string) string {
 	return strings.TrimSpace(regexp.MustCompile(pattern).ReplaceAllString(text, "$1"))
 }
 
+type telegramEntityTextView struct {
+	utf16Text []uint16
+}
+
+func newTelegramEntityTextView(text string) telegramEntityTextView {
+	return telegramEntityTextView{utf16Text: utf16.Encode([]rune(text))}
+}
+
+func (v telegramEntityTextView) slice(offset, length int) (string, bool) {
+	if offset < 0 || length <= 0 {
+		return "", false
+	}
+	end := offset + length
+	if end < offset || end > len(v.utf16Text) {
+		return "", false
+	}
+	return string(utf16.Decode(v.utf16Text[offset:end])), true
+}
+
 // detectMention checks if a Telegram message mentions the bot.
 // Checks both msg.Text/Entities (text messages) and msg.Caption/CaptionEntities (photo/media messages).
 func (c *Channel) detectMention(msg *telego.Message, botUsername string) bool {
@@ -60,16 +80,17 @@ func (c *Channel) detectMention(msg *telego.Message, botUsername string) bool {
 		if pair.text == "" {
 			continue
 		}
+		textView := newTelegramEntityTextView(pair.text)
 		for _, entity := range pair.entities {
 			if entity.Type == "mention" {
-				mentioned := pair.text[entity.Offset : entity.Offset+entity.Length]
-				if strings.EqualFold(mentioned, "@"+botUsername) {
+				mentioned, ok := textView.slice(entity.Offset, entity.Length)
+				if ok && strings.EqualFold(mentioned, "@"+botUsername) {
 					return true
 				}
 			}
 			if entity.Type == "bot_command" {
-				cmdText := pair.text[entity.Offset : entity.Offset+entity.Length]
-				if strings.Contains(strings.ToLower(cmdText), "@"+lowerBot) {
+				cmdText, ok := textView.slice(entity.Offset, entity.Length)
+				if ok && strings.Contains(strings.ToLower(cmdText), "@"+lowerBot) {
 					return true
 				}
 			}
@@ -110,9 +131,13 @@ func (c *Channel) hasOtherMention(msg *telego.Message, myUsername string) bool {
 		if pair.text == "" {
 			continue
 		}
+		textView := newTelegramEntityTextView(pair.text)
 		for _, entity := range pair.entities {
 			if entity.Type == "mention" {
-				mentioned := pair.text[entity.Offset : entity.Offset+entity.Length]
+				mentioned, ok := textView.slice(entity.Offset, entity.Length)
+				if !ok {
+					continue
+				}
 				mentionedLower := strings.ToLower(mentioned)
 				// Skip our own mention
 				if mentionedLower == "@"+lowerMy {
@@ -122,7 +147,10 @@ func (c *Channel) hasOtherMention(msg *telego.Message, myUsername string) bool {
 				return true
 			}
 			if entity.Type == "bot_command" {
-				cmdText := pair.text[entity.Offset : entity.Offset+entity.Length]
+				cmdText, ok := textView.slice(entity.Offset, entity.Length)
+				if !ok {
+					continue
+				}
 				cmdLower := strings.ToLower(cmdText)
 				// Commands addressed to another bot: /cmd@other_bot
 				if atIdx := strings.Index(cmdLower, "@"); atIdx > 0 {
