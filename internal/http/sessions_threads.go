@@ -54,7 +54,7 @@ func (h *SessionThreadsHandler) handleDeleteThread(w http.ResponseWriter, r *htt
 
 func (h *SessionThreadsHandler) canDeleteSession(ctx context.Context, key string) bool {
 	role := permissions.Role(store.RoleFromContext(ctx))
-	if role == permissions.RoleOwner || role == permissions.RoleAdmin {
+	if role == permissions.RoleOwner {
 		return true
 	}
 	userID := store.UserIDFromContext(ctx)

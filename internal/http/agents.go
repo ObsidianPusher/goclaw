@@ -232,13 +232,11 @@ func (h *AgentsHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/agents", h.authMiddleware(h.handleList))
 	mux.HandleFunc("POST /v1/agents", h.adminMiddleware(h.handleCreate))
 	mux.HandleFunc("GET /v1/agents/{id}", h.authMiddleware(h.handleGet))
-	// Finding #15: PUT /v1/agents/{id} is gated by adminMiddleware (RoleAdmin required).
-	// Admin-only access significantly reduces abuse risk — rapid writes by a malicious admin
-	// are an insider threat with broader capabilities than tts_params mutation.
-	// No additional per-user rate limiter is added at this time (YAGNI). Re-evaluate
-	// if non-admin write paths are ever added or the endpoint is exposed via OAuth scopes.
-	mux.HandleFunc("PUT /v1/agents/{id}", h.adminMiddleware(h.handleUpdate))
-	mux.HandleFunc("PATCH /v1/agents/{id}/other-config", h.adminMiddleware(h.handlePatchOtherConfig))
+	// Tenant-scoped agent settings are shared across all tenant users.
+	// Keep create/delete/share/admin operations restricted, but allow any
+	// authenticated tenant user with write-capable auth to update agent settings.
+	mux.HandleFunc("PUT /v1/agents/{id}", h.authMiddleware(h.handleUpdate))
+	mux.HandleFunc("PATCH /v1/agents/{id}/other-config", h.authMiddleware(h.handlePatchOtherConfig))
 	mux.HandleFunc("DELETE /v1/agents/{id}", h.adminMiddleware(h.handleDelete))
 	// Bulk operations (admin+)
 	mux.HandleFunc("POST /v1/agents/sync-workspace", h.adminMiddleware(h.handleSyncWorkspace))
@@ -467,8 +465,8 @@ func (h *AgentsHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Tenant admins can update any agent in their tenant (adminMiddleware already
-	// verified RoleAdmin). System owners can update any agent across tenants.
+	// Tenant users can update any agent in their tenant. System owners can update
+	// any agent across tenants.
 	// GetByID respects tenant scoping from context, so if the agent is returned
 	// it belongs to the caller's tenant.
 	ag, err := h.agents.GetByID(r.Context(), id)

@@ -9,7 +9,7 @@ import (
 )
 
 func CanSeeAll(role permissions.Role, ownerIDs []string, userID string) bool {
-	if permissions.HasMinRole(role, permissions.RoleAdmin) {
+	if role == permissions.RoleOwner {
 		return true
 	}
 	if userID != "" && slices.Contains(ownerIDs, userID) {
