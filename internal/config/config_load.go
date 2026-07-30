@@ -114,7 +114,7 @@ func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			cfg.ensureGeneratedDefaults()
+			cfg.ensureGeneratedDefaultsForCreate()
 			if err := Save(path, cfg); err != nil {
 				slog.Warn("create default config failed; returning in-memory defaults", "path", path, "error", err)
 				return cfg, nil
@@ -129,7 +129,7 @@ func Load(path string) (*Config, error) {
 	}
 
 	cfg.normalizeLoadedConfig()
-	cfg.ensureGeneratedDefaults()
+	cfg.ensureGeneratedDefaultsForLoad()
 	return cfg, nil
 }
 
@@ -226,10 +226,18 @@ func (c *Config) normalizeLoadedConfig() {
 	c.Gateway.AllowedOrigins = trimCleanStrings(c.Gateway.AllowedOrigins)
 }
 
-func (c *Config) ensureGeneratedDefaults() {
+func (c *Config) ensureGeneratedDefaultsForCreate() {
 	if c.Gateway.Token == "" {
 		c.Gateway.Token = randomHexToken(16)
 	}
+	c.ensureGeneratedRuntimeDefaults()
+}
+
+func (c *Config) ensureGeneratedDefaultsForLoad() {
+	c.ensureGeneratedRuntimeDefaults()
+}
+
+func (c *Config) ensureGeneratedRuntimeDefaults() {
 	if c.Database.EncryptionKey == "" {
 		c.Database.EncryptionKey = randomHexToken(32)
 	}

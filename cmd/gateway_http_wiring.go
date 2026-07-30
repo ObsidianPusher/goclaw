@@ -89,7 +89,6 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 		if pc := d.cfg.Channels.PendingCompaction; pc != nil {
 			h.pendingMessages.SetKeepRecent(pc.KeepRecent)
 			h.pendingMessages.SetMaxTokens(pc.MaxTokens)
-			h.pendingMessages.SetProviderModel(pc.Provider, pc.Model)
 		}
 		d.server.SetPendingMessagesHandler(h.pendingMessages)
 	}
@@ -167,7 +166,7 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 
 	// Knowledge graph API
 	if d.pgStores != nil && d.pgStores.KnowledgeGraph != nil {
-		d.server.SetKnowledgeGraphHandler(httpapi.NewKnowledgeGraphHandler(d.pgStores.KnowledgeGraph, d.pgStores.BuiltinTools, d.providerRegistry))
+		d.server.SetKnowledgeGraphHandler(httpapi.NewKnowledgeGraphHandler(d.pgStores.KnowledgeGraph, d.pgStores.BuiltinTools, d.pgStores.SystemConfigs, d.providerRegistry))
 	}
 
 	// V3: Evolution metrics + suggestions API

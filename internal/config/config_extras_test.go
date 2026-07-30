@@ -330,6 +330,38 @@ func TestApplySystemConfigs(t *testing.T) {
 	}
 }
 
+func TestApplySystemConfigs_SharedLLMOverridesLegacyFeatureProviders(t *testing.T) {
+	cfg := Default()
+	cfg.ApplySystemConfigs(map[string]string{
+		"llm.provider":         "openai",
+		"llm.model":            "gpt-4.1",
+		"background.provider":  "anthropic",
+		"background.model":     "claude-sonnet-4",
+		"compaction.threshold": "120",
+		"compaction.provider":  "groq",
+		"compaction.model":     "llama-legacy",
+	})
+
+	if cfg.Gateway.BackgroundProvider != "openai" {
+		t.Fatalf("background provider = %q, want %q", cfg.Gateway.BackgroundProvider, "openai")
+	}
+	if cfg.Gateway.BackgroundModel != "gpt-4.1" {
+		t.Fatalf("background model = %q, want %q", cfg.Gateway.BackgroundModel, "gpt-4.1")
+	}
+	if cfg.Channels.PendingCompaction == nil {
+		t.Fatal("pending compaction config should be initialized")
+	}
+	if cfg.Channels.PendingCompaction.Provider != "openai" {
+		t.Fatalf("compaction provider = %q, want %q", cfg.Channels.PendingCompaction.Provider, "openai")
+	}
+	if cfg.Channels.PendingCompaction.Model != "gpt-4.1" {
+		t.Fatalf("compaction model = %q, want %q", cfg.Channels.PendingCompaction.Model, "gpt-4.1")
+	}
+	if cfg.Channels.PendingCompaction.Threshold != 120 {
+		t.Fatalf("compaction threshold = %d, want %d", cfg.Channels.PendingCompaction.Threshold, 120)
+	}
+}
+
 // --- Save / Load round-trip ---
 
 func TestSaveLoad_RoundTrip(t *testing.T) {

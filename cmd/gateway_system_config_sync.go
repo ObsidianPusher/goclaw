@@ -84,6 +84,13 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 		}
 	}
 
+	sharedProvider := cfg.Gateway.BackgroundProvider
+	sharedModel := cfg.Gateway.BackgroundModel
+	if sharedProvider == "" && cfg.Channels.PendingCompaction != nil {
+		sharedProvider = cfg.Channels.PendingCompaction.Provider
+		sharedModel = cfg.Channels.PendingCompaction.Model
+	}
+
 	// Agent defaults
 	set("agent.default_provider", cfg.Agents.Defaults.Provider)
 	set("agent.default_model", cfg.Agents.Defaults.Model)
@@ -101,6 +108,10 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 	setInt("runtime.memory_limit_mb", cfg.Runtime.MemoryLimitMB)
 	set("backup.output_dir", cfg.Backup.OutputDir)
 	setInt("backup.interval_minutes", cfg.Backup.IntervalMinutes)
+
+	// Shared system LLM
+	set("llm.provider", sharedProvider)
+	set("llm.model", sharedModel)
 
 	// Background workers
 	set("background.provider", cfg.Gateway.BackgroundProvider)

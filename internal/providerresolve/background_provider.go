@@ -10,8 +10,9 @@ import (
 )
 
 // ResolveBackgroundProvider resolves the LLM provider for background workers.
-// Fallback chain: background.provider → agent.default_provider → first registered.
-// Used by vault enrichment, episodic summarization, dreaming consolidation.
+// Fallback chain: llm.provider → background.provider → agent.default_provider
+// → first registered. Used by vault enrichment, episodic summarization, and
+// dreaming consolidation.
 func ResolveBackgroundProvider(
 	ctx context.Context,
 	tenantID uuid.UUID,
@@ -33,6 +34,7 @@ func ResolveBackgroundProvider(
 		} else {
 			slog.Debug("background: loaded system_configs",
 				"tenant", tenantID,
+				"llm.provider", configs[SystemLLMProviderKey],
 				"background.provider", configs["background.provider"],
 				"agent.default_provider", configs["agent.default_provider"])
 		}
@@ -57,8 +59,10 @@ func ResolveBackgroundProvider(
 		return p, model, true
 	}
 
-	// 1. Explicit background config
-	if p, m, ok := tryResolve(configs["background.provider"], configs["background.model"], "background.provider"); ok {
+	sharedProvider, sharedModel := ResolveSharedProviderModel(configs, "background.provider", "background.model")
+
+	// 1. Shared system LLM config (or legacy background config when shared unset)
+	if p, m, ok := tryResolve(sharedProvider, sharedModel, "llm/background.provider"); ok {
 		return p, m
 	}
 	// 2. Agent default provider
@@ -78,6 +82,7 @@ func ResolveBackgroundProvider(
 	}
 	slog.Warn("background: using fallback provider (no explicit config)",
 		"tenant", tenantID, "provider", names[0], "available", names,
+		"llm.provider", configs[SystemLLMProviderKey],
 		"background.provider", configs["background.provider"],
 		"agent.default_provider", configs["agent.default_provider"])
 	return p, p.DefaultModel()

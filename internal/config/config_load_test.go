@@ -37,6 +37,9 @@ func TestLoad_MissingFile_UsesDefaults(t *testing.T) {
 	if cfg.Gateway.Port != 18790 {
 		t.Fatalf("expected default port, got %d", cfg.Gateway.Port)
 	}
+	if cfg.Gateway.Token == "" {
+		t.Fatal("expected generated gateway token for newly created default config")
+	}
 }
 
 // --- Load with valid JSON5 ---
@@ -97,6 +100,20 @@ func TestLoad_FileValuesOverride(t *testing.T) {
 	}
 	if cfg.Gateway.Port != 7777 {
 		t.Fatalf("file override: got port %d, want 7777", cfg.Gateway.Port)
+	}
+}
+
+func TestLoad_ExistingBlankGatewayToken_IsPreservedBlank(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	os.WriteFile(cfgPath, []byte(`{"gateway":{"token":""}}`), 0644)
+
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load error: %v", err)
+	}
+	if cfg.Gateway.Token != "" {
+		t.Fatalf("gateway token: got %q, want blank so DB secrets can overlay", cfg.Gateway.Token)
 	}
 }
 

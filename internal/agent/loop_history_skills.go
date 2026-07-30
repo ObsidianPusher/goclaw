@@ -2,12 +2,11 @@ package agent
 
 import "context"
 
-// Hybrid skill thresholds: when skill count and total token estimate are below
-// these limits, inline all skills as XML in the system prompt (like TS).
-// Above these limits, only include skill_search instructions.
+// Hybrid skill thresholds: keep inline skills only when the set is truly small.
+// Larger catalogs switch to search mode to reduce prompt weight and cognitive load.
 const (
-	skillInlineMaxCount  = 60   // max skills to inline
-	skillInlineMaxTokens = 3000 // max estimated tokens for skill descriptions
+	skillInlineMaxCount  = 16   // max skills to inline
+	skillInlineMaxTokens = 1200 // max estimated tokens for skill descriptions
 )
 
 // resolveSkillsSummary dynamically builds the skills summary for the system prompt.

@@ -4,25 +4,23 @@ export interface InitState {
   intentClassify: boolean;
   backupOutputDir: string;
   backupIntervalMinutes: string;
-  compProvider: string;
-  compModel: string;
+  llmProvider: string;
+  llmModel: string;
   compThreshold: string;
   compKeepRecent: string;
   compMaxTokens: string;
-  kgProvider: string;
-  kgModel: string;
+  kgAutoExtract: boolean;
+  kgLegacyProvider: string;
+  kgLegacyModel: string;
   kgMinConfidence: string;
-  bgProvider: string;
-  bgModel: string;
 }
 
 export const DEFAULTS: InitState = {
   toolStatus: true, blockReply: false, intentClassify: true,
   backupOutputDir: "", backupIntervalMinutes: "",
-  compProvider: "", compModel: "",
+  llmProvider: "", llmModel: "",
   compThreshold: "", compKeepRecent: "", compMaxTokens: "",
-  kgProvider: "", kgModel: "", kgMinConfidence: "0.75",
-  bgProvider: "", bgModel: "",
+  kgAutoExtract: false, kgLegacyProvider: "", kgLegacyModel: "", kgMinConfidence: "0.75",
 };
 
 export function parseBool(v: string | undefined, fallback: boolean): boolean {

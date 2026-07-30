@@ -3,13 +3,8 @@ import { Archive, Clock, Hash, Info } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { ProviderModelSelect } from "@/components/shared/provider-model-select";
 
 interface SystemSettingsCompactionCardProps {
-  compProvider: string;
-  setCompProvider: (v: string) => void;
-  compModel: string;
-  setCompModel: (v: string) => void;
   compThreshold: string;
   setCompThreshold: (v: string) => void;
   compKeepRecent: string;
@@ -19,8 +14,6 @@ interface SystemSettingsCompactionCardProps {
 }
 
 export function SystemSettingsCompactionCard({
-  compProvider, setCompProvider,
-  compModel, setCompModel,
   compThreshold, setCompThreshold,
   compKeepRecent, setCompKeepRecent,
   compMaxTokens, setCompMaxTokens,
@@ -34,17 +27,6 @@ export function SystemSettingsCompactionCard({
         <CardDescription>{t("compaction.description")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-0 pt-0">
-        <div className="border-b pb-4">
-          <ProviderModelSelect
-            provider={compProvider}
-            onProviderChange={setCompProvider}
-            model={compModel}
-            onModelChange={setCompModel}
-            allowEmpty
-            providerPlaceholder={t("compaction.providerPlaceholder")}
-          />
-        </div>
-
         <div className="flex items-start justify-between gap-4 border-b py-4">
           <div className="flex items-start gap-3">
             <Archive className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />

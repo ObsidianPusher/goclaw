@@ -24,11 +24,18 @@ type BuiltinToolsHandler struct {
 	tenantStore    store.TenantStore
 	secretsStore   store.ConfigSecretsStore
 	msgBus         *bus.MessageBus
+	runtimeTools   interface {
+		HasRegistered(name string) bool
+		IsCallable(name string) bool
+	}
 }
 
 // NewBuiltinToolsHandler creates a handler for built-in tool management endpoints.
-func NewBuiltinToolsHandler(s store.BuiltinToolStore, tenantCfgs store.BuiltinToolTenantConfigStore, tenantStore store.TenantStore, secretsStore store.ConfigSecretsStore, msgBus *bus.MessageBus) *BuiltinToolsHandler {
-	return &BuiltinToolsHandler{store: s, tenantCfgStore: tenantCfgs, tenantStore: tenantStore, secretsStore: secretsStore, msgBus: msgBus}
+func NewBuiltinToolsHandler(s store.BuiltinToolStore, tenantCfgs store.BuiltinToolTenantConfigStore, tenantStore store.TenantStore, secretsStore store.ConfigSecretsStore, msgBus *bus.MessageBus, runtimeTools interface {
+	HasRegistered(name string) bool
+	IsCallable(name string) bool
+}) *BuiltinToolsHandler {
+	return &BuiltinToolsHandler{store: s, tenantCfgStore: tenantCfgs, tenantStore: tenantStore, secretsStore: secretsStore, msgBus: msgBus, runtimeTools: runtimeTools}
 }
 
 // toolSecretKeys maps (tool_name, settings field path) → config_secrets key.
@@ -166,6 +173,39 @@ func (h *BuiltinToolsHandler) getSecretsStatus(ctx context.Context, toolName str
 	return status
 }
 
+func (h *BuiltinToolsHandler) withRuntimeMetadata(def store.BuiltinToolDef) store.BuiltinToolDef {
+	if h.runtimeTools == nil {
+		return def
+	}
+
+	meta := map[string]any{}
+	if len(def.Metadata) > 0 {
+		if err := json.Unmarshal(def.Metadata, &meta); err != nil {
+			return def
+		}
+	}
+	runtimeMeta, _ := meta["runtime"].(map[string]any)
+	if runtimeMeta == nil {
+		runtimeMeta = map[string]any{}
+	}
+
+	available := h.runtimeTools.HasRegistered(def.Name)
+	callable := false
+	if available {
+		callable = h.runtimeTools.IsCallable(def.Name)
+	}
+
+	runtimeMeta["available"] = available
+	runtimeMeta["callable"] = callable
+	meta["runtime"] = runtimeMeta
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return def
+	}
+	def.Metadata = raw
+	return def
+}
+
 func (h *BuiltinToolsHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	result, err := h.store.List(r.Context())
 	if err != nil {
@@ -189,7 +229,7 @@ func (h *BuiltinToolsHandler) handleList(w http.ResponseWriter, r *http.Request)
 			}
 			enriched := make([]toolWithTenantAndSecrets, len(result))
 			for i, t := range result {
-				enriched[i] = toolWithTenantAndSecrets{BuiltinToolDef: t}
+				enriched[i] = toolWithTenantAndSecrets{BuiltinToolDef: h.withRuntimeMetadata(t)}
 				if enabled, ok := enabledOverrides[t.Name]; ok {
 					enriched[i].TenantEnabled = &enabled
 				}
@@ -212,7 +252,7 @@ func (h *BuiltinToolsHandler) handleList(w http.ResponseWriter, r *http.Request)
 	}
 	enriched := make([]toolWithSecrets, len(result))
 	for i, t := range result {
-		enriched[i] = toolWithSecrets{BuiltinToolDef: t}
+		enriched[i] = toolWithSecrets{BuiltinToolDef: h.withRuntimeMetadata(t)}
 		if _, hasSecrets := toolSecretKeys[t.Name]; hasSecrets {
 			enriched[i].SecretsSet = h.getSecretsStatus(r.Context(), t.Name)
 		}
@@ -234,7 +274,7 @@ func (h *BuiltinToolsHandler) handleGet(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, def)
+	writeJSON(w, http.StatusOK, h.withRuntimeMetadata(*def))
 }
 
 func (h *BuiltinToolsHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {

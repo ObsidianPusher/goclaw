@@ -554,6 +554,15 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       const eventSessionKey = event.sessionKey ?? expectedSessionKey ?? sessionKeyRef.current;
       refreshActiveSendTimeout();
 
+      if (event.type === "session.compacted") {
+        if (event.agentId !== agentIdRef.current) return;
+        if (event.payload?.usage) {
+          setSessionUsage(event.payload.usage);
+        }
+        refreshSessionStatus([0]);
+        return;
+      }
+
       if (!runIdRef.current && expectingRunRef.current && event.agentId === agentIdRef.current && event.runId) {
         runIdRef.current = event.runId;
         if (event.type !== "run.completed" && event.type !== "run.failed" && event.type !== "run.cancelled") {

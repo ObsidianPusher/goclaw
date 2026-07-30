@@ -89,8 +89,19 @@ func (t *EditTool) Parameters() map[string]any {
 				"type":        "boolean",
 				"description": "Replace all occurrences (default: false, requires unique match)",
 			},
+			"preview": map[string]any{
+				"type":        "boolean",
+				"description": "Preview the exact edit without writing it. Returns a change_id that can be confirmed later.",
+			},
+			"require_confirm": map[string]any{
+				"type":        "boolean",
+				"description": "Prepare the edit and require a later confirm_change_id call before applying it.",
+			},
+			"confirm_change_id": map[string]any{
+				"type":        "string",
+				"description": "Apply a previously previewed edit by change_id.",
+			},
 		},
-		"required": []string{"path", "old_string", "new_string"},
 	}
 }
 
@@ -99,6 +110,13 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 	oldStr, _ := args["old_string"].(string)
 	newStr, _ := args["new_string"].(string)
 	replaceAll, _ := args["replace_all"].(bool)
+	preview, _ := args["preview"].(bool)
+	requireConfirm, _ := args["require_confirm"].(bool)
+	confirmChangeID, _ := args["confirm_change_id"].(string)
+
+	if confirmChangeID != "" {
+		return t.confirmChange(ctx, confirmChangeID)
+	}
 
 	if path == "" {
 		return ErrorResult("path is required")
@@ -120,8 +138,14 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 		}
 	}
 
+	if preview || requireConfirm {
+		if _, ok := isContextFile(path, t.workspace); ok || (t.memIntc != nil && isMemoryPath(path, effectiveWorkspace(ctx, t.workspace))) {
+			return mutationUnsupportedResult(t.Name(), path)
+		}
+	}
+
 	// Virtual FS: context files
-	if t.contextFileIntc != nil {
+	if !preview && !requireConfirm && t.contextFileIntc != nil {
 		if content, handled, err := t.contextFileIntc.ReadFile(ctx, path); handled {
 			if err != nil {
 				return ErrorResult(fmt.Sprintf("failed to read context file: %v", err))
@@ -141,7 +165,7 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 	}
 
 	// Virtual FS: memory files
-	if t.memIntc != nil {
+	if !preview && !requireConfirm && t.memIntc != nil {
 		if content, handled, err := t.memIntc.ReadFile(ctx, path); handled {
 			if err != nil {
 				return ErrorResult(fmt.Sprintf("failed to read memory file: %v", err))
@@ -165,65 +189,50 @@ func (t *EditTool) Execute(ctx context.Context, args map[string]any) *Result {
 		}
 	}
 
-	// Host execution — use per-user workspace from context if available
-	workspace := ToolWorkspaceFromCtx(ctx)
-	if workspace == "" {
-		workspace = t.workspace
-	}
-	allowed := allowedWriteWithTeamWorkspace(ctx, t.allowedPrefixes)
-	resolved, err := resolvePathWithAllowed(path, workspace, effectiveRestrict(ctx, t.restrict), allowed)
+	target, err := t.resolveMutationTarget(ctx, path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
-	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
+	content, exists, err := target.read(ctx)
+	if err != nil {
 		return ErrorResult(err.Error())
 	}
-
-	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
-		if client == nil {
-			return ErrorResult("failed to resolve webdav client")
-		}
-		data, err := client.ReadFile(ctx, remotePath)
-		if err != nil {
-			return ErrorResult(fmt.Sprintf("failed to read webdav file: %v", err))
-		}
-		content := string(data)
-		newContent, result := applyEditWithFallbacks(content, oldStr, newStr, replaceAll)
-		if result != nil {
-			return result
-		}
-		if err := client.WriteFile(ctx, remotePath, []byte(newContent), false); err != nil {
-			return ErrorResult(fmt.Sprintf("failed to write webdav file: %v", err))
-		}
-		count := strings.Count(content, oldStr)
-		return SilentResult(fmt.Sprintf("WebDAV file edited: %s (%d replacement(s))", path, count))
+	if !exists {
+		return ErrorResult("failed to read file: file does not exist")
 	}
-
-	data, err := os.ReadFile(resolved)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("failed to read file: %v", err))
-	}
-
-	content := string(data)
 	newContent, result := applyEditWithFallbacks(content, oldStr, newStr, replaceAll)
 	if result != nil {
 		return result
 	}
-
-	if err := os.MkdirAll(filepath.Dir(resolved), 0755); err != nil {
-		return ErrorResult(fmt.Sprintf("failed to create directory: %v", err))
-	}
-
-	if err := os.WriteFile(resolved, []byte(newContent), 0644); err != nil {
-		return ErrorResult(fmt.Sprintf("failed to write file: %v", err))
-	}
-
-	if t.vaultIntc != nil {
-		go t.vaultIntc.AfterWrite(context.WithoutCancel(ctx), resolved, newContent)
-	}
-
 	count := strings.Count(content, oldStr)
-	return SilentResult(fmt.Sprintf("File edited: %s (%d replacement(s))", path, count))
+	record := &mutationRecord{
+		Tool:          t.Name(),
+		Operation:     mutationOpEdit,
+		Status:        mutationStatusApplied,
+		TargetKind:    target.kind,
+		RequestedPath: path,
+		ResolvedPath:  target.resolvedPath,
+		BeforeExists:  true,
+		AfterExists:   true,
+		ReplaceCount:  count,
+	}
+	if preview || requireConfirm {
+		if requireConfirm {
+			record.Status = mutationStatusConfirmationRequired
+		} else {
+			record.Status = mutationStatusPreviewReady
+		}
+		if err := defaultMutationJournal.create(record, content, newContent); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to prepare change preview: %v", err))
+		}
+		return mutationResult(record.Status, record, content, newContent, map[string]any{
+			"replace_all": replaceAll,
+		})
+	}
+	if err := defaultMutationJournal.create(record, content, newContent); err != nil {
+		return ErrorResult(fmt.Sprintf("failed to record change: %v", err))
+	}
+	return t.applyChange(ctx, target, record, content, newContent)
 }
 
 func (t *EditTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
@@ -247,6 +256,144 @@ func (t *EditTool) resolveWebDAVMount(ctx context.Context, resolved string) (str
 		}
 	}
 	return "", false, nil
+}
+
+func (t *EditTool) resolveMutationTarget(ctx context.Context, path string) (*mutationTarget, error) {
+	workspace := ToolWorkspaceFromCtx(ctx)
+	if workspace == "" {
+		workspace = t.workspace
+	}
+	allowed := allowedWriteWithTeamWorkspace(ctx, t.allowedPrefixes)
+	resolved, err := resolvePathWithAllowed(path, workspace, effectiveRestrict(ctx, t.restrict), allowed)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
+		return nil, err
+	}
+
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		if client == nil {
+			return nil, fmt.Errorf("failed to resolve webdav client")
+		}
+		return &mutationTarget{
+			kind:          mutationTargetWebDAV,
+			requestedPath: path,
+			resolvedPath:  resolved,
+			read: func(ctx context.Context) (string, bool, error) {
+				data, err := client.ReadFile(ctx, remotePath)
+				if err != nil {
+					if os.IsNotExist(err) {
+						return "", false, nil
+					}
+					return "", false, fmt.Errorf("failed to read webdav file: %v", err)
+				}
+				return string(data), true, nil
+			},
+			write: func(ctx context.Context, content string) error {
+				return client.WriteFile(ctx, remotePath, []byte(content), false)
+			},
+			delete: func(ctx context.Context) error {
+				return client.DeleteFile(ctx, remotePath)
+			},
+		}, nil
+	}
+
+	return &mutationTarget{
+		kind:          mutationTargetHostFS,
+		requestedPath: path,
+		resolvedPath:  resolved,
+		read: func(context.Context) (string, bool, error) {
+			data, err := os.ReadFile(resolved)
+			if err != nil {
+				if os.IsNotExist(err) {
+					return "", false, nil
+				}
+				return "", false, fmt.Errorf("failed to read file: %v", err)
+			}
+			return string(data), true, nil
+		},
+		write: func(ctx context.Context, content string) error {
+			if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+				return fmt.Errorf("failed to create directory: %v", err)
+			}
+			if err := os.WriteFile(resolved, []byte(content), 0o644); err != nil {
+				return fmt.Errorf("failed to write file: %v", err)
+			}
+			return nil
+		},
+		delete: func(ctx context.Context) error {
+			if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("failed to delete file: %v", err)
+			}
+			return nil
+		},
+		afterApply: func(ctx context.Context, action string, content string) {
+			if action == "write" && t.vaultIntc != nil {
+				go t.vaultIntc.AfterWrite(context.WithoutCancel(ctx), resolved, content)
+			}
+		},
+	}, nil
+}
+
+func (t *EditTool) confirmChange(ctx context.Context, changeID string) *Result {
+	record, err := defaultMutationJournal.load(changeID)
+	if err != nil {
+		return StructuredErrorResult("change_not_found", err.Error(), map[string]any{"change_id": changeID})
+	}
+	if record.Tool != t.Name() {
+		return StructuredErrorResult("change_tool_mismatch", "change was created by a different tool", map[string]any{
+			"change_id": changeID,
+			"tool":      record.Tool,
+		})
+	}
+	if record.Status != mutationStatusPreviewReady && record.Status != mutationStatusConfirmationRequired {
+		return StructuredErrorResult("change_not_pending", "change is not pending confirmation", map[string]any{
+			"change_id": changeID,
+			"status":    record.Status,
+		})
+	}
+	target, err := t.resolveMutationTarget(ctx, record.RequestedPath)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+	if target.resolvedPath != record.ResolvedPath || target.kind != record.TargetKind {
+		return mutationConflictResult(changeID, record.RequestedPath, "change target no longer resolves to the same location")
+	}
+	beforeContent, err := defaultMutationJournal.readBefore(record)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("failed to load change snapshot: %v", err))
+	}
+	afterContent, err := defaultMutationJournal.readAfter(record)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("failed to load change snapshot: %v", err))
+	}
+	record.Status = mutationStatusApplied
+	return t.applyChange(ctx, target, record, beforeContent, afterContent)
+}
+
+func (t *EditTool) applyChange(ctx context.Context, target *mutationTarget, record *mutationRecord, beforeContent, afterContent string) *Result {
+	currentContent, currentExists, err := target.read(ctx)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+	if !currentExists {
+		return mutationConflictResult(record.ID, record.RequestedPath, "file no longer exists")
+	}
+	if hashMutationContent(currentContent) != record.BeforeHash {
+		return mutationConflictResult(record.ID, record.RequestedPath, "file content changed since preview was prepared")
+	}
+	if err := target.write(ctx, afterContent); err != nil {
+		return ErrorResult(err.Error())
+	}
+	if target.afterApply != nil {
+		target.afterApply(ctx, "write", afterContent)
+	}
+	record.Status = mutationStatusApplied
+	if err := defaultMutationJournal.save(record); err != nil {
+		return ErrorResult(fmt.Sprintf("change applied but journal update failed: %v", err))
+	}
+	return mutationResult(mutationStatusApplied, record, beforeContent, afterContent, nil)
 }
 
 // applyEdit performs the search-and-replace. Returns (newContent, nil) on success

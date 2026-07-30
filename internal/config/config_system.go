@@ -28,6 +28,9 @@ func (c *Config) ApplySystemConfigs(configs map[string]string) {
 			*dst = &b
 		}
 	}
+	get := func(key string) string {
+		return configs[key]
+	}
 
 	// Agent defaults
 	str("agent.default_provider", &c.Agents.Defaults.Provider)
@@ -47,9 +50,16 @@ func (c *Config) ApplySystemConfigs(configs map[string]string) {
 	str("backup.output_dir", &c.Backup.OutputDir)
 	integer("backup.interval_minutes", &c.Backup.IntervalMinutes)
 
-	// Background workers (vault enrichment, consolidation)
-	str("background.provider", &c.Gateway.BackgroundProvider)
-	str("background.model", &c.Gateway.BackgroundModel)
+	// Shared system LLM config overlays the legacy per-feature provider/model keys.
+	sharedProvider := get("llm.provider")
+	sharedModel := get("llm.model")
+	if sharedProvider != "" {
+		c.Gateway.BackgroundProvider = sharedProvider
+		c.Gateway.BackgroundModel = sharedModel
+	} else {
+		str("background.provider", &c.Gateway.BackgroundProvider)
+		str("background.model", &c.Gateway.BackgroundModel)
+	}
 
 	// Tools
 	str("tools.profile", &c.Tools.Profile)
@@ -67,7 +77,7 @@ func (c *Config) ApplySystemConfigs(configs map[string]string) {
 	str("cron.default_timezone", &c.Cron.DefaultTimezone)
 
 	// Pending message compaction
-	if _, ok := configs["compaction.threshold"]; ok {
+	if _, ok := configs["compaction.threshold"]; ok || configs["compaction.keep_recent"] != "" || configs["compaction.max_tokens"] != "" || configs["compaction.provider"] != "" || configs["compaction.model"] != "" || sharedProvider != "" {
 		if c.Channels.PendingCompaction == nil {
 			c.Channels.PendingCompaction = &PendingCompactionConfig{}
 		}
@@ -75,8 +85,13 @@ func (c *Config) ApplySystemConfigs(configs map[string]string) {
 		integer("compaction.threshold", &pc.Threshold)
 		integer("compaction.keep_recent", &pc.KeepRecent)
 		integer("compaction.max_tokens", &pc.MaxTokens)
-		str("compaction.provider", &pc.Provider)
-		str("compaction.model", &pc.Model)
+		if sharedProvider != "" {
+			pc.Provider = sharedProvider
+			pc.Model = sharedModel
+		} else {
+			str("compaction.provider", &pc.Provider)
+			str("compaction.model", &pc.Model)
+		}
 	}
 
 	// Allowed paths (JSON array)

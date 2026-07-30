@@ -21,9 +21,9 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/skills"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
-	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 	"github.com/nextlevelbuilder/goclaw/internal/tracing"
 	"github.com/nextlevelbuilder/goclaw/internal/tts"
+	"github.com/nextlevelbuilder/goclaw/internal/webdavmount"
 	"github.com/nextlevelbuilder/goclaw/pkg/browser"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -61,6 +61,7 @@ func setupToolRegistry(
 	toolsReg.Register(tools.NewWriteFileTool(workspace, agentCfg.RestrictToWorkspace))
 	toolsReg.Register(tools.NewListFilesTool(workspace, agentCfg.RestrictToWorkspace))
 	toolsReg.Register(tools.NewEditTool(workspace, agentCfg.RestrictToWorkspace))
+	toolsReg.Register(tools.NewRollbackChangeTool(workspace, agentCfg.RestrictToWorkspace))
 	toolsReg.Register(tools.NewExecTool(workspace, agentCfg.RestrictToWorkspace))
 	if execToolAny, ok := toolsReg.Get("exec"); ok {
 		if execTool, ok := execToolAny.(*tools.ExecTool); ok {
@@ -263,6 +264,11 @@ func setupToolRegistry(
 			t.DenyPaths(internalDenyPaths...)
 		}
 	}
+	if rb, ok := toolsReg.Get("rollback_change"); ok {
+		if t, ok := rb.(*tools.RollbackChangeTool); ok {
+			t.DenyPaths(internalDenyPaths...)
+		}
+	}
 	if sf, ok := toolsReg.Get("send_file"); ok {
 		if t, ok := sf.(*tools.SendFileTool); ok {
 			t.DenyPaths(internalDenyPaths...)
@@ -286,6 +292,11 @@ func setupToolRegistry(
 	}
 	if ed, ok := toolsReg.Get("edit"); ok {
 		if wa, ok := ed.(tools.WebDAVAware); ok {
+			wa.SetWebDAVResolver(webdavResolver)
+		}
+	}
+	if rb, ok := toolsReg.Get("rollback_change"); ok {
+		if wa, ok := rb.(tools.WebDAVAware); ok {
 			wa.SetWebDAVResolver(webdavResolver)
 		}
 	}

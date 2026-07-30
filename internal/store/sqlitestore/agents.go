@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -185,16 +186,85 @@ func (s *SQLiteAgentStore) Update(ctx context.Context, id uuid.UUID, updates map
 }
 
 func (s *SQLiteAgentStore) Delete(ctx context.Context, id uuid.UUID) error {
-	if store.IsCrossTenant(ctx) {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	tid := store.TenantIDFromContext(ctx)
-	if tid == uuid.Nil {
-		return fmt.Errorf("agent not found: %s", id)
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// Compatibility guard: some long-lived SQLite databases may still carry
+	// legacy foreign keys without ON DELETE SET NULL on audit/history columns.
+	// Clear those nullable references explicitly before deleting the agent so
+	// user-facing deletes don't fail with a low-signal internal error.
+	for _, query := range []string{
+		`UPDATE cron_run_logs SET agent_id = NULL WHERE agent_id = ?`,
+		`UPDATE team_tasks SET owner_agent_id = NULL WHERE owner_agent_id = ?`,
+		`UPDATE team_tasks SET created_by_agent_id = NULL WHERE created_by_agent_id = ?`,
+		`UPDATE team_task_comments SET agent_id = NULL WHERE agent_id = ?`,
+		`UPDATE team_task_attachments SET created_by_agent_id = NULL WHERE created_by_agent_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, id); err != nil && !isSQLiteMissingSchemaObject(err) {
+			return err
+		}
 	}
-	_, err := s.db.ExecContext(ctx, "DELETE FROM agents WHERE id = ? AND tenant_id = ?", id, tid)
-	return err
+
+	// vault_documents has stronger scope invariants than plain nullable FKs:
+	// personal docs require a non-null agent_id, so they must be deleted when
+	// their owning agent is deleted. Non-personal/custom docs can safely detach.
+	for _, query := range []string{
+		`DELETE FROM vault_documents WHERE agent_id = ? AND scope = 'personal'`,
+		`UPDATE vault_documents SET agent_id = NULL WHERE agent_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, id); err != nil && !isSQLiteMissingSchemaObject(err) {
+			return err
+		}
+	}
+
+	deleteQuery := "DELETE FROM agents WHERE id = ?"
+	args := []any{id}
+	if !store.IsCrossTenant(ctx) {
+		tid := store.TenantIDFromContext(ctx)
+		if tid == uuid.Nil {
+			return fmt.Errorf("agent not found: %s", id)
+		}
+		deleteQuery += " AND tenant_id = ?"
+		args = append(args, tid)
+	}
+
+	if _, err := tx.ExecContext(ctx, deleteQuery, args...); err != nil {
+		if isSQLiteForeignKeyConstraint(err) {
+			return &store.DeleteBlockedError{
+				Resource: "agent",
+				Detail:   "related records still reference this agent; run the latest schema migrations and retry",
+			}
+		}
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+func isSQLiteForeignKeyConstraint(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "foreign key constraint failed")
+}
+
+func isSQLiteMissingSchemaObject(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
 }
 
 func (s *SQLiteAgentStore) List(ctx context.Context, ownerID string) ([]store.AgentData, error) {

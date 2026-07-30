@@ -172,6 +172,29 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return r.resolve(name)
 }
 
+// HasRegistered reports whether a tool implementation exists in the registry,
+// regardless of whether it is currently callable.
+func (r *Registry) HasRegistered(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, ok := r.tools[name]; ok {
+		return true
+	}
+	if canonical, ok := r.aliases[name]; ok {
+		_, exists := r.tools[canonical]
+		return exists
+	}
+	return false
+}
+
+// IsCallable reports whether a tool is currently callable through the registry.
+func (r *Registry) IsCallable(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.resolve(name)
+	return ok
+}
+
 // Unregister removes a tool from the registry by name.
 func (r *Registry) Unregister(name string) {
 	r.mu.Lock()
@@ -384,18 +407,11 @@ func (r *Registry) ProviderDefs() []providers.ToolDefinition {
 		if r.disabled[canonical] {
 			continue
 		}
-		tool, ok := r.tools[canonical]
+		spec, ok := r.specs[canonical]
 		if !ok {
 			continue
 		}
-		defs = append(defs, providers.ToolDefinition{
-			Type: "function",
-			Function: &providers.ToolFunctionSchema{
-				Name:        alias,
-				Description: tool.Description(),
-				Parameters:  r.specs[canonical].params,
-			},
-		})
+		defs = append(defs, AliasProviderDef(alias, canonical, spec.params))
 	}
 	r.mu.RUnlock()
 

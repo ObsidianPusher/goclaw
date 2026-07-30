@@ -102,17 +102,43 @@ func (t *SkillSearchTool) Execute(ctx context.Context, args map[string]any) *Res
 		return NewResult(fmt.Sprintf("No skills found matching: %s", query))
 	}
 
-	data, _ := json.MarshalIndent(map[string]any{
-		"results": results,
-		"count":   len(results),
-	}, "", "  ")
+	response := map[string]any{
+		"results":  results,
+		"count":    len(results),
+		"guidance": "Use a skill only if one result is clearly relevant. Read at most one SKILL.md before deciding.",
+	}
+	if recommended := recommendSkill(results); recommended != nil {
+		response["recommended"] = map[string]any{
+			"name":     recommended.Name,
+			"slug":     recommended.Slug,
+			"location": recommended.Location,
+			"reason":   "Top result scored clearly above the alternatives.",
+		}
+	}
 
-	instruction := fmt.Sprintf(
-		"\n\nACTION REQUIRED: Call use_skill with name \"%s\", then read_file with path \"%s\" to read the skill instructions, then follow them.",
-		results[0].Name, results[0].Location,
-	)
+	data, _ := json.MarshalIndent(response, "", "  ")
+	return NewResult(string(data))
+}
 
-	return NewResult(string(data) + instruction)
+func recommendSkill(results []skills.SkillSearchResult) *skills.SkillSearchResult {
+	if len(results) == 0 {
+		return nil
+	}
+	top := results[0]
+	if top.Score < 1.2 {
+		return nil
+	}
+	if len(results) == 1 {
+		return &top
+	}
+	next := results[1]
+	if next.Score <= 0 {
+		return &top
+	}
+	if top.Score >= next.Score*1.35 {
+		return &top
+	}
+	return nil
 }
 
 // filterByAccess filters search results to only include skills accessible to the calling agent.

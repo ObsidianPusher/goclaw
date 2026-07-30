@@ -10,8 +10,9 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
-	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/safego"
+	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 // limitHistoryTurns keeps only the last N user turns (and their associated
@@ -237,29 +238,29 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 		return
 	}
 
-	// Memory flush runs synchronously INSIDE the guard
-	// (so concurrent runs don't both trigger flush for the same compaction cycle).
-	flushSettings := ResolveMemoryFlushSettings(l.compactionCfg)
-	if l.shouldRunMemoryFlush(ctx, sessionKey, tokenEstimate, flushSettings) {
-		l.runMemoryFlush(ctx, sessionKey, flushSettings)
-	}
-
 	// Resolve keepLast before spawning goroutine (reads config under caller's scope).
 	keepLast := 4
 	if l.compactionCfg != nil && l.compactionCfg.KeepLastMessages > 0 {
 		keepLast = l.compactionCfg.KeepLastMessages
 	}
+	flushSettings := ResolveMemoryFlushSettings(l.compactionCfg)
 
-	// Summarize in background (holds the per-session lock until done)
+	// Summarize in background (holds the per-session lock until done). Memory
+	// flush now runs here as well, so the foreground answer never blocks on an
+	// extra model turn during finalize.
 	go func() {
 		defer sessionMu.Unlock()
 		defer safego.Recover(nil, "session", sessionKey)
 
-		// Re-check: history may have been truncated by a concurrent summarize
-		// that finished between our threshold check and acquiring the lock.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 120*time.Second)
 		defer cancel()
 
+		if l.shouldRunMemoryFlush(sctx, sessionKey, tokenEstimate, flushSettings) {
+			l.runMemoryFlush(sctx, sessionKey, flushSettings)
+		}
+
+		// Re-check: history may have been truncated by a concurrent summarize
+		// that finished between our threshold check and the async worker getting CPU.
 		history := l.sessions.GetHistory(sctx, sessionKey)
 		if len(history) <= keepLast {
 			return
@@ -328,7 +329,8 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 			}
 		}
 
-		l.sessions.SetSummary(sctx, sessionKey, SanitizeAssistantContent(resp.Content))
+		summaryText := SanitizeAssistantContent(resp.Content)
+		l.sessions.SetSummary(sctx, sessionKey, summaryText)
 
 		// Inject preserved MediaRefs into the first kept message so they survive truncation.
 		if len(preservedRefs) > 0 && len(kept) > 0 {
@@ -340,12 +342,35 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 		}
 		l.sessions.SetHistory(sctx, sessionKey, kept)
 		l.sessions.IncrementCompaction(sctx, sessionKey)
+		compactedAt := time.Now().UTC()
 		// Mirror SessionMetaKeyLastCompactionAt from the v3 prune/compact path
 		// so the legacy v2 post-turn summarizer also surfaces compaction cadence.
 		l.sessions.SetSessionMetadata(sctx, sessionKey, map[string]string{
-			SessionMetaKeyLastCompactionAt: time.Now().UTC().Format(time.RFC3339),
+			SessionMetaKeyLastCompactionAt: compactedAt.Format(time.RFC3339),
 		})
-		l.sessions.Save(sctx, sessionKey)
+		if err := l.sessions.Save(sctx, sessionKey); err != nil {
+			slog.Warn("summarization save failed", "session", sessionKey, "error", err)
+			return
+		}
+
+		usage := store.SessionUsageStats{
+			EstimatedTokens:  store.EstimateSessionUsageTokens(kept, summaryText),
+			ContextWindow:    contextWindow,
+			CompactionCount:  l.sessions.GetCompactionCount(sctx, sessionKey),
+			LastCompactionAt: compactedAt.Format(time.RFC3339),
+		}
+		if session := l.sessions.Get(sctx, sessionKey); session != nil {
+			usage = store.BuildSessionUsageStats(session)
+		}
+
+		l.emit(AgentEvent{
+			Type:       protocol.AgentEventSessionCompacted,
+			AgentID:    l.id,
+			SessionKey: sessionKey,
+			Payload: map[string]any{
+				"usage": usage,
+			},
+		})
 	}()
 }
 

@@ -11,14 +11,15 @@ import (
 
 // KnowledgeGraphHandler handles KG entity/relation management endpoints.
 type KnowledgeGraphHandler struct {
-	store       store.KnowledgeGraphStore
-	builtin     store.BuiltinToolStore
-	providerReg *providers.Registry
+	store         store.KnowledgeGraphStore
+	builtin       store.BuiltinToolStore
+	systemConfigs store.SystemConfigStore
+	providerReg   *providers.Registry
 }
 
 // NewKnowledgeGraphHandler creates a handler for KG management endpoints.
-func NewKnowledgeGraphHandler(s store.KnowledgeGraphStore, builtin store.BuiltinToolStore, providerReg *providers.Registry) *KnowledgeGraphHandler {
-	return &KnowledgeGraphHandler{store: s, builtin: builtin, providerReg: providerReg}
+func NewKnowledgeGraphHandler(s store.KnowledgeGraphStore, builtin store.BuiltinToolStore, systemConfigs store.SystemConfigStore, providerReg *providers.Registry) *KnowledgeGraphHandler {
+	return &KnowledgeGraphHandler{store: s, builtin: builtin, systemConfigs: systemConfigs, providerReg: providerReg}
 }
 
 // NewExtractor creates an Extractor from the given provider name and model.
@@ -37,7 +38,7 @@ func (h *KnowledgeGraphHandler) NewUnifiedIngest(ctx context.Context) *kg.Unifie
 	if h.store == nil || h.builtin == nil || h.providerReg == nil {
 		return nil
 	}
-	return kg.NewUnifiedKGIngest(h.store, h.builtin, h.providerReg)
+	return kg.NewUnifiedKGIngest(h.store, h.builtin, h.systemConfigs, h.providerReg)
 }
 
 // RegisterRoutes registers all KG routes on the given mux.

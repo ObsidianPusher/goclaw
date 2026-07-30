@@ -183,7 +183,7 @@ func (rt *gatewayRuntime) initKnowledgeAndSkills() {
 		}
 	}
 	bgProvider, bgModel := resolveBackgroundProvider(rt.cfg, rt.providers)
-	kgAutoIngest := kg.NewUnifiedKGIngest(rt.pgStores.KnowledgeGraph, rt.pgStores.BuiltinTools, rt.providers)
+	kgAutoIngest := kg.NewUnifiedKGIngest(rt.pgStores.KnowledgeGraph, rt.pgStores.BuiltinTools, rt.pgStores.SystemConfigs, rt.providers)
 	if rt.pgStores.Episodic != nil {
 		if bgProvider != nil {
 			cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{

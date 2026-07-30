@@ -221,14 +221,14 @@ func wireExtras(
 	if stores.Memory != nil {
 		memoryIntc = tools.NewMemoryInterceptor(stores.Memory, workspace)
 		if stores.KnowledgeGraph != nil && stores.BuiltinTools != nil {
-			memoryIntc.SetKGExtractFunc(buildKGExtractFunc(stores.KnowledgeGraph, stores.BuiltinTools, providerReg))
+			memoryIntc.SetKGExtractFunc(buildKGExtractFunc(stores.KnowledgeGraph, stores.BuiltinTools, stores.SystemConfigs, providerReg))
 		}
 	}
 	bindInterceptorTools(toolsReg, []string{"read_file", "write_file", "edit", "list_files"}, contextFileInterceptor, memoryIntc)
 
 	// Wire config perm store for file writer permission checks
 	if stores.ConfigPermissions != nil {
-		bindConfigPermStoreTools(toolsReg, []string{"read_file", "write_file", "edit"}, stores.ConfigPermissions)
+		bindConfigPermStoreTools(toolsReg, []string{"read_file", "write_file", "edit", "rollback_change"}, stores.ConfigPermissions)
 		if contextFileInterceptor != nil {
 			contextFileInterceptor.SetConfigPermStore(stores.ConfigPermissions)
 		}
@@ -442,8 +442,8 @@ func wireExtras(
 
 // buildKGExtractFunc returns a callback that extracts entities from memory content.
 // Settings are read by the shared auto-ingest service on each invocation.
-func buildKGExtractFunc(kgStore store.KnowledgeGraphStore, bts store.BuiltinToolStore, providerReg *providers.Registry) tools.KGExtractFunc {
-	autoIngest := kg.NewAutoIngest(kgStore, bts, providerReg)
+func buildKGExtractFunc(kgStore store.KnowledgeGraphStore, bts store.BuiltinToolStore, systemConfigs store.SystemConfigStore, providerReg *providers.Registry) tools.KGExtractFunc {
+	autoIngest := kg.NewAutoIngest(kgStore, bts, systemConfigs, providerReg)
 	return func(ctx context.Context, agentID, userID, content string) {
 		if autoIngest == nil {
 			return

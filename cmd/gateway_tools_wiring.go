@@ -44,21 +44,8 @@ func wireExtraTools(
 	toolsReg.Register(tools.NewListGroupMembersTool())
 	slog.Info("session + message + send_file tools registered")
 
-	// Register legacy tool aliases (backward-compat names from policy.go).
-	registerToolAliases(toolsReg, tools.LegacyToolAliases())
-
-	// Register Claude Code tool aliases so Claude Code skills work without modification.
-	registerToolAliases(toolsReg, map[string]string{
-		"Read":          "read_file",
-		"Write":         "write_file",
-		"Edit":          "edit",
-		"Bash":          "exec",
-		"WebFetch":      "web_fetch",
-		"WebSearch":     "web_search",
-		"Skill":         "use_skill",
-		"install_skill": "publish_skill",
-		"ToolSearch":    "mcp_tool_search",
-	})
+	// Register canonical runtime aliases from the unified tool catalog.
+	registerToolAliases(toolsReg, tools.RuntimeToolAliases())
 	slog.Info("tool aliases registered", "count", len(toolsReg.Aliases()))
 
 	// Allow read_file and list_files to access skills directories and CLI workspaces.
@@ -82,7 +69,7 @@ func wireExtraTools(
 
 	bindPathAllowableTools(toolsReg, []string{"read_file"}, append(append([]string{}, skillsAllowPaths...), filepath.Join(dataDir, "cli-workspaces"))...)
 	bindPathAllowableTools(toolsReg, []string{"list_files"}, skillsAllowPaths...)
-	bindPathAllowableTools(toolsReg, []string{"write_file", "edit"}, userAllowPaths...)
+	bindPathAllowableTools(toolsReg, []string{"write_file", "edit", "rollback_change"}, userAllowPaths...)
 	bindPathAllowableTools(toolsReg, []string{"send_file"}, append(append([]string{}, skillsAllowPaths...), userAllowPaths...)...)
 
 	// Memory tools are always available.

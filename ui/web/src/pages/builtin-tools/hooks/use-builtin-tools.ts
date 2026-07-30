@@ -6,6 +6,23 @@ import { toast } from "@/stores/use-toast-store";
 import i18next from "i18next";
 import { userFriendlyError } from "@/lib/error-utils";
 
+export interface BuiltinToolRuntimeMeta {
+  available?: boolean;
+  callable?: boolean;
+  scope?: string;
+  execution_mode?: string;
+}
+
+export interface BuiltinToolMetadata {
+  canonical_name?: string;
+  aliases?: string[];
+  capabilities?: string[];
+  runtime?: BuiltinToolRuntimeMeta;
+  config_hint?: string;
+  deprecated?: boolean;
+  [key: string]: unknown;
+}
+
 export interface BuiltinToolData {
   name: string;
   display_name: string;
@@ -19,7 +36,7 @@ export interface BuiltinToolData {
   // or row absent). Present only when request is tenant-scoped.
   tenant_settings: Record<string, unknown> | null;
   requires: string[];
-  metadata: Record<string, unknown>;
+  metadata: BuiltinToolMetadata;
   // Boolean status map for tool API keys. Raw values are never returned.
   // Key format: "tools.web.<provider>.api_key". Present only for tools with secrets.
   secrets_set?: Record<string, boolean>;

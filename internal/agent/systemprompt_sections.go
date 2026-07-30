@@ -34,11 +34,11 @@ func buildMCPToolsSearchSection() []string {
 		"## Additional MCP Tools",
 		"",
 		"Use `mcp_tool_search` only when no core tool covers the task.",
-		"Discovery only: search extra tools, then execute the returned MCP tool if needed.",
+		"Discovery only: search extra tools once, then execute the returned MCP tool if needed.",
 		"Prefer a core tool over an MCP tool when they overlap.",
 		"Search before external work (database, API, file management, messaging) using descriptive English keywords.",
 		"Matching tools are available immediately in the same turn.",
-		"If no match is found, continue with other tools.",
+		"If no convincing match is found, continue with other tools.",
 		"",
 		mcpOptionalParamInstruction,
 		"",
@@ -135,21 +135,98 @@ func buildSafetySlimSection() []string {
 }
 
 // buildMemoryRecallSlimSection generates a concise memory instruction for task mode.
-func buildMemoryRecallSlimSection(hasMemoryExpand bool) []string {
-	line := "Before answering about prior work or decisions: call memory_search."
-	if hasMemoryExpand {
-		line += " Use memory_expand(id) for full session details."
+func buildMemoryRecallSlimSection(hasMemoryExpand, hasKG, hasVault bool) []string {
+	line := "Need prior context? Use one source only: memory_search for prior conversations, preferences, decisions, and todos"
+	if hasKG {
+		line += "; knowledge_graph_search for people, projects, organizations, and relationships"
 	}
-	line += " If no results, say so naturally."
+	if hasVault {
+		line += "; vault_search for documents, notes, and imported knowledge"
+	}
+	line += "; list_files/read_file for the current workspace."
+	if hasMemoryExpand {
+		line += " Use memory_expand(id) only when memory_search already returned an episodic id."
+	}
+	line += " Stop after one no-result search instead of cascading across every store."
 	return []string{line, ""}
 }
 
 // buildMemoryRecallMinimalSection generates a 1-line memory instruction for minimal mode.
-func buildMemoryRecallMinimalSection() []string {
+func buildMemoryRecallMinimalSection(hasKG, hasVault bool) []string {
+	line := "If you need past context, use one narrow source once: memory_search for prior conversations and preferences"
+	if hasKG {
+		line += ", knowledge_graph_search for entities and relationships"
+	}
+	if hasVault {
+		line += ", vault_search for documents and imported knowledge"
+	}
+	line += ", and file tools for workspace files."
 	return []string{
-		"If you need context from past sessions, call memory_search.",
+		line,
 		"",
 	}
+}
+
+func buildOperatingModelSection(toolNames []string, hasMemory, hasKG, hasVault, hasSkillSearch, hasMCPToolSearch bool) []string {
+	hasBrowser := slices.Contains(toolNames, "browser")
+	hasExec := slices.Contains(toolNames, "exec")
+	lines := []string{
+		"## Operating Order",
+		"",
+		"Resolve the task in this order before choosing tools:",
+		"1. If the current message can be answered from the prompt and recent context, answer directly.",
+		"2. If the task is about the current workspace or mounted files, use file tools first.",
+	}
+	if hasMemory {
+		memoryLine := "3. If the task needs prior context, use one matching store once: memory_search for prior chats, preferences, decisions, and todos"
+		if hasKG {
+			memoryLine += "; knowledge_graph_search for people, projects, organizations, and relationships"
+		}
+		if hasVault {
+			memoryLine += "; vault_search for documents and imported knowledge"
+		}
+		memoryLine += "."
+		lines = append(lines, memoryLine)
+	} else {
+		lines = append(lines, "3. If the task needs prior context, rely on workspace files and the current conversation only.")
+	}
+	lines = append(lines, "4. If the task needs current external information or an API/web action, use a core web/tool integration before shelling out.")
+	if hasSkillSearch {
+		lines = append(lines, "5. Use skills only for specialized repeatable workflows after core tools are clearly insufficient.")
+	}
+	if hasMCPToolSearch {
+		lines = append(lines, "6. Use mcp_tool_search only when no core tool covers the job.")
+	}
+	if hasBrowser {
+		lines = append(lines, "7. Use browser only for interactive UI inspection or actions that search/fetch/code checks cannot verify.")
+	} else {
+		lines = append(lines, "7. Browser automation is not available in this turn. Do not promise browser verification; validate UI work with code review, build/test output, and state the remaining visual gap.")
+	}
+	if hasExec {
+		lines = append(lines, "8. Use exec only as the last fallback when no dedicated tool fits.")
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+func buildFrontendValidationSection(toolNames []string) []string {
+	hasBrowser := slices.Contains(toolNames, "browser")
+	hasExec := slices.Contains(toolNames, "exec")
+	lines := []string{
+		"## Validation",
+		"",
+		"Match validation strength to the task: static reading for explanation, targeted tests/build for code changes, and runtime/UI checks only when the task needs them.",
+	}
+	if hasBrowser {
+		lines = append(lines, "For frontend behavior, use browser when user-visible interaction, layout, or state transitions actually need live verification.")
+	} else {
+		lines = append(lines, "For frontend behavior, browser automation is unavailable. Do not claim live visual verification; rely on code inspection plus build/tests and say what remains unverified.")
+	}
+	if hasExec {
+		lines = append(lines, "Prefer narrow verification commands and app-specific tests over broad shell sweeps.")
+	}
+	lines = append(lines, "")
+	return lines
 }
 
 // buildPersonaSlim extracts style/tone summary (~50 tokens) from persona files.
@@ -174,6 +251,7 @@ func buildExecutionBiasSection() []string {
 		"If the user asks you to do work, start in the same turn.",
 		"Use a real tool call when the task is actionable; do not stop at a plan or promise.",
 		"Commentary-only turns are incomplete when a tool can be used now.",
+		"Default flow: gather only the evidence you need, act once, then validate with the strongest available evidence.",
 		"",
 	}
 }
@@ -186,10 +264,10 @@ func buildExecutionConstraintsSection() []string {
 		"## Execution Constraints",
 		"",
 		"Use `exec` only when a dedicated tool cannot do the job.",
-		"Relative paths resolve only from the current working directory; there is no extra path restriction beyond that.",
-		"Absolute file paths are allowed only when they stay inside the agent's file access root.",
-		"Prefer relative paths inside the working directory; use absolute paths only when the exact location is already known and still inside that file access root.",
-		"Do not assume `/usr`, `/etc`, `/var`, or other system directories are readable, writable, or safe unless a tool has already shown that path is inside the allowed file scope.",
+		"Relative paths resolve from the current working directory.",
+		"Absolute file paths are allowed only when they stay inside the current file access root or an exposed mounted path.",
+		"Prefer relative paths for workspace work; use absolute paths only when the exact location is already known.",
+		"Do not assume `/usr`, `/etc`, `/var`, or other system directories are readable, writable, or safe unless a tool has already shown the path is in scope.",
 		"",
 		"Shell output is capped and commands have a timeout. Keep commands short and targeted.",
 		"Prefer `rg`, `sed -n`, `head`, `tail`, `wc`, `stat`, and redirecting to a file over broad scans or unbounded output.",
@@ -243,16 +321,16 @@ func buildSkillsHybridSection(pinnedSummary string, hasSearch, hasSkillPublish, 
 	lines := []string{"## Skills", ""}
 	if pinnedSummary != "" {
 		lines = append(lines,
-			"Pinned skills (always available — scan these first):",
+			"Pinned skills (always available — treat this as an index, not full instructions):",
 			pinnedSummary,
 			"",
 		)
 	}
 	if hasSearch {
 		lines = append(lines,
-			"Skill discovery only: run `skill_search` with English keywords.",
-			"Do not invent skill names. If a match is found, read its SKILL.md before using it.",
-			"Use only the most specific applicable skill.",
+			"Use `skill_search` only when the task likely needs a specialized workflow beyond the core tools.",
+			"Search once with English keywords. If one result is clearly relevant, read only that SKILL.md before using it.",
+			"If no result is convincing, continue without a skill.",
 			"",
 		)
 	}
@@ -291,36 +369,31 @@ func buildToolCallStyleSection() []string {
 }
 
 // buildMemoryRecallSection generates the ## Memory Recall section for the system prompt.
-func buildMemoryRecallSection(hasMemoryGet, hasMemoryExpand, hasKG bool) []string {
+func buildMemoryRecallSection(hasMemoryGet, hasMemoryExpand, hasKG, hasVault bool) []string {
 	lines := []string{"## Memory Recall", ""}
 
-	// 3-tier explanation so agent understands the architecture
 	lines = append(lines,
-		"You have 3 levels of memory:",
-		"- **Auto-recall (L0)**: Past session hints may appear in a \"Memory Context\" section above.",
-		"- **Episodic (L1)**: Full session summaries — retrieve via memory_search, then memory_expand(id) for details.",
-		"- **Semantic (L2)**: Knowledge graph of people, projects, connections — retrieve via knowledge_graph_search.",
-		"")
-
-	// Tool usage instructions
-	if hasMemoryGet {
-		lines = append(lines,
-			"Before answering questions about prior work, decisions, people, preferences, or todos: call memory_search, then memory_get or memory_list for the matches. Use memory_put for durable notes and memory_delete for obsolete ones. Do not use memory tools to browse the filesystem or to rewrite files.",
-			"If no relevant results are found, say so naturally without mentioning tool names.")
-	} else {
-		lines = append(lines,
-			"Before answering questions about prior work, decisions, people, preferences, or todos: call memory_search and answer from the matches. Do not use memory tools to browse the filesystem or to rewrite files. "+
-				"If no relevant results found, say so naturally without mentioning tool names.")
+		"Authority order for facts: current explicit user statement > workspace files > project docs > durable memory > inference.",
+		"Route by source and stop after the first no-result search:",
+		"- Workspace files: `list_files` / `read_file` for the current repo or mounted paths.",
+		"- `memory_search`: prior conversations, user preferences, decisions, and todos.",
+	)
+	if hasKG {
+		lines = append(lines, "- `knowledge_graph_search`: people, projects, organizations, and relationships.")
 	}
+	if hasVault {
+		lines = append(lines, "- `vault_search`: documents, notes, and imported knowledge sources.")
+	}
+	lines = append(lines, "")
+	if hasMemoryGet {
+		lines = append(lines, "Use memory_get or memory_list only after memory_search identifies a concrete memory document.")
+	}
+	lines = append(lines,
+		"Use memory_put for durable notes and memory_delete for obsolete ones. Memory tools are not workspace file tools.",
+		"If no relevant context is found, say so naturally without mentioning tool names.")
 
 	if hasMemoryExpand {
-		lines = append(lines,
-			"When memory_search returns episodic results with an ID, call memory_expand(id) for the full session summary.")
-	}
-
-	if hasKG {
-		lines = append(lines,
-			"Also run knowledge_graph_search for people, teams, projects, or connections; it finds multi-hop paths memory_search misses.")
+		lines = append(lines, "When memory_search returns episodic results with an ID, call memory_expand(id) for the full session summary.")
 	}
 
 	lines = append(lines, "")

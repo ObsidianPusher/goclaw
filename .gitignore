@@ -80,6 +80,12 @@ goclaw.db-shm
 /VERSION
 ui/desktop/frontend/dist/index.html
 
+# Bundled web UI build artifacts
+internal/webui/dist/
+
+# Packaged release artifacts
+dist/linux-musl-sqlite/
+
 # Local compose modules
 compose.d/*
 !compose.d/.gitkeep

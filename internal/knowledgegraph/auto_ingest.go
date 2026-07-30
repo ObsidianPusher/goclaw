@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
@@ -27,9 +28,10 @@ type extractionSettings struct {
 }
 
 type UnifiedKGIngest struct {
-	kgStore      store.KnowledgeGraphStore
-	builtinTools toolSettingsReader
-	providerReg  *providers.Registry
+	kgStore       store.KnowledgeGraphStore
+	builtinTools  toolSettingsReader
+	systemConfigs store.SystemConfigStore
+	providerReg   *providers.Registry
 }
 
 type UnifiedKGIngestRequest struct {
@@ -48,19 +50,20 @@ type UnifiedKGIngestRequest struct {
 type AutoIngest = UnifiedKGIngest
 type AutoIngestRequest = UnifiedKGIngestRequest
 
-func NewUnifiedKGIngest(kgStore store.KnowledgeGraphStore, builtinTools toolSettingsReader, providerReg *providers.Registry) *UnifiedKGIngest {
+func NewUnifiedKGIngest(kgStore store.KnowledgeGraphStore, builtinTools toolSettingsReader, systemConfigs store.SystemConfigStore, providerReg *providers.Registry) *UnifiedKGIngest {
 	if kgStore == nil || builtinTools == nil || providerReg == nil {
 		return nil
 	}
 	return &UnifiedKGIngest{
-		kgStore:      kgStore,
-		builtinTools: builtinTools,
-		providerReg:  providerReg,
+		kgStore:       kgStore,
+		builtinTools:  builtinTools,
+		systemConfigs: systemConfigs,
+		providerReg:   providerReg,
 	}
 }
 
-func NewAutoIngest(kgStore store.KnowledgeGraphStore, builtinTools toolSettingsReader, providerReg *providers.Registry) *UnifiedKGIngest {
-	return NewUnifiedKGIngest(kgStore, builtinTools, providerReg)
+func NewAutoIngest(kgStore store.KnowledgeGraphStore, builtinTools toolSettingsReader, systemConfigs store.SystemConfigStore, providerReg *providers.Registry) *UnifiedKGIngest {
+	return NewUnifiedKGIngest(kgStore, builtinTools, systemConfigs, providerReg)
 }
 
 func (a *UnifiedKGIngest) Enabled() bool { return a != nil }
@@ -77,7 +80,7 @@ func (a *UnifiedKGIngest) Run(ctx context.Context, req UnifiedKGIngestRequest) (
 	if err != nil {
 		return 0, 0, 0, 0, err
 	}
-	if !settings.ExtractOnMemoryWrite || settings.ExtractionProvider == "" || settings.ExtractionModel == "" {
+	if !settings.ExtractOnMemoryWrite || settings.ExtractionProvider == "" {
 		return 0, 0, 0, 0, nil
 	}
 
@@ -85,7 +88,14 @@ func (a *UnifiedKGIngest) Run(ctx context.Context, req UnifiedKGIngestRequest) (
 	if err != nil {
 		return 0, 0, 0, 0, fmt.Errorf("kg unified ingest: provider %q: %w", settings.ExtractionProvider, err)
 	}
-	return a.RunWithExtractor(ctx, req, provider, settings.ExtractionModel, settings.MinConfidence)
+	model := settings.ExtractionModel
+	if model == "" {
+		model = provider.DefaultModel()
+	}
+	if model == "" {
+		return 0, 0, 0, 0, nil
+	}
+	return a.RunWithExtractor(ctx, req, provider, model, settings.MinConfidence)
 }
 
 func (a *UnifiedKGIngest) RunWithExtractor(ctx context.Context, req UnifiedKGIngestRequest, provider providers.Provider, model string, minConfidence float64) (int, int, int, int, error) {
@@ -157,6 +167,16 @@ func (a *UnifiedKGIngest) loadSettings(ctx context.Context) (*extractionSettings
 	var settings extractionSettings
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return nil, fmt.Errorf("decode settings: %w", err)
+	}
+	if a.systemConfigs != nil {
+		configs, err := a.systemConfigs.List(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load system configs: %w", err)
+		}
+		if provider, model := providerresolve.ResolveSharedProviderModel(configs, "", ""); provider != "" {
+			settings.ExtractionProvider = provider
+			settings.ExtractionModel = model
+		}
 	}
 	return &settings, nil
 }

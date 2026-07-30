@@ -136,6 +136,9 @@ func TestRegistry_ProviderDefsCacheInvalidatesOnAliasAndDisable(t *testing.T) {
 	if len(defs) != 2 {
 		t.Fatalf("expected 2 defs after alias, got %d", len(defs))
 	}
+	if defs[1].Function == nil || !strings.Contains(strings.ToLower(defs[1].Function.Description), "prefer tool_a") {
+		t.Fatalf("expected alias description to prefer canonical tool, got %#v", defs[1].Function)
+	}
 
 	reg.Disable("tool_a")
 	defs = reg.ProviderDefs()

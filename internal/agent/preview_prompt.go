@@ -262,14 +262,7 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		// Include alias definitions (LLM receives both canonical + aliases)
 		for alias, canonical := range deps.ToolLister.Aliases() {
 			if tool, ok := deps.ToolLister.Get(canonical); ok {
-				toolDefs = append(toolDefs, providers.ToolDefinition{
-					Type: "function",
-					Function: &providers.ToolFunctionSchema{
-						Name:        alias,
-						Description: tool.Description(),
-						Parameters:  tool.Parameters(),
-					},
-				})
+				toolDefs = append(toolDefs, tools.AliasProviderDef(alias, canonical, tool.Parameters()))
 			}
 		}
 	}

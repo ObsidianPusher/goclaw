@@ -100,8 +100,19 @@ func (t *WriteFileTool) Parameters() map[string]any {
 				"type":        "boolean",
 				"description": "Deliver this file to the user as an attachment. Defaults to true. Set to false ONLY for intermediate/temporary files the user will never see (e.g. config, cache, temp scripts). For any file the user requested or should receive, keep true (default).",
 			},
+			"preview": map[string]any{
+				"type":        "boolean",
+				"description": "Preview the exact file mutation without applying it. Returns a change_id that can be confirmed later.",
+			},
+			"require_confirm": map[string]any{
+				"type":        "boolean",
+				"description": "Prepare the mutation and require a follow-up call with confirm_change_id before applying it.",
+			},
+			"confirm_change_id": map[string]any{
+				"type":        "string",
+				"description": "Apply a previously previewed or confirmation-required mutation by change_id.",
+			},
 		},
-		"required": []string{"path", "content"},
 	}
 }
 
@@ -109,9 +120,16 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 	path, _ := args["path"].(string)
 	content, _ := args["content"].(string)
 	appendMode, _ := args["append"].(bool)
+	preview, _ := args["preview"].(bool)
+	requireConfirm, _ := args["require_confirm"].(bool)
+	confirmChangeID, _ := args["confirm_change_id"].(string)
 	deliver := true
 	if v, ok := args["deliver"].(bool); ok {
 		deliver = v
+	}
+
+	if confirmChangeID != "" {
+		return t.confirmChange(ctx, confirmChangeID)
 	}
 	if path == "" {
 		return ErrorResult("path is required")
@@ -124,8 +142,14 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 		}
 	}
 
+	if preview || requireConfirm {
+		if _, ok := isContextFile(path, t.workspace); ok || (t.memIntc != nil && isMemoryPath(path, effectiveWorkspace(ctx, t.workspace))) {
+			return mutationUnsupportedResult(t.Name(), path)
+		}
+	}
+
 	// Virtual FS: route context files to DB
-	if t.contextFileIntc != nil {
+	if !preview && !requireConfirm && t.contextFileIntc != nil {
 		if handled, err := t.contextFileIntc.WriteFile(ctx, path, content); handled {
 			if err != nil {
 				return ErrorResult(fmt.Sprintf("failed to write context file: %v", err))
@@ -135,7 +159,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 	}
 
 	// Virtual FS: route memory files to DB
-	if t.memIntc != nil {
+	if !preview && !requireConfirm && t.memIntc != nil {
 		if mwr, err := t.memIntc.WriteFile(ctx, path, content, appendMode); mwr.Handled {
 			if err != nil {
 				return ErrorResult(fmt.Sprintf("failed to write memory file: %v", err))
@@ -160,106 +184,61 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *Resul
 		}
 	}
 
-	// Host execution — use per-user workspace from context if available
-	workspace := ToolWorkspaceFromCtx(ctx)
-	if workspace == "" {
-		workspace = t.workspace
-	}
-	allowed := allowedWriteWithTeamWorkspace(ctx, t.allowedPrefixes)
-	resolved, err := resolvePathWithAllowed(path, workspace, effectiveRestrict(ctx, t.restrict), allowed)
+	target, err := t.resolveMutationTarget(ctx, path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
-	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
+	beforeContent, beforeExists, err := target.read(ctx)
+	if err != nil {
 		return ErrorResult(err.Error())
 	}
-	if err := rejectDreamingPath(resolved); err != nil {
-		return ErrorResult(err.Error())
-	}
-
-	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
-		if client == nil {
-			return ErrorResult("failed to resolve webdav client")
-		}
-		if err := client.WriteFile(ctx, remotePath, []byte(content), appendMode); err != nil {
-			return ErrorResult(fmt.Sprintf("failed to write webdav file: %v", err))
-		}
-		verb := "written"
-		if appendMode {
-			verb = "appended"
-		}
-		result := SilentResult(fmt.Sprintf("WebDAV file %s: %s (%d bytes)", verb, path, len(content)))
-		result.Deliverable = content
-		if deliver {
-			tmp, err := os.CreateTemp("", "goclaw-webdav-*-"+filepath.Base(path))
-			if err == nil {
-				_, _ = tmp.WriteString(content)
-				_ = tmp.Close()
-				result.Media = []bus.MediaFile{{Path: tmp.Name(), Filename: filepath.Base(tmp.Name())}}
-			}
-		}
-		return result
-	}
-
-	// Team workspace validation + delete-on-empty.
-	if t.workspaceIntc != nil {
-		isDelete, intcErr := t.workspaceIntc.HandleWrite(ctx, resolved, content)
-		if intcErr != nil {
-			return ErrorResult(intcErr.Error())
-		}
-		if isDelete {
-			if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
-				return ErrorResult(fmt.Sprintf("failed to delete file: %v", err))
-			}
-			t.workspaceIntc.AfterWrite(ctx, resolved, "delete")
-			return SilentResult(fmt.Sprintf("File deleted: %s", path))
-		}
-	}
-
-	if err := os.MkdirAll(filepath.Dir(resolved), 0755); err != nil {
-		return ErrorResult(fmt.Sprintf("failed to create directory: %v", err))
-	}
-
+	afterContent := content
+	op := mutationOpWrite
 	if appendMode {
-		f, err := os.OpenFile(resolved, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		op = mutationOpAppend
+		if beforeExists {
+			afterContent = beforeContent + content
+		}
+	}
+	if target.validate != nil {
+		validatedOp, err := target.validate(ctx, afterContent)
 		if err != nil {
-			return ErrorResult(fmt.Sprintf("failed to open file for append: %v", err))
+			return ErrorResult(err.Error())
 		}
-		_, err = f.WriteString(content)
-		f.Close()
-		if err != nil {
-			return ErrorResult(fmt.Sprintf("failed to append to file: %v", err))
-		}
-	} else if err := os.WriteFile(resolved, []byte(content), 0644); err != nil {
-		return ErrorResult(fmt.Sprintf("failed to write file: %v", err))
-	}
-
-	if t.workspaceIntc != nil {
-		t.workspaceIntc.AfterWrite(ctx, resolved, "write")
-	}
-
-	if t.vaultIntc != nil {
-		go t.vaultIntc.AfterWrite(context.WithoutCancel(ctx), resolved, content)
-	}
-
-	verb := "written"
-	if appendMode {
-		verb = "appended"
-	}
-	msg := fmt.Sprintf("File %s: %s (%d bytes)", verb, path, len(content))
-	if deliver {
-		msg += ". File will be automatically delivered to the user — do NOT send it again via message tool."
-	}
-	result := SilentResult(msg)
-	result.Deliverable = content
-	if deliver {
-		result.Media = []bus.MediaFile{{Path: resolved, Filename: filepath.Base(resolved)}}
-		// Track delivered path so message tool's self-send guard can detect duplicates.
-		if dm := DeliveredMediaFromCtx(ctx); dm != nil {
-			dm.Mark(resolved)
+		if validatedOp == mutationOpDelete {
+			op = validatedOp
 		}
 	}
-	return result
+	record := &mutationRecord{
+		Tool:          t.Name(),
+		Operation:     op,
+		Status:        mutationStatusApplied,
+		TargetKind:    target.kind,
+		RequestedPath: path,
+		ResolvedPath:  target.resolvedPath,
+		BeforeExists:  beforeExists,
+		AfterExists:   op != mutationOpDelete,
+		AppendMode:    appendMode,
+		Deliver:       deliver,
+	}
+	if preview || requireConfirm {
+		if requireConfirm {
+			record.Status = mutationStatusConfirmationRequired
+		} else {
+			record.Status = mutationStatusPreviewReady
+		}
+		if err := defaultMutationJournal.create(record, beforeContent, afterContent); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to prepare change preview: %v", err))
+		}
+		return mutationResult(record.Status, record, beforeContent, afterContent, map[string]any{
+			"deliver":     deliver,
+			"append_mode": appendMode,
+		})
+	}
+	if err := defaultMutationJournal.create(record, beforeContent, afterContent); err != nil {
+		return ErrorResult(fmt.Sprintf("failed to record change: %v", err))
+	}
+	return t.applyChange(ctx, target, record, beforeContent, afterContent)
 }
 
 func (t *WriteFileTool) resolveWebDAVMount(ctx context.Context, resolved string) (string, bool, *webdavmount.Client) {
@@ -283,4 +262,193 @@ func (t *WriteFileTool) resolveWebDAVMount(ctx context.Context, resolved string)
 		}
 	}
 	return "", false, nil
+}
+
+func (t *WriteFileTool) resolveMutationTarget(ctx context.Context, path string) (*mutationTarget, error) {
+	workspace := ToolWorkspaceFromCtx(ctx)
+	if workspace == "" {
+		workspace = t.workspace
+	}
+	allowed := allowedWriteWithTeamWorkspace(ctx, t.allowedPrefixes)
+	resolved, err := resolvePathWithAllowed(path, workspace, effectiveRestrict(ctx, t.restrict), allowed)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDeniedPath(resolved, t.workspace, t.deniedPrefixes); err != nil {
+		return nil, err
+	}
+	if err := rejectDreamingPath(resolved); err != nil {
+		return nil, err
+	}
+
+	if remotePath, ok, client := t.resolveWebDAVMount(ctx, resolved); ok {
+		if client == nil {
+			return nil, fmt.Errorf("failed to resolve webdav client")
+		}
+		return &mutationTarget{
+			kind:          mutationTargetWebDAV,
+			requestedPath: path,
+			resolvedPath:  resolved,
+			read: func(ctx context.Context) (string, bool, error) {
+				data, err := client.ReadFile(ctx, remotePath)
+				if err != nil {
+					return "", false, nil
+				}
+				return string(data), true, nil
+			},
+			write: func(ctx context.Context, content string) error {
+				return client.WriteFile(ctx, remotePath, []byte(content), false)
+			},
+			delete: func(ctx context.Context) error {
+				return client.DeleteFile(ctx, remotePath)
+			},
+		}, nil
+	}
+
+	return &mutationTarget{
+		kind:          mutationTargetHostFS,
+		requestedPath: path,
+		resolvedPath:  resolved,
+		read: func(context.Context) (string, bool, error) {
+			data, err := os.ReadFile(resolved)
+			if err != nil {
+				if os.IsNotExist(err) {
+					return "", false, nil
+				}
+				return "", false, fmt.Errorf("failed to read file: %v", err)
+			}
+			return string(data), true, nil
+		},
+		write: func(ctx context.Context, content string) error {
+			if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+				return fmt.Errorf("failed to create directory: %v", err)
+			}
+			if err := os.WriteFile(resolved, []byte(content), 0o644); err != nil {
+				return fmt.Errorf("failed to write file: %v", err)
+			}
+			return nil
+		},
+		delete: func(ctx context.Context) error {
+			if err := os.Remove(resolved); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("failed to delete file: %v", err)
+			}
+			return nil
+		},
+		afterApply: func(ctx context.Context, action string, content string) {
+			if t.workspaceIntc != nil {
+				t.workspaceIntc.AfterWrite(ctx, resolved, action)
+			}
+			if action == "write" && t.vaultIntc != nil {
+				go t.vaultIntc.AfterWrite(context.WithoutCancel(ctx), resolved, content)
+			}
+		},
+		validate: func(ctx context.Context, content string) (string, error) {
+			if t.workspaceIntc == nil {
+				return mutationOpWrite, nil
+			}
+			isDelete, err := t.workspaceIntc.HandleWrite(ctx, resolved, content)
+			if err != nil {
+				return "", err
+			}
+			if isDelete {
+				return mutationOpDelete, nil
+			}
+			return mutationOpWrite, nil
+		},
+	}, nil
+}
+
+func (t *WriteFileTool) confirmChange(ctx context.Context, changeID string) *Result {
+	record, err := defaultMutationJournal.load(changeID)
+	if err != nil {
+		return StructuredErrorResult("change_not_found", err.Error(), map[string]any{"change_id": changeID})
+	}
+	if record.Tool != t.Name() {
+		return StructuredErrorResult("change_tool_mismatch", "change was created by a different tool", map[string]any{
+			"change_id": changeID,
+			"tool":      record.Tool,
+		})
+	}
+	if record.Status != mutationStatusPreviewReady && record.Status != mutationStatusConfirmationRequired {
+		return StructuredErrorResult("change_not_pending", "change is not pending confirmation", map[string]any{
+			"change_id": changeID,
+			"status":    record.Status,
+		})
+	}
+	target, err := t.resolveMutationTarget(ctx, record.RequestedPath)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+	if target.resolvedPath != record.ResolvedPath || target.kind != record.TargetKind {
+		return mutationConflictResult(changeID, record.RequestedPath, "change target no longer resolves to the same location")
+	}
+	beforeContent, err := defaultMutationJournal.readBefore(record)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("failed to load change snapshot: %v", err))
+	}
+	afterContent, err := defaultMutationJournal.readAfter(record)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("failed to load change snapshot: %v", err))
+	}
+	record.Status = mutationStatusApplied
+	return t.applyChange(ctx, target, record, beforeContent, afterContent)
+}
+
+func (t *WriteFileTool) applyChange(ctx context.Context, target *mutationTarget, record *mutationRecord, beforeContent, afterContent string) *Result {
+	currentContent, currentExists, err := target.read(ctx)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+	if currentExists != record.BeforeExists {
+		return mutationConflictResult(record.ID, record.RequestedPath, "file changed since preview was prepared")
+	}
+	if currentExists && hashMutationContent(currentContent) != record.BeforeHash {
+		return mutationConflictResult(record.ID, record.RequestedPath, "file content changed since preview was prepared")
+	}
+
+	action := "write"
+	switch record.Operation {
+	case mutationOpDelete:
+		action = "delete"
+		if err := target.delete(ctx); err != nil {
+			return ErrorResult(err.Error())
+		}
+	default:
+		if err := target.write(ctx, afterContent); err != nil {
+			return ErrorResult(err.Error())
+		}
+	}
+	if target.afterApply != nil {
+		target.afterApply(ctx, action, afterContent)
+	}
+	record.Status = mutationStatusApplied
+	if err := defaultMutationJournal.save(record); err != nil {
+		return ErrorResult(fmt.Sprintf("change applied but journal update failed: %v", err))
+	}
+
+	result := mutationResult(mutationStatusApplied, record, beforeContent, afterContent, map[string]any{
+		"deliver": record.Deliver,
+	})
+	if record.Operation != mutationOpDelete {
+		result.Deliverable = afterContent
+	}
+	if !record.Deliver || record.Operation == mutationOpDelete {
+		return result
+	}
+
+	if target.kind == mutationTargetWebDAV {
+		tmp, err := os.CreateTemp("", "goclaw-webdav-*-"+filepath.Base(record.RequestedPath))
+		if err == nil {
+			_, _ = tmp.WriteString(afterContent)
+			_ = tmp.Close()
+			result.Media = []bus.MediaFile{{Path: tmp.Name(), Filename: filepath.Base(record.RequestedPath)}}
+		}
+		return result
+	}
+
+	result.Media = []bus.MediaFile{{Path: target.resolvedPath, Filename: filepath.Base(target.resolvedPath)}}
+	if dm := DeliveredMediaFromCtx(ctx); dm != nil {
+		dm.Mark(target.resolvedPath)
+	}
+	return result
 }

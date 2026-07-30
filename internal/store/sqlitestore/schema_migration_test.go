@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,6 +152,63 @@ func TestEnsureSchema_RepairsMissingCriticalSessionSchema(t *testing.T) {
 		if name != idx {
 			t.Fatalf("index %s missing after repair", idx)
 		}
+	}
+}
+
+func TestEnsureSchema_AgentForeignKeysDeclareDeleteActions(t *testing.T) {
+	db := openTestDB(t)
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	defer rows.Close()
+
+	var tables []string
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatalf("scan table: %v", err)
+		}
+		tables = append(tables, table)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate tables: %v", err)
+	}
+
+	for _, table := range tables {
+		fkRows, err := db.Query(fmt.Sprintf(`PRAGMA foreign_key_list('%s')`, table))
+		if err != nil {
+			t.Fatalf("foreign keys for %s: %v", table, err)
+		}
+
+		for fkRows.Next() {
+			var (
+				id, seq            int
+				refTable, from, to string
+				onUpdate, onDelete string
+				match              string
+			)
+			if err := fkRows.Scan(&id, &seq, &refTable, &from, &to, &onUpdate, &onDelete, &match); err != nil {
+				fkRows.Close()
+				t.Fatalf("scan foreign key for %s: %v", table, err)
+			}
+			if refTable != "agents" {
+				continue
+			}
+			if onDelete != "CASCADE" && onDelete != "SET NULL" {
+				fkRows.Close()
+				t.Fatalf("%s.%s -> agents(%s) has unsupported ON DELETE action %q", table, from, to, onDelete)
+			}
+		}
+		if err := fkRows.Err(); err != nil {
+			fkRows.Close()
+			t.Fatalf("iterate foreign keys for %s: %v", table, err)
+		}
+		fkRows.Close()
 	}
 }
 
@@ -538,6 +596,40 @@ func openTestDBAtVersion(t *testing.T, targetVersion int) *sql.DB {
 		// Migration 27→28 rebuilds the dual FTS indexes.
 		db.Exec(`DROP TABLE IF EXISTS memory_chunks_fts_precise`)
 		db.Exec(`DROP TABLE IF EXISTS memory_chunks_fts_trigram`)
+	}
+
+	if targetVersion >= 16 && targetVersion < 33 {
+		// Migration 32→33 rebuilds team_task_attachments so
+		// created_by_agent_id no longer blocks agent deletion.
+		db.Exec(`CREATE TABLE team_task_attachments_v32 AS SELECT
+			id, task_id, team_id, chat_id, path, base_name, file_size, mime_type,
+			created_by_agent_id, created_by_sender_id, metadata, custom_scope,
+			tenant_id, created_at
+			FROM team_task_attachments`)
+		db.Exec(`DROP TABLE team_task_attachments`)
+		db.Exec(`CREATE TABLE team_task_attachments (
+			id TEXT NOT NULL PRIMARY KEY,
+			task_id TEXT NOT NULL REFERENCES team_tasks(id) ON DELETE CASCADE,
+			team_id TEXT NOT NULL REFERENCES agent_teams(id) ON DELETE CASCADE,
+			chat_id VARCHAR(255) NOT NULL DEFAULT '',
+			path TEXT NOT NULL,
+			base_name TEXT NOT NULL DEFAULT '',
+			file_size BIGINT NOT NULL DEFAULT 0,
+			mime_type VARCHAR(100) DEFAULT '',
+			created_by_agent_id TEXT REFERENCES agents(id),
+			created_by_sender_id VARCHAR(255) DEFAULT '',
+			metadata TEXT NOT NULL DEFAULT '{}',
+			custom_scope TEXT,
+			tenant_id TEXT NOT NULL REFERENCES tenants(id),
+			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+			UNIQUE(task_id, path)
+		)`)
+		db.Exec(`INSERT INTO team_task_attachments SELECT * FROM team_task_attachments_v32`)
+		db.Exec(`DROP TABLE team_task_attachments_v32`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_tta_task ON team_task_attachments(task_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_tta_team ON team_task_attachments(team_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_team_task_attachments_tenant ON team_task_attachments(tenant_id)`)
+		db.Exec(`CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tenant_id, base_name)`)
 	}
 
 	// Set version back to target.

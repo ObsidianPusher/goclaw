@@ -11,8 +11,6 @@ import {
 } from "@/components/ui/tooltip";
 import type { BuiltinToolData } from "./hooks/use-builtin-tools";
 
- 
-
 // Tools with dedicated settings forms always show the Settings button,
 // even when settings is empty (the form lets the user create settings).
 const TOOLS_WITH_DEDICATED_FORM = new Set([
@@ -25,12 +23,38 @@ export function hasEditableSettings(tool: BuiltinToolData): boolean {
   return tool.settings != null && Object.keys(tool.settings).length > 0;
 }
 
+function getMetadata(tool: BuiltinToolData) {
+  return tool.metadata ?? {};
+}
+
 export function getConfigHint(tool: BuiltinToolData): string | undefined {
-  return (tool.metadata as any)?.config_hint as string | undefined;
+  return getMetadata(tool).config_hint as string | undefined;
 }
 
 export function isDeprecated(tool: BuiltinToolData): boolean {
-  return (tool.metadata as any)?.deprecated === true;
+  return getMetadata(tool).deprecated === true;
+}
+
+function getAliases(tool: BuiltinToolData): string[] {
+  const aliases = getMetadata(tool).aliases;
+  return Array.isArray(aliases) ? aliases.filter((alias): alias is string => typeof alias === "string" && alias.length > 0) : [];
+}
+
+function getRuntimeScope(tool: BuiltinToolData): string | undefined {
+  const runtime = getMetadata(tool).runtime;
+  return runtime && typeof runtime.scope === "string" ? runtime.scope : undefined;
+}
+
+function getExecutionMode(tool: BuiltinToolData): string | undefined {
+  const runtime = getMetadata(tool).runtime;
+  return runtime && typeof runtime.execution_mode === "string" ? runtime.execution_mode : undefined;
+}
+
+function getCapabilities(tool: BuiltinToolData): string[] {
+  const capabilities = getMetadata(tool).capabilities;
+  return Array.isArray(capabilities)
+    ? capabilities.filter((capability): capability is string => typeof capability === "string" && capability.length > 0)
+    : [];
 }
 
 interface TenantOverrideControlProps {
@@ -131,6 +155,10 @@ export function ToolRow({
   const deprecated = isDeprecated(tool);
   const hasTenantScope = !!tenantId && tenantId !== "0193a5b0-7000-7000-8000-000000000001";
   const hasOverride = tool.tenant_enabled !== null && tool.tenant_enabled !== undefined;
+  const aliases = getAliases(tool);
+  const runtimeScope = getRuntimeScope(tool);
+  const executionMode = getExecutionMode(tool);
+  const capabilities = getCapabilities(tool);
 
   return (
     <div className={`flex items-center gap-4 px-4 py-2 hover:bg-muted/30 transition-colors${deprecated ? " opacity-60" : ""}`}>
@@ -171,6 +199,39 @@ export function ToolRow({
           <p className="text-xs text-muted-foreground leading-snug truncate mt-0.5">
             {t(`builtin.descriptions.${tool.name}`, tool.description)}
           </p>
+        )}
+        {(aliases.length > 0 || runtimeScope || executionMode || capabilities.length > 0) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {aliases.length > 0 && (
+              <TooltipProvider delayDuration={200}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="outline" className="h-4 px-1 text-2xs leading-none cursor-default">
+                      {t("builtin.aliases")}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    <p className="text-xs">{t("builtin.aliasesTooltip", { list: aliases.join(", ") })}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+            {runtimeScope && (
+              <Badge variant="secondary" className="h-4 px-1 font-mono text-2xs leading-none cursor-default">
+                {runtimeScope}
+              </Badge>
+            )}
+            {executionMode && (
+              <Badge variant="secondary" className="h-4 px-1 font-mono text-2xs leading-none cursor-default">
+                {executionMode}
+              </Badge>
+            )}
+            {capabilities.map((capability) => (
+              <Badge key={`${tool.name}-${capability}`} variant="outline" className="h-4 px-1 font-mono text-2xs leading-none cursor-default">
+                {capability}
+              </Badge>
+            ))}
+          </div>
         )}
       </div>
 

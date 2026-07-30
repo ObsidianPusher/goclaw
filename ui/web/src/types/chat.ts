@@ -1,6 +1,6 @@
 /** Chat-specific types for the chat page UI */
 
-import type { Message } from "./session";
+import type { Message, SessionUsage } from "./session";
 
 /** Activity phase tracking during agent run */
 export interface RunActivity {
@@ -50,7 +50,7 @@ export interface ChatMessage extends Message {
 
 /** Agent event payload from WS event "agent" */
 export interface AgentEventPayload {
-  type: string; // "run.started" | "run.completed" | "run.failed" | "run.cancelled" | "chunk" | "tool.call" | "tool.result" | "activity" | "block.reply" | "run.retrying"
+  type: string; // "run.started" | "run.completed" | "run.failed" | "run.cancelled" | "chunk" | "tool.call" | "tool.result" | "activity" | "block.reply" | "run.retrying" | "session.compacted"
   agentId: string;
   runId: string;
   runKind?: string; // "delegation" | "announce" — omitted for user-initiated runs
@@ -74,6 +74,8 @@ export interface AgentEventPayload {
     maxAttempts?: number;
     // run.completed media files
     media?: { path: string; content_type?: string; size?: number }[];
+    // session.compacted usage snapshot
+    usage?: SessionUsage;
   };
 }
 

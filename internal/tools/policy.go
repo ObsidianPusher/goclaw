@@ -15,7 +15,7 @@ import (
 var builtinToolGroups = map[string][]string{
 	"memory":     {"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete"},
 	"web":        {"web_search", "web_fetch"},
-	"fs":         {"read_file", "write_file", "list_files", "edit"},
+	"fs":         {"read_file", "write_file", "list_files", "edit", "rollback_change"},
 	"runtime":    {"exec"},
 	"sessions":   {"sessions_list", "sessions_history", "sessions_send", "session_status"},
 	"ui":         {"browser"},
@@ -25,7 +25,7 @@ var builtinToolGroups = map[string][]string{
 	"vault":      {"vault_search", "vault_read"},
 	// Composite group: all goclaw native tools (excludes MCP/custom plugins).
 	"goclaw": {
-		"read_file", "write_file", "list_files", "edit", "exec",
+		"read_file", "write_file", "list_files", "edit", "rollback_change", "exec",
 		"web_search", "web_fetch", "browser",
 		"memory_list", "memory_search", "memory_get", "memory_put", "memory_delete", "memory_expand",
 		"knowledge_graph_search", "vault_search", "vault_read",
@@ -50,19 +50,6 @@ var toolProfiles = map[string][]string{
 	"coding":    {"group:fs", "group:runtime", "group:sessions", "group:memory", "group:web", "group:vault", "read_image", "create_image", "skill_search", "publish_skill"},
 	"messaging": {"group:messaging", "group:web", "group:vault", "sessions_list", "sessions_history", "sessions_send", "session_status", "read_image", "skill_search", "publish_skill"},
 	"full":      {}, // empty = no restrictions
-}
-
-// Legacy tool aliases — migrated to Registry.RegisterAlias() at startup.
-// Kept as seed data only; resolveAlias() is no longer used.
-var legacyToolAliases = map[string]string{
-	"bash":           "exec",
-	"apply-patch":    "apply_patch",
-	"edit_file":      "edit",
-}
-
-// LegacyToolAliases returns legacy aliases for registration into the Registry.
-func LegacyToolAliases() map[string]string {
-	return legacyToolAliases
 }
 
 // Subagent deny lists — tools subagents cannot use.
@@ -161,14 +148,7 @@ func (pe *PolicyEngine) FilterTools(
 			continue
 		}
 		if tool, ok := registry.Get(canonical); ok {
-			defs = append(defs, providers.ToolDefinition{
-				Type: "function",
-				Function: &providers.ToolFunctionSchema{
-					Name:        alias,
-					Description: tool.Description(),
-					Parameters:  tool.Parameters(),
-				},
-			})
+			defs = append(defs, AliasProviderDef(alias, canonical, tool.Parameters()))
 		}
 	}
 
@@ -494,10 +474,7 @@ func StripToolPrefix(tmpl, name string) string {
 }
 
 func resolveAlias(name string) string {
-	if canonical, ok := legacyToolAliases[name]; ok {
-		return canonical
-	}
-	return name
+	return CanonicalToolName(name)
 }
 
 func copySlice(s []string) []string {

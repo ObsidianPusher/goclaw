@@ -13,102 +13,21 @@ import (
 // builtinToolSeedData returns the canonical list of built-in tools to seed into the database.
 // Seed preserves user-customized enabled/settings values across upgrades.
 func builtinToolSeedData() []store.BuiltinToolDef {
-	defs := []store.BuiltinToolDef{
-		// filesystem
-		{Name: "read_file", DisplayName: "Read File", Description: "Read the contents of a file from the agent's workspace by path", Category: "filesystem", Enabled: true},
-		{Name: "write_file", DisplayName: "Write File", Description: "Write content to a file in the workspace, creating directories as needed", Category: "filesystem", Enabled: true},
-		{Name: "list_files", DisplayName: "List Files", Description: "List files and directories in a given path within the workspace", Category: "filesystem", Enabled: true},
-		{Name: "edit", DisplayName: "Edit File", Description: "Apply targeted search-and-replace edits to existing files without rewriting the entire file", Category: "filesystem", Enabled: true},
-
-		// runtime
-		{Name: "exec", DisplayName: "Execute Command", Description: "Execute a shell command in the workspace and return stdout/stderr", Category: "runtime", Enabled: true,
-			Metadata: json.RawMessage(`{"config_hint":"Config → Tools → Exec Approval"}`),
-		},
-		{Name: "python3", DisplayName: "Python 3", Description: "System Python 3 runtime used by skills, dependency checks, and package helpers", Category: "runtime", Enabled: true},
-		{Name: "github-bin", DisplayName: "GitHub Binaries", Description: "GitHub-installed executables stored under the runtime data directory", Category: "runtime", Enabled: true},
-
-		// web
-		{Name: "web_search", DisplayName: "Web Search", Description: "Search the web for information using a search engine (Brave or DuckDuckGo)", Category: "web", Enabled: true,
-			Metadata: json.RawMessage(`{"config_hint":"Config → Tools → Web Search"}`),
-		},
-		{Name: "web_fetch", DisplayName: "Web Fetch", Description: "Fetch a web page or API endpoint and extract its text content", Category: "web", Enabled: true,
-			Settings: json.RawMessage(`{"extractors":[{"name":"defuddle","enabled":true,"base_url":"https://fetch.goclaw.sh/","max_retries":2},{"name":"html-to-markdown","enabled":true}]}`),
-		},
-
-		// memory
-		{Name: "memory_list", DisplayName: "Memory List", Description: "List documents in the current shared memory namespace", Category: "memory", Enabled: true,
-			Requires: []string{"memory"},
-		},
-		{Name: "memory_search", DisplayName: "Memory Search", Description: "Search through the agent's long-term memory using semantic similarity", Category: "memory", Enabled: true,
-			Requires: []string{"memory"},
-		},
-		{Name: "memory_get", DisplayName: "Memory Get", Description: "Retrieve a specific memory document by its file path", Category: "memory", Enabled: true,
-			Requires: []string{"memory"},
-		},
-		{Name: "memory_put", DisplayName: "Memory Put", Description: "Create or update a memory document and reindex it", Category: "memory", Enabled: true,
-			Requires: []string{"memory"},
-		},
-		{Name: "memory_delete", DisplayName: "Memory Delete", Description: "Delete a memory document from the shared memory namespace", Category: "memory", Enabled: true,
-			Requires: []string{"memory"},
-		},
-		{Name: "knowledge_graph_search", DisplayName: "Knowledge Graph Search", Description: "Search entities, relationships, and observations in the agent's knowledge graph", Category: "memory", Enabled: true,
-			Settings: json.RawMessage(`{"extract_on_memory_write":false,"extraction_provider":"","extraction_model":"","min_confidence":0.75}`),
-			Requires: []string{"knowledge_graph"},
-		},
-
-		// media — user must configure provider chain via UI before use
-		{Name: "read_image", DisplayName: "Read Image", Description: "Analyze images using a vision-capable LLM provider", Category: "media", Enabled: false,
-			Requires: []string{"vision_provider"},
-		},
-		{Name: "read_document", DisplayName: "Read Document", Description: "Analyze documents (PDF, Word, Excel, PowerPoint, CSV, etc.) using a document-capable LLM provider", Category: "media", Enabled: false,
-			Requires: []string{"document_provider"},
-		},
-		{Name: "create_image", DisplayName: "Create Image", Description: "Generate images from text prompts using an image generation provider", Category: "media", Enabled: false,
-			Requires: []string{"image_gen_provider"},
-		},
-		{Name: "read_audio", DisplayName: "Read Audio", Description: "Analyze audio files (speech, music, sounds) using an audio-capable LLM provider", Category: "media", Enabled: false,
-			Requires: []string{"audio_provider"},
-		},
-		{Name: "read_video", DisplayName: "Read Video", Description: "Analyze video files using a video-capable LLM provider", Category: "media", Enabled: false,
-			Requires: []string{"video_provider"},
-		},
-		{Name: "create_video", DisplayName: "Create Video", Description: "Generate videos from text descriptions using AI", Category: "media", Enabled: false,
-			Requires: []string{"video_gen_provider"},
-		},
-		{Name: "create_audio", DisplayName: "Create Audio", Description: "Generate music or sound effects from text descriptions using AI", Category: "media", Enabled: false,
-			Requires: []string{"audio_gen_provider"},
-		},
-		{Name: "tts", DisplayName: "Text to Speech", Description: "Convert text to natural-sounding speech audio", Category: "media", Enabled: true,
-			Requires: []string{"tts_provider"},
-			Metadata: json.RawMessage(`{"config_hint":"Config → TTS"}`),
-		},
-		{Name: "stt", DisplayName: "Speech-to-Text", Description: "Transcribe voice/audio messages to text using ElevenLabs Scribe or a proxy service", Category: "media", Enabled: true,
-			Requires: []string{"stt_provider"},
-			Metadata: json.RawMessage(`{"config_hint":"Config → Audio → STT"}`),
-		},
-
-		// browser
-		{Name: "browser", DisplayName: "Browser", Description: "Automate browser interactions: navigate pages, click elements, fill forms, take screenshots", Category: "browser", Enabled: true,
-			Requires: []string{"browser"},
-			Metadata: json.RawMessage(`{"config_hint":"Config → Tools → Browser"}`),
-		},
-
-		// sessions
-		{Name: "sessions_list", DisplayName: "List Sessions", Description: "List active chat sessions across all channels", Category: "sessions", Enabled: true},
-		{Name: "session_status", DisplayName: "Session Status", Description: "Get the current status and metadata of a specific chat session", Category: "sessions", Enabled: true},
-		{Name: "sessions_history", DisplayName: "Session History", Description: "Retrieve the message history of a specific chat session", Category: "sessions", Enabled: true},
-		{Name: "sessions_send", DisplayName: "Send to Session", Description: "Send a message to an active chat session on behalf of the agent", Category: "sessions", Enabled: true},
-
-		// messaging
-		{Name: "message", DisplayName: "Message", Description: "Send a proactive message to a user on a connected channel (Telegram, Discord, etc.)", Category: "messaging", Enabled: true},
-		{Name: "send_file", DisplayName: "Send File", Description: "Send an existing workspace file as an attachment in the current chat (does not create or modify the file)", Category: "messaging", Enabled: true},
-
-		// scheduling
-		// skills
-		{Name: "skill_search", DisplayName: "Skill Search", Description: "Search for available skills by keyword or description to find relevant capabilities", Category: "skills", Enabled: true},
-		{Name: "use_skill", DisplayName: "Use Skill", Description: "Activate a skill to use its specialized capabilities (tracing marker)", Category: "skills", Enabled: true},
-		{Name: "publish_skill", DisplayName: "Publish Skill", Description: "Register or install a skill directory in the system database so it becomes shared, searchable, and available to all agents", Category: "skills", Enabled: true},
-		{Name: "skill_manage", DisplayName: "Skill Manager", Description: "Create, patch, or delete skills from conversation experience", Category: "skills", Enabled: true},
+	defs := make([]store.BuiltinToolDef, 0, len(tools.BuiltinToolSeedDescriptors()))
+	for _, desc := range tools.BuiltinToolSeedDescriptors() {
+		def := store.BuiltinToolDef{
+			Name:        desc.Name,
+			DisplayName: desc.DisplayName,
+			Description: desc.Description,
+			Category:    desc.Category,
+			Enabled:     builtinToolDefaultEnabled(desc.Name),
+			Requires:    append([]string(nil), desc.Requires...),
+			Metadata:    desc.MetadataJSON(),
+		}
+		if settings, ok := builtinToolDefaultSettings(desc.Name); ok {
+			def.Settings = settings
+		}
+		defs = append(defs, def)
 	}
 
 	// Lite edition: keep publish_skill available, hide only self-management tools.
@@ -123,6 +42,26 @@ func builtinToolSeedData() []store.BuiltinToolDef {
 		return filtered
 	}
 	return defs
+}
+
+func builtinToolDefaultEnabled(name string) bool {
+	switch name {
+	case "read_image", "read_document", "create_image", "read_audio", "read_video", "create_video", "create_audio":
+		return false
+	default:
+		return true
+	}
+}
+
+func builtinToolDefaultSettings(name string) (json.RawMessage, bool) {
+	switch name {
+	case "web_fetch":
+		return json.RawMessage(`{"extractors":[{"name":"defuddle","enabled":true,"base_url":"https://fetch.goclaw.sh/","max_retries":2},{"name":"html-to-markdown","enabled":true}]}`), true
+	case "knowledge_graph_search":
+		return json.RawMessage(`{"extract_on_memory_write":false,"extraction_provider":"","extraction_model":"","min_confidence":0.75}`), true
+	default:
+		return nil, false
+	}
 }
 
 // seedBuiltinTools seeds built-in tool definitions into the database.

@@ -6,6 +6,17 @@
   "saved": "设置已保存",
   "loadFailed": "加载设置失败",
   "saveFailed": "保存设置失败",
+  "llm": {
+    "title": "系统级 LLM",
+    "description": "统一配置系统后台能力使用的 Provider 和模型。",
+    "provider": "Provider",
+    "model": "模型",
+    "providerTip": "用于后台任务、待处理消息压缩和知识图谱提取的共享 LLM Provider。",
+    "modelTip": "共享模型。留空则使用所选 Provider 的默认模型。",
+    "providerPlaceholder": "选择 Provider",
+    "modelPlaceholder": "选择模型",
+    "info": "后台工作者、待处理消息压缩和知识图谱提取会优先使用这里的 Provider 与模型。"
+  },
   "ux": {
     "title": "UX行为",
     "description": "控制网关如何向用户展示Agent活动。",
@@ -21,32 +32,21 @@
   },
   "kg": {
     "title": "知识图谱",
-    "description": "从Agent记忆中提取实体和关系到可搜索的知识图谱。",
-    "provider": "提取Provider",
-    "model": "提取模型",
-    "providerTip": "用于从记忆中提取实体的LLM Provider。",
-    "modelTip": "实体/关系提取模型（如claude-sonnet-4-20250514）。",
-    "providerPlaceholder": "选择Provider",
-    "modelPlaceholder": "选择模型",
+    "description": "配置知识图谱自动提取行为；提取所用模型来自上方共享系统级 LLM 配置。",
+    "autoExtract": "写入内存时自动提取",
+    "autoExtractHint": "当 Agent 写入内存文件时自动提取实体和关系。",
     "minConfidence": "最低置信度",
     "minConfidenceHint": "提取实体的最低置信度阈值（0–1）。",
-    "info": "当Agent写入记忆时自动提取实体和关系。留空Provider以禁用。"
+    "info": "启用后会在 Agent 写入记忆时自动提取实体和关系，使用共享系统级 LLM 配置。"
   },
   "bg": {
     "title": "后台工作者",
-    "description": "用于后台任务（知识库摘要、会话整合、梦境）的Provider和模型。",
-    "provider": "Provider",
-    "model": "模型",
-    "providerTip": "后台任务使用的LLM Provider。留空则使用Agent默认。",
-    "modelTip": "后台任务使用的模型。留空则使用Provider默认。",
-    "providerPlaceholder": "(Agent默认)",
-    "modelPlaceholder": "(默认)",
-    "info": "用于知识库文档摘要、会话整合和梦境。留空则回退到Agent默认Provider。"
+    "description": "后台任务（知识库摘要、会话整合、梦境）会使用共享系统级 LLM 配置。",
+    "info": "包括知识库文档摘要、会话整合和梦境任务；若未配置共享系统级 LLM，则回退到旧配置或 Agent 默认 Provider。"
   },
   "compaction": {
     "title": "待处理消息压缩",
-    "description": "压缩长待处理消息历史以保持在上下文限制内。",
-    "providerPlaceholder": "(自动)",
+    "description": "压缩长待处理消息历史以保持在上下文限制内，所用模型来自共享系统级 LLM 配置。",
     "threshold": "阈值",
     "thresholdHint": "触发压缩的消息数量。",
     "keepRecent": "保留最近",

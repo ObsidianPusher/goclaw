@@ -15,6 +15,19 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+const (
+	execErrorPolicyBlocked      = "policy_blocked"
+	execErrorWorkingDirInvalid  = "working_directory_invalid"
+	execErrorPathScopeDenied    = "path_scope_denied"
+	execErrorCommandStartFailed = "command_start_failed"
+	execErrorCommandNotFound    = "command_not_found"
+	execErrorPermissionDenied   = "permission_denied"
+	execErrorTimeout            = "timeout"
+	execErrorAborted            = "aborted"
+	execErrorNonZeroExit        = "non_zero_exit"
+	execErrorInvalidArguments   = "invalid_arguments"
+)
+
 // Dangerous command patterns organized into configurable deny groups.
 // Defense-in-depth: patterns complement sandbox hardening (cap-drop ALL,
 // no-new-privileges, pids-limit, memory limit).
@@ -134,12 +147,18 @@ func (t *ExecTool) Parameters() map[string]any {
 func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 	command, _ := args["command"].(string)
 	if command == "" {
-		return ErrorResult("command is required")
+		return StructuredErrorResult(execErrorInvalidArguments, "command is required", map[string]any{
+			"argument":  "command",
+			"retryable": false,
+		})
 	}
 
 	// Reject NUL bytes — they cause silent shell truncation enabling injection.
 	if strings.ContainsRune(command, '\x00') {
-		return ErrorResult("command contains invalid NUL byte")
+		return StructuredErrorResult(execErrorInvalidArguments, "command contains invalid NUL byte", map[string]any{
+			"argument":  "command",
+			"retryable": false,
+		})
 	}
 
 	// Normalize command before all deny checks: NFKC + zero-width strip prevents
@@ -197,14 +216,24 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 				continue
 			}
 
-			return ErrorResult(fmt.Sprintf("command denied by safety policy: matches pattern %s", pattern.String()))
+			return StructuredErrorResult(execErrorPolicyBlocked,
+				fmt.Sprintf("command denied by safety policy: matches pattern %s", pattern.String()),
+				map[string]any{
+					"matched_pattern": pattern.String(),
+					"retryable":       false,
+					"suggestion":      "Use a safer command that avoids blocked shell patterns.",
+				})
 		}
 	}
 
 	// File-access root ceiling: reject commands that reference local paths
 	// outside the configured agent file root.
 	if err := validateExecPathScope(normalizedCommand, pathBaseDir); err != nil {
-		return ErrorResult(err.Error())
+		return StructuredErrorResult(execErrorPathScopeDenied, err.Error(), map[string]any{
+			"working_dir": pathBaseDir,
+			"retryable":   false,
+			"suggestion":  "Use only files inside the agent file access root.",
+		})
 	}
 
 	// Credentialed exec: if command matches a configured binary, use Direct Exec Mode.
@@ -239,7 +268,11 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *Result {
 		}
 		resolved, err := resolvePathWithinFileAccessRoot(wd, wsBase)
 		if err != nil {
-			return ErrorResult(err.Error())
+			return StructuredErrorResult(execErrorWorkingDirInvalid, err.Error(), map[string]any{
+				"working_dir": wd,
+				"retryable":   false,
+				"suggestion":  "Choose a working directory inside the current workspace.",
+			})
 		}
 		cwd = resolved
 	}
@@ -290,7 +323,10 @@ func (t *ExecTool) executeOnHost(ctx context.Context, command, cwd string) *Resu
 	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
-		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
+		return StructuredErrorResult(execErrorCommandStartFailed, fmt.Sprintf("failed to start command: %v", err), map[string]any{
+			"working_dir": cwd,
+			"retryable":   false,
+		})
 	}
 
 	done := make(chan error, 1)
@@ -313,9 +349,16 @@ func (t *ExecTool) executeOnHost(ctx context.Context, command, cwd string) *Resu
 			<-done
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return ErrorResult(fmt.Sprintf("command timed out after %s", t.timeout))
+			return StructuredErrorResult(execErrorTimeout, fmt.Sprintf("command timed out after %s", t.timeout), map[string]any{
+				"timeout_seconds": int(t.timeout.Seconds()),
+				"working_dir":     cwd,
+				"retryable":       true,
+			})
 		}
-		return ErrorResult("command aborted")
+		return StructuredErrorResult(execErrorAborted, "command aborted", map[string]any{
+			"working_dir": cwd,
+			"retryable":   true,
+		})
 	}
 }
 
@@ -334,18 +377,47 @@ func buildHostResult(err error, stdout, stderr *limitedBuffer, ctx context.Conte
 
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return ErrorResult(fmt.Sprintf("command timed out after %s", timeout))
+			return StructuredErrorResult(execErrorTimeout, fmt.Sprintf("command timed out after %s", timeout), map[string]any{
+				"timeout_seconds": int(timeout.Seconds()),
+				"retryable":       true,
+			})
 		}
 		if result == "" {
 			result = err.Error()
 		}
-		return ErrorResult(result)
+		code, meta := classifyHostExecFailure(err, result)
+		return StructuredErrorResult(code, result, meta)
 	}
 
 	if result == "" {
 		result = "(command completed with no output)"
 	}
 	return SilentResult(capExecOutput(result, execMaxOutputChars))
+}
+
+func classifyHostExecFailure(err error, output string) (string, map[string]any) {
+	meta := map[string]any{
+		"retryable": false,
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		exitCode := exitErr.ExitCode()
+		meta["exit_code"] = exitCode
+		lower := strings.ToLower(output)
+		switch {
+		case exitCode == 127 || strings.Contains(lower, "not found"):
+			meta["suggestion"] = "Verify the command name and PATH."
+			return execErrorCommandNotFound, meta
+		case exitCode == 126 || strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted"):
+			meta["suggestion"] = "Check file permissions and executable bits before retrying."
+			return execErrorPermissionDenied, meta
+		default:
+			meta["suggestion"] = "Inspect STDERR and the exit code to determine the failing subcommand."
+			return execErrorNonZeroExit, meta
+		}
+	}
+	meta["suggestion"] = "Check command syntax and the current environment before retrying."
+	return execErrorCommandStartFailed, meta
 }
 
 // limitedBuffer caps output to prevent OOM from runaway commands.

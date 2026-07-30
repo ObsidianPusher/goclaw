@@ -284,6 +284,7 @@ export const AgentEventTypes = {
   RUN_COMPLETED: "run.completed",
   RUN_FAILED: "run.failed",
   RUN_CANCELLED: "run.cancelled",
+  SESSION_COMPACTED: "session.compacted",
   TOOL_CALL: "tool.call",
   TOOL_RESULT: "tool.result",
   BLOCK_REPLY: "block.reply",

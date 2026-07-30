@@ -11,7 +11,6 @@ import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { ProviderModelSelect } from "@/components/shared/provider-model-select";
 
 interface KGSettings {
   extract_on_memory_write: boolean;
@@ -67,17 +66,6 @@ export function KGSettingsForm({ initialSettings, onSave, onCancel }: Props) {
       </DialogHeader>
 
       <div className="space-y-4 py-2">
-        <ProviderModelSelect
-          provider={settings.extraction_provider}
-          onProviderChange={(v) => setSettings((s) => ({ ...s, extraction_provider: v }))}
-          model={settings.extraction_model}
-          onModelChange={(v) => setSettings((s) => ({ ...s, extraction_model: v }))}
-          providerLabel={t("builtin.kgSettings.extractionProvider")}
-          modelLabel={t("builtin.kgSettings.extractionModel")}
-          providerTip={t("builtin.kgSettings.providerTip")}
-          modelTip={t("builtin.kgSettings.modelTip")}
-        />
-
         <div className="grid gap-1.5">
           <Label htmlFor="kg-min-conf" className="text-sm">{t("builtin.kgSettings.minConfidence")}</Label>
           <Input

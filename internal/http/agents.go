@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -732,6 +733,11 @@ func (h *AgentsHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.agents.Delete(r.Context(), id); err != nil {
 		slog.Error("agents.delete", "id", id, "error", err)
+		var blocked *store.DeleteBlockedError
+		if errors.As(err, &blocked) {
+			writeError(w, http.StatusConflict, protocol.ErrFailedPrecondition, blocked.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, protocol.ErrInternal, i18n.T(locale, i18n.MsgFailedToDelete, "agent", "internal error"))
 		return
 	}

@@ -58,34 +58,31 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) (StageResult,
 	}
 	resp, err := s.deps.CallLLM(ctx, state, req)
 	if err != nil {
-		// Issue 958: Check for context overflow — attempt emergency compaction + retry
+		// Issue 958: Check for context overflow — attempt local truncate-only
+		// recovery and retry. Never block the foreground answer on an extra LLM
+		// compaction request here.
 		if isContextOverflowErr(err) {
 			if state.Think.OverflowRetries > 0 {
-				return AbortRun, fmt.Errorf("context overflow after compaction: %w", err)
+				return AbortRun, fmt.Errorf("context overflow after local history trim: %w", err)
 			}
 			state.Think.OverflowRetries++
-			// Attempt emergency compaction
-			if s.deps.CompactMessages != nil {
-				originalLen := len(state.Messages.History())
-				compacted, compactErr := s.deps.CompactMessages(ctx, state.Messages.History(), state.Model)
-				if compactErr == nil {
-					state.Messages.ReplaceHistory(compacted)
-					if s.deps.PersistHistorySnapshot != nil && state.Input.SessionKey != "" {
-						if err := s.deps.PersistHistorySnapshot(ctx, state.Input.SessionKey, compacted, true); err != nil {
-							slog.Warn("emergency_compaction_persist_failed",
-								"session_key", state.Input.SessionKey,
-								"error", err,
-							)
-						}
-					}
-					slog.Info("emergency_compaction_triggered",
-						"run_id", state.RunID,
-						"original_msgs", originalLen,
-						"compacted_msgs", len(compacted),
-					)
-					return Continue, nil // Retry this iteration
+			budget := computeHistoryBudget(state, s.deps.Config)
+			trimmed, ok := trimHistoryToBudget(state.Messages.History(), budget, func(msgs []providers.Message) int {
+				if s.deps.TokenCounter == nil || len(msgs) == 0 {
+					return 0
 				}
-				slog.Warn("emergency_compaction_failed", "error", compactErr)
+				return s.deps.TokenCounter.CountMessages(state.Model, msgs)
+			}, s.deps.SanitizeHistory)
+			if ok {
+				originalLen := len(state.Messages.History())
+				state.Messages.ReplaceHistory(trimmed)
+				slog.Info("emergency_local_history_trim_triggered",
+					"run_id", state.RunID,
+					"original_msgs", originalLen,
+					"trimmed_msgs", len(trimmed),
+					"budget", budget,
+				)
+				return Continue, nil // Retry this iteration
 			}
 		}
 		return AbortRun, fmt.Errorf("llm call: %w", err)

@@ -3,6 +3,7 @@ package methods
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -47,6 +48,11 @@ func (m *AgentsMethods) handleDelete(ctx context.Context, client *gateway.Client
 		}
 
 		if err := m.agentStore.Delete(ctx, ag.ID); err != nil {
+			var blocked *store.DeleteBlockedError
+			if errors.As(err, &blocked) {
+				client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrFailedPrecondition, blocked.Error()))
+				return
+			}
 			client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgFailedToDelete, "agent", fmt.Sprintf("%v", err))))
 			return
 		}

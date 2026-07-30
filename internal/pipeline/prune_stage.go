@@ -2,20 +2,19 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
 // PruneStage runs every iteration. 2-phase pruning:
 //   - Phase 1 (70% budget): soft trim via PruneMessages callback
-//   - Phase 2 (100% budget): memory flush + LLM compaction
+//   - Phase 2 (100% budget): local truncate-only fallback
 //
-// Implements StageWithResult — returns AbortRun if still over budget after compaction.
+// The hot path never blocks on memory flush or LLM compaction. Those now run
+// after the turn via background summarization.
 type PruneStage struct {
 	deps        *PipelineDeps
 	memoryFlush *MemoryFlushStage
@@ -50,27 +49,7 @@ func parseTTL(s string) time.Duration {
 // Execute checks history tokens against budget, prunes/compacts as needed.
 func (s *PruneStage) Execute(ctx context.Context, state *RunState) (StageResult, error) {
 	s.result = Continue
-	// Compute budget using the effective context window for this run's model.
-	// ContextStage resolves EffectiveContextWindow once per run via ModelRegistry;
-	// if zero (unknown model, registry not wired) fall back to the pipeline-wide
-	// Config.ContextWindow for backward compatibility.
-	//
-	// ReserveTokens (optional, default 0) carves out a safety buffer so compaction
-	// fires slightly before the hard limit — protects against provider over-delivery
-	// and token-counter drift on streaming responses.
-	contextWindow := state.Context.EffectiveContextWindow
-	if contextWindow == 0 {
-		contextWindow = s.deps.Config.ContextWindow
-	}
-	budget := contextWindow - state.Context.OverheadTokens - s.deps.Config.MaxTokens - s.deps.Config.ReserveTokens
-	historyShare := config.DefaultHistoryShare
-	if s.deps.Config.Compaction != nil && s.deps.Config.Compaction.MaxHistoryShare > 0 {
-		historyShare = s.deps.Config.Compaction.MaxHistoryShare
-	}
-	shareBudget := int(float64(contextWindow) * historyShare)
-	if shareBudget > 0 && shareBudget < budget {
-		budget = shareBudget
-	}
+	budget := computeHistoryBudget(state, s.deps.Config)
 	if budget <= 0 {
 		return Continue, nil // no history budget, nothing to prune
 	}
@@ -181,53 +160,50 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) (StageResult,
 		return Continue, nil // under budget after soft prune
 	}
 
-	// Phase 2: compaction — flush memories first, then compact
-	if !state.Compact.MemoryFlushedThisCycle && s.memoryFlush != nil {
-		if _, err := s.memoryFlush.Execute(ctx, state); err != nil {
-			slog.Warn("prune: memory flush error", "err", err)
+	// Hot-path guarantee: never run memory flush or LLM compaction inline during a
+	// foreground answer. Instead, keep only the newest suffix in-memory and let
+	// FinalizeStage schedule background summarization from persisted history.
+	trimmed, ok := trimHistoryToBudget(state.Messages.History(), budget, func(msgs []providers.Message) int {
+		if s.deps.TokenCounter == nil || len(msgs) == 0 {
+			return 0
 		}
-		state.Compact.MemoryFlushedThisCycle = true
+		return s.deps.TokenCounter.CountMessages(state.Model, msgs)
+	}, s.deps.SanitizeHistory)
+	if !ok {
+		slog.Warn("prune: history still over budget but no local trim candidate",
+			"session_key", sessionKey,
+			"tokens", historyTokens,
+			"budget", budget,
+		)
+		return Continue, nil
 	}
 
-	if s.deps.CompactMessages == nil {
-		return Continue, nil // no compaction available
-	}
-
-	compacted, err := s.deps.CompactMessages(ctx, state.Messages.History(), state.Model)
-	if err != nil {
-		return AbortRun, fmt.Errorf("compact messages: %w", err)
-	}
-	state.Messages.ReplaceHistory(compacted)
-	if s.deps.PersistHistorySnapshot != nil && sessionKey != "" {
-		if err := s.deps.PersistHistorySnapshot(ctx, sessionKey, compacted, true); err != nil {
-			slog.Warn("prune: persist compacted history failed", "session_key", sessionKey, "err", err)
-		}
-	}
-	state.Prune.MidLoopCompacted = true
-	state.Compact.CompactionCount++
-	state.Compact.MemoryFlushedThisCycle = false // reset for next cycle
-
-	// Recount after compaction
+	state.Messages.ReplaceHistory(trimmed)
+	state.Prune.MidLoopCompacted = false
 	historyTokens = s.countHistory(state)
 	state.Prune.HistoryTokens = historyTokens
 
-	if historyTokens > budget {
-		slog.Warn("still over budget after compaction", "tokens", historyTokens, "budget", budget)
-		s.result = AbortRun
-		return AbortRun, nil
-	}
+	slog.Info("context.local_trimmed",
+		"session_key", sessionKey,
+		"tokens_before", tokensBefore,
+		"tokens_after", historyTokens,
+		"budget", budget,
+		"mode", "deferred_compaction",
+	)
 
 	return Continue, nil
 }
 
 // countHistory counts history + pending tokens via TokenCounter.
 func (s *PruneStage) countHistory(state *RunState) int {
-	h := state.Messages.History()
-	p := state.Messages.Pending()
-	if s.deps.TokenCounter == nil || (len(h) == 0 && len(p) == 0) {
+	if s.deps.TokenCounter == nil {
 		return 0
 	}
-	// Explicit copy to avoid aliasing the history slice.
+	h := state.Messages.History()
+	p := state.Messages.Pending()
+	if len(h) == 0 && len(p) == 0 {
+		return 0
+	}
 	msgs := make([]providers.Message, 0, len(h)+len(p))
 	msgs = append(msgs, h...)
 	msgs = append(msgs, p...)

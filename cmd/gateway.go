@@ -30,7 +30,7 @@ func toSchedulerLaneConfigs(src []config.SchedulerLaneConfig) []scheduler.LaneCo
 // resolveBackgroundProvider picks the LLM provider+model for background workers
 // (vault enrichment, consolidation). Fallback chain:
 //
-//	background.provider/model → agent.default_provider/model → first registered provider.
+//	llm.provider/model → background.provider/model → agent.default_provider/model → first registered provider.
 func resolveBackgroundProvider(cfg *config.Config, reg *providers.Registry) (providers.Provider, string) {
 	try := func(name, model string) (providers.Provider, string, bool) {
 		if name == "" {

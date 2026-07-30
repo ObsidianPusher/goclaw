@@ -43,7 +43,7 @@ func UnifiedSearch(
 		maxResults = 5
 	}
 
-	route := classifyUnifiedMemoryRoute(query)
+	route := resolveUnifiedMemoryRoute(query, opts.Route)
 	items := make([]SearchItem, 0, maxResults*2)
 	if memStore != nil && route.allowsDocuments() {
 		docResults, err := memStore.Search(ctx, query, agentID, userID, opts)
@@ -137,10 +137,25 @@ func isDreamingPath(path string) bool {
 type unifiedMemoryRoute string
 
 const (
-	unifiedRouteGeneral unifiedMemoryRoute = "general"
-	unifiedRouteRecent  unifiedMemoryRoute = "recent"
-	unifiedRouteDoc     unifiedMemoryRoute = "document"
+	unifiedRouteGeneral  unifiedMemoryRoute = "general"
+	unifiedRouteRecent   unifiedMemoryRoute = "recent"
+	unifiedRouteDoc      unifiedMemoryRoute = "documents"
+	unifiedRouteEpisodic unifiedMemoryRoute = "episodic"
 )
+
+func resolveUnifiedMemoryRoute(query, explicit string) unifiedMemoryRoute {
+	switch strings.ToLower(strings.TrimSpace(explicit)) {
+	case "documents", "document", "docs":
+		return unifiedRouteDoc
+	case "episodic", "episodes", "recent-only":
+		return unifiedRouteEpisodic
+	case "recent":
+		return unifiedRouteRecent
+	case "", "auto":
+	default:
+	}
+	return classifyUnifiedMemoryRoute(query)
+}
 
 func classifyUnifiedMemoryRoute(query string) unifiedMemoryRoute {
 	q := strings.ToLower(strings.TrimSpace(query))
@@ -161,7 +176,7 @@ func classifyUnifiedMemoryRoute(query string) unifiedMemoryRoute {
 }
 
 func (r unifiedMemoryRoute) allowsDocuments() bool {
-	return true
+	return r != unifiedRouteEpisodic
 }
 
 func (r unifiedMemoryRoute) allowsEpisodic() bool {

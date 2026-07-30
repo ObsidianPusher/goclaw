@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -131,6 +132,21 @@ func ToProviderDef(t Tool) providers.ToolDefinition {
 			Name:        t.Name(),
 			Description: t.Description(),
 			Parameters:  t.Parameters(),
+		},
+	}
+}
+
+func AliasToolDescription(alias, canonical string) string {
+	return fmt.Sprintf("Compatibility alias %q for %q. Same behavior and parameters; prefer %s.", alias, canonical, canonical)
+}
+
+func AliasProviderDef(alias, canonical string, parameters map[string]any) providers.ToolDefinition {
+	return providers.ToolDefinition{
+		Type: "function",
+		Function: &providers.ToolFunctionSchema{
+			Name:        alias,
+			Description: AliasToolDescription(alias, canonical),
+			Parameters:  parameters,
 		},
 	}
 }

@@ -86,7 +86,12 @@ func wireVault(stores *store.Stores, toolsReg *tools.Registry, workspace string,
 			et.SetVaultInterceptor(vaultIntc)
 		}
 	}
+	if rollbackTool, ok := toolsReg.Get("rollback_change"); ok {
+		if rt, ok := rollbackTool.(*tools.RollbackChangeTool); ok {
+			rt.SetVaultInterceptor(vaultIntc)
+		}
+	}
 
-	slog.Info("vault tools registered", "tools", "vault_search,vault_read,create_image,create_video,create_audio,tts,edit")
+	slog.Info("vault tools registered", "tools", "vault_search,vault_read,create_image,create_video,create_audio,tts,edit,rollback_change")
 	return vaultIntc
 }

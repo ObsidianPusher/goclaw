@@ -15,17 +15,21 @@ import (
 
 // PendingMessagesHandler handles pending message HTTP endpoints.
 type PendingMessagesHandler struct {
-	store       store.PendingMessageStore
-	agentStore  store.AgentStore
-	providerReg *providers.Registry
-	keepRecent  int    // global keepRecent from config (0 = use default 15)
-	maxTokens   int    // max output tokens for LLM summarization (0 = use default)
-	cfgProvider string // config-level provider override (empty = resolve from agent)
-	cfgModel    string // config-level model override (empty = resolve from agent)
+	store         store.PendingMessageStore
+	agentStore    store.AgentStore
+	systemConfigs store.SystemConfigStore
+	providerReg   *providers.Registry
+	keepRecent    int // global keepRecent from config (0 = use default 15)
+	maxTokens     int // max output tokens for LLM summarization (0 = use default)
 }
 
-func NewPendingMessagesHandler(s store.PendingMessageStore, agentStore store.AgentStore, providerReg *providers.Registry) *PendingMessagesHandler {
-	return &PendingMessagesHandler{store: s, agentStore: agentStore, providerReg: providerReg}
+func NewPendingMessagesHandler(s store.PendingMessageStore, agentStore store.AgentStore, systemConfigs store.SystemConfigStore, providerReg *providers.Registry) *PendingMessagesHandler {
+	return &PendingMessagesHandler{
+		store:         s,
+		agentStore:    agentStore,
+		systemConfigs: systemConfigs,
+		providerReg:   providerReg,
+	}
 }
 
 // SetKeepRecent sets the global keepRecent value from config.
@@ -33,12 +37,6 @@ func (h *PendingMessagesHandler) SetKeepRecent(n int) { h.keepRecent = n }
 
 // SetMaxTokens sets the global maxTokens value from config.
 func (h *PendingMessagesHandler) SetMaxTokens(n int) { h.maxTokens = n }
-
-// SetProviderModel sets explicit provider/model from config.
-func (h *PendingMessagesHandler) SetProviderModel(provider, model string) {
-	h.cfgProvider = provider
-	h.cfgModel = model
-}
 
 func (h *PendingMessagesHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/pending-messages", h.authMiddleware(h.handleListGroups))
@@ -160,21 +158,25 @@ func (h *PendingMessagesHandler) handleCompact(w http.ResponseWriter, r *http.Re
 }
 
 // resolveProviderAndModel resolves the LLM provider+model for pending message compaction.
-// Priority: config provider/model > default agent's provider/model > first available provider.
+// Priority: llm.provider/model → compaction.provider/model → default agent's
+// provider/model → first available provider.
 func (h *PendingMessagesHandler) resolveProviderAndModel(ctx context.Context) (providers.Provider, string) {
 	if h.providerReg == nil {
 		return nil, ""
 	}
 
-	// Config-level provider/model override.
-	if h.cfgProvider != "" {
-		if p, err := h.providerReg.Get(ctx, h.cfgProvider); err == nil {
-			model := h.cfgModel
-			if model == "" {
-				model = p.DefaultModel()
-			}
-			if model != "" {
-				return p, model
+	if h.systemConfigs != nil {
+		if configs, err := h.systemConfigs.List(ctx); err == nil {
+			name, model := providerresolve.ResolveSharedProviderModel(configs, "compaction.provider", "compaction.model")
+			if name != "" {
+				if p, err := h.providerReg.Get(ctx, name); err == nil {
+					if model == "" {
+						model = p.DefaultModel()
+					}
+					if model != "" {
+						return p, model
+					}
+				}
 			}
 		}
 	}

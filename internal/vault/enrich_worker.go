@@ -57,7 +57,7 @@ func RegisterEnrichWorker(deps EnrichWorkerDeps) (func(), *EnrichProgress, *Enri
 	progress := NewEnrichProgress(deps.MsgBus)
 	w := &EnrichWorker{
 		vault:         deps.VaultStore,
-		autoIngest:    knowledgegraph.NewAutoIngest(deps.KGStore, deps.BuiltinTools, deps.Registry),
+		autoIngest:    knowledgegraph.NewAutoIngest(deps.KGStore, deps.BuiltinTools, deps.SystemConfigs, deps.Registry),
 		teamStore:     deps.TeamStore,
 		systemConfigs: deps.SystemConfigs,
 		registry:      deps.Registry,

@@ -17,15 +17,16 @@ import (
 //
 //  1. Explicit model alias → map to provider by convention (haiku/sonnet/opus → anthropic).
 //  2. System config `hooks.prompt.provider` / `hooks.prompt.model`.
-//  3. System config `background.provider` / `background.model`.
-//  4. First registered provider for the tenant.
+//  3. System config `llm.provider` / `llm.model`.
+//  4. System config `background.provider` / `background.model`.
+//  5. First registered provider for the tenant.
 //
 // Keeping this adapter in `handlers` rather than the higher-level
 // `providerresolve` package avoids a new import cycle (providerresolve →
 // store → hooks would introduce a diamond).
 type RegistryResolver struct {
-	Registry   *providers.Registry
-	SysConfig  store.SystemConfigStore
+	Registry                *providers.Registry
+	SysConfig               store.SystemConfigStore
 	DefaultProviderForAlias func(alias string) string
 }
 
@@ -33,8 +34,8 @@ type RegistryResolver struct {
 // registry MUST be non-nil. sysConfig may be nil (fallback to step 4 only).
 func NewRegistryResolver(registry *providers.Registry, sysConfig store.SystemConfigStore) *RegistryResolver {
 	return &RegistryResolver{
-		Registry:               registry,
-		SysConfig:              sysConfig,
+		Registry:                registry,
+		SysConfig:               sysConfig,
 		DefaultProviderForAlias: defaultProviderForAlias,
 	}
 }
@@ -60,12 +61,17 @@ func (r *RegistryResolver) ResolveForHook(ctx context.Context, tenantID uuid.UUI
 		return p, m, nil
 	}
 
-	// Step 3: fall back to background.*
+	// Step 3: shared system LLM config.
+	if p, m, ok := r.tryConfig(tenantID, configs["llm.provider"], configs["llm.model"], preferredModel); ok {
+		return p, m, nil
+	}
+
+	// Step 4: fall back to background.*
 	if p, m, ok := r.tryConfig(tenantID, configs["background.provider"], configs["background.model"], preferredModel); ok {
 		return p, m, nil
 	}
 
-	// Step 4: first registered provider for the tenant.
+	// Step 5: first registered provider for the tenant.
 	names := r.Registry.ListForTenant(tenantID)
 	if len(names) == 0 {
 		return nil, "", errors.New("hook resolver: no providers registered for tenant")

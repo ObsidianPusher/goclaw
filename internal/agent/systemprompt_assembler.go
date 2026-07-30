@@ -157,12 +157,24 @@ func (b systemPromptBuilder) buildBootstrapSection() []string {
 }
 
 func (b systemPromptBuilder) buildToolingSections() []string {
-	lines := buildToolingSection(b.cfg.ToolNames, b.cfg.ShellDenyGroups)
+	var lines []string
+	if b.isFull || b.isTask {
+		lines = append(lines, buildOperatingModelSection(
+			b.cfg.ToolNames,
+			b.cfg.HasMemory,
+			b.cfg.HasKnowledgeGraph || slices.Contains(b.cfg.ToolNames, "knowledge_graph_search"),
+			slices.Contains(b.cfg.ToolNames, "vault_search"),
+			b.cfg.HasSkillSearch,
+			b.cfg.HasMCPToolSearch,
+		)...)
+	}
+	lines = append(lines, buildToolingSection(b.cfg.ToolNames, b.cfg.ShellDenyGroups)...)
 	if len(b.cfg.MCPToolDescs) > 0 && !b.cfg.IsBootstrap {
 		lines = append(lines, buildMCPToolsInlineSection(b.cfg.MCPToolDescs)...)
 	}
 	if b.isFull || b.isTask {
 		lines = append(lines, buildExecutionConstraintsSection()...)
+		lines = append(lines, buildFrontendValidationSection(b.cfg.ToolNames)...)
 	}
 	if (b.isFull || b.isTask) && !b.cfg.IsBootstrap {
 		lines = append(lines, b.cfg.sectionContent(providers.SectionIDExecutionBias, buildExecutionBiasSection)...)
@@ -242,13 +254,15 @@ func (b systemPromptBuilder) buildWorkspaceAndOrchestrationSections() []string {
 func (b systemPromptBuilder) buildMemoryAndStableContextSections() []string {
 	var lines []string
 	if b.cfg.HasMemory {
+		hasKG := slices.Contains(b.cfg.ToolNames, "knowledge_graph_search")
+		hasVault := slices.Contains(b.cfg.ToolNames, "vault_search")
 		if b.isFull {
 			hasMemoryGet := slices.Contains(b.cfg.ToolNames, "memory_get")
-			lines = append(lines, buildMemoryRecallSection(hasMemoryGet, b.cfg.HasMemoryExpand, b.cfg.HasKnowledgeGraph)...)
+			lines = append(lines, buildMemoryRecallSection(hasMemoryGet, b.cfg.HasMemoryExpand, hasKG, hasVault)...)
 		} else if b.isTask {
-			lines = append(lines, buildMemoryRecallSlimSection(b.cfg.HasMemoryExpand)...)
+			lines = append(lines, buildMemoryRecallSlimSection(b.cfg.HasMemoryExpand, hasKG, hasVault)...)
 		} else if b.isMinimal {
-			lines = append(lines, buildMemoryRecallMinimalSection()...)
+			lines = append(lines, buildMemoryRecallMinimalSection(hasKG, hasVault)...)
 		}
 	}
 	if len(b.stableFiles) > 0 {

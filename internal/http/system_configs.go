@@ -28,6 +28,8 @@ var validKeyRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,100}$`)
 // providerRelatedKeys lists system config keys whose changes should clear
 // background worker error alerts (user is likely fixing the root cause).
 var providerRelatedKeys = map[string]bool{
+	"llm.provider":           true,
+	"llm.model":              true,
 	"background.provider":    true,
 	"background.model":       true,
 	"agent.default_provider": true,

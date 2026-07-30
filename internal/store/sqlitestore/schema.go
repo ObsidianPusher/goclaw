@@ -18,7 +18,7 @@ var schemaSQL string
 
 // SchemaVersion is the current SQLite schema version.
 // Bump this when adding new migration steps below.
-const SchemaVersion = 32
+const SchemaVersion = 33
 
 const bootstrapSystemUserID = "system"
 
@@ -658,6 +658,41 @@ WHERE COALESCE(u.deleted_at, '') = ''
       WHERE tu.tenant_id = '0193a5b0-7000-7000-8000-000000000001'
         AND tu.user_id = u.user_id
   );`,
+	// Version 32 → 33: rebuild team_task_attachments so created_by_agent_id
+	// is nullable metadata and does not block agent hard-delete.
+	32: `CREATE TABLE team_task_attachments_new (
+    id                   TEXT NOT NULL PRIMARY KEY,
+    task_id              TEXT NOT NULL REFERENCES team_tasks(id) ON DELETE CASCADE,
+    team_id              TEXT NOT NULL REFERENCES agent_teams(id) ON DELETE CASCADE,
+    chat_id              VARCHAR(255) NOT NULL DEFAULT '',
+    path                 TEXT NOT NULL,
+    base_name            TEXT NOT NULL DEFAULT '',
+    file_size            BIGINT NOT NULL DEFAULT 0,
+    mime_type            VARCHAR(100) DEFAULT '',
+    created_by_agent_id  TEXT REFERENCES agents(id) ON DELETE SET NULL,
+    created_by_sender_id VARCHAR(255) DEFAULT '',
+    metadata             TEXT NOT NULL DEFAULT '{}',
+    custom_scope         TEXT,
+    tenant_id            TEXT NOT NULL REFERENCES tenants(id),
+    created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE(task_id, path)
+);
+INSERT INTO team_task_attachments_new (
+    id, task_id, team_id, chat_id, path, base_name, file_size, mime_type,
+    created_by_agent_id, created_by_sender_id, metadata, custom_scope,
+    tenant_id, created_at
+)
+SELECT
+    id, task_id, team_id, chat_id, path, base_name, file_size, mime_type,
+    created_by_agent_id, created_by_sender_id, metadata, custom_scope,
+    tenant_id, created_at
+FROM team_task_attachments;
+DROP TABLE team_task_attachments;
+ALTER TABLE team_task_attachments_new RENAME TO team_task_attachments;
+CREATE INDEX IF NOT EXISTS idx_tta_task ON team_task_attachments(task_id);
+CREATE INDEX IF NOT EXISTS idx_tta_team ON team_task_attachments(team_id);
+CREATE INDEX IF NOT EXISTS idx_team_task_attachments_tenant ON team_task_attachments(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tenant_id, base_name);`,
 }
 
 // addHooksTables is the SQLite incremental migration for schema v19 → v20.

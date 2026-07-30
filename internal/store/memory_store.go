@@ -24,21 +24,22 @@ type MemorySearchResult struct {
 
 // MemorySearchOptions configures a memory search query.
 type MemorySearchOptions struct {
-	MaxResults   int
-	MinScore     float64
-	Source       string // "memory", "sessions", ""
-	PathPrefix   string
+	MaxResults int
+	MinScore   float64
+	Source     string // "memory", "sessions", ""
+	PathPrefix string
+	Route      string // "auto", "documents", "episodic", "recent"
 }
 
 // DocumentDetail provides full document info including chunk stats.
 type DocumentDetail struct {
-	Path          string `json:"path" db:"path"`
-	Content       string `json:"content" db:"content"`
-	Hash          string `json:"hash" db:"hash"`
-	UserID        string `json:"user_id,omitempty" db:"user_id"`
-	ChunkCount    int    `json:"chunk_count" db:"chunk_count"`
-	CreatedAt     int64  `json:"created_at" db:"created_at"`
-	UpdatedAt     int64  `json:"updated_at" db:"updated_at"`
+	Path       string `json:"path" db:"path"`
+	Content    string `json:"content" db:"content"`
+	Hash       string `json:"hash" db:"hash"`
+	UserID     string `json:"user_id,omitempty" db:"user_id"`
+	ChunkCount int    `json:"chunk_count" db:"chunk_count"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedAt  int64  `json:"updated_at" db:"updated_at"`
 }
 
 // ChunkInfo describes a single memory chunk.

@@ -169,58 +169,6 @@ func (cfg SystemPromptConfig) sectionContent(id string, defaultFn func() []strin
 	return defaultFn()
 }
 
-// coreToolSummaries maps tool names to one-line descriptions.
-// Shown in the ## Tooling section of the system prompt.
-var coreToolSummaries = map[string]string{
-	"read_file":              "Read file contents only; never mutate. Prefer relative paths from the working directory. Absolute paths must stay within the agent's file access root.",
-	"write_file":             "Create or overwrite files. Use for new files or full rewrites only. Prefer relative paths from the working directory. Absolute paths must stay within the agent's file access root.",
-	"send_file":              "Send an existing file as attachment only.",
-	"list_files":             "List directory entries only. Prefer relative paths from the working directory. Absolute paths must stay within the agent's file access root.",
-	"exec":                   "Shell fallback for build/test/system tasks when no dedicated tool fits. Follow execution constraints, output caps, and time limits.",
-	"memory_list":            "List memory documents in the shared memory namespace only.",
-	"memory_search":          "Search memory documents by relevance only.",
-	"memory_get":             "Read a specific memory document or section from the memory store.",
-	"memory_put":             "Create or update a memory document and reindex it.",
-	"memory_delete":          "Delete a memory document from the memory store.",
-	"web_search":             "Search the web for current information.",
-	"web_fetch":              "Fetch and extract content from a URL.",
-	"datetime":               "Get current date/time with timezone. Use before creating cron jobs.",
-	"cron":                   "Manage scheduled jobs and reminders.",
-	"heartbeat":              "Periodic background monitoring with HEARTBEAT.md.",
-	"skill_search":           "Discover skills by keyword; read SKILL.md before use.",
-	"skill_manage":           "Create, patch, or delete skills you own.",
-	"publish_skill":          "Install a skill directory into the shared skill store.",
-	"use_skill":              "Run a named skill and follow its instructions.",
-	"mcp_tool_search":        "Discover external MCP tools by keyword only.",
-	"browser":                "Interact with web pages when navigation or clicking is required.",
-	"tts":                    "Convert text to speech audio.",
-	"edit":                   "Patch one existing file snippet. For full rewrites use write_file. Prefer relative paths from the working directory. Absolute paths must stay within the agent's file access root.",
-	"message":                "Send a proactive message to another channel or chat. Do not use as a user reply.",
-	"sessions_list":          "List sessions for this agent.",
-	"session_status":         "Show session status such as model, tokens, and compaction count.",
-	"sessions_history":       "Fetch message history for a session.",
-	"sessions_send":          "Send a message into another session.",
-	"read_image":             "Analyze images using the media path from the tool result.",
-	"read_audio":             "Analyze audio using the media_id from the tool result.",
-	"read_video":             "Analyze video using the media_id from the tool result.",
-	"create_video":           "Generate videos from text descriptions.",
-	"read_document":          "Analyze documents (PDF, DOCX) from media tags.",
-	"create_image":           "Generate images from text descriptions.",
-	"create_audio":           "Generate music or sound effects from text descriptions.",
-	"knowledge_graph_search": "Find people, projects, and connections.",
-	"team_tasks":             "Team task board for tracking progress and dependencies.",
-	"list_group_members":     "List members of the current group chat (Feishu/Lark only).",
-	"create_forum_topic":     "Create a forum topic in a Telegram supergroup.",
-	"delegate":               "Delegate a task to a linked agent.",
-	"memory_expand":          "Retrieve full session details from episodic memory results.",
-	"vault_search":           "Search documents in the knowledge vault.",
-	"vault_read":             "Read full content of a vault document by doc_id.",
-
-	// Tool aliases (edit_file, sessions_spawn, Read, Write, Edit, Bash, etc.)
-	// are registered in the tool registry but excluded from the system prompt
-	// to reduce prompt size (~300 tokens). They work without being listed here.
-}
-
 // BuildSystemPrompt constructs the full system prompt with all sections.
 // Matches the section order and logic of TS buildAgentSystemPrompt() in system-prompt.ts.
 func BuildSystemPrompt(cfg SystemPromptConfig) string {
@@ -250,7 +198,6 @@ func buildToolingSection(toolNames []string, shellDenyGroups map[string]bool) []
 		"Do not guess paths, ids, handles, or returned locations. Reuse tool outputs exactly.",
 		"Do not chain tools when one answer is enough. Stop after the first correct result.",
 		"Use exact tool names from the list below. Tool availability is filtered by policy.",
-		"If a tool returns a path, id, or handle, reuse it exactly.",
 		"If a retry returns the same result, stop and re-evaluate instead of repeating it with cosmetic argument changes.",
 		"",
 	}
@@ -264,7 +211,7 @@ func buildToolingSection(toolNames []string, shellDenyGroups map[string]bool) []
 		if strings.HasPrefix(name, "mcp_") {
 			continue
 		}
-		desc := coreToolSummaries[name]
+		desc := tools.ToolPromptSummary(name)
 		if desc == "" {
 			desc = "(custom tool)"
 		}
@@ -357,33 +304,29 @@ func buildSkillsSection(skillsSummary string, hasSkillSearch, hasSkillPublish, h
 	var lines []string
 
 	if skillsSummary != "" {
-		// Inline mode: skills XML is in the prompt (like TS).
-		// Agent scans <available_skills> descriptions directly.
 		lines = append(lines,
-			"## Skills (mandatory)",
+			"## Skills",
 			"",
-			"Before replying, scan `<available_skills>` below.",
-			"If a skill applies, read its SKILL.md at the `<location>` path with `read_file`, then follow it.",
-			"If multiple apply, choose the most specific one. Never read more than one skill up front.",
-			"If none apply, proceed normally.",
+			"Use a skill only when it is clearly more specific than the core tools for this task.",
+			"Treat `<available_skills>` as an index only.",
+			"1. Scan it for one clearly relevant skill.",
+			"2. If one matches, read only that skill's SKILL.md with `read_file`, then follow it.",
+			"3. If none clearly match, continue without a skill.",
+			"Do not read multiple skills speculatively.",
 			"",
 			skillsSummary,
 			"",
 		)
 	} else if hasSkillSearch {
-		// Search mode: too many skills to inline, agent uses skill_search tool.
 		lines = append(lines,
-			"## Skills (mandatory)",
+			"## Skills",
 			"",
-			"Before replying, check if a skill applies:",
-			"1. Run `skill_search` with **English keywords** describing the domain (e.g. \"weather\", \"translate\", \"github\").",
-			"   Even if the user writes in another language, search in English.",
-			"2. If a match is found, read its SKILL.md at the returned `location` with `read_file`, then follow it.",
-			"3. If multiple skills match, choose the most specific one. Never read more than one skill up front.",
-			"4. If no match, proceed normally.",
+			"Use `skill_search` only when the task likely needs a specialized workflow that core tools do not already cover.",
+			"Search once with English keywords, even if the user wrote in another language.",
+			"If the top match is clearly relevant, read only that skill's SKILL.md with `read_file`, then follow it.",
+			"If results are weak or no match is found, continue without a skill.",
 			"",
-			"Prefer `skill_search` over `browser` or `web_search` when the domain might have a skill.",
-			"If `skill_search` returns no results, fall back to other tools freely.",
+			"Do not invent skill names and do not mechanically retry skill search with cosmetic query changes.",
 			"",
 		)
 	}
@@ -427,8 +370,7 @@ func buildWorkspaceSection(workspace string, _ bool, _ string) []string {
 		"",
 		fmt.Sprintf("Your working directory is: %s", workspace),
 		"Relative file paths resolve only from this directory.",
-		"Absolute file paths are allowed only when they stay under `/mnt`.",
-		"Use relative paths by default for file operations. Only use absolute paths when the exact path is already known and valid.",
+		"Use relative paths by default for file operations. Use absolute paths only when the exact path is already known and already in scope.",
 		"",
 	}
 }

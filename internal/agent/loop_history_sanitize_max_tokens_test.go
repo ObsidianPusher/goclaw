@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
 // nopSessionStore is a minimal no-op implementation of store.SessionStore
@@ -22,6 +23,8 @@ type nopSessionStore struct {
 	setHistoryCalls  [][]providers.Message
 	summary          string
 	session          *store.SessionData
+	compactionCount  int
+	metadata         map[string]string
 }
 
 // SessionCoreStore methods
@@ -38,8 +41,13 @@ func (n *nopSessionStore) AddMessage(_ context.Context, _ string, _ providers.Me
 func (n *nopSessionStore) GetHistory(_ context.Context, _ string) []providers.Message {
 	return n.history
 }
-func (n *nopSessionStore) GetSummary(_ context.Context, _ string) string                   { return n.summary }
-func (n *nopSessionStore) SetSummary(_ context.Context, _, summary string)                 { n.summary = summary }
+func (n *nopSessionStore) GetSummary(_ context.Context, _ string) string { return n.summary }
+func (n *nopSessionStore) SetSummary(_ context.Context, _, summary string) {
+	n.summary = summary
+	if n.session != nil {
+		n.session.Summary = summary
+	}
+}
 func (n *nopSessionStore) GetLabel(_ context.Context, _ string) string                     { return "" }
 func (n *nopSessionStore) SetLabel(_ context.Context, _, _ string)                         {}
 func (n *nopSessionStore) SetAgentInfo(_ context.Context, _ string, _ uuid.UUID, _ string) {}
@@ -48,27 +56,68 @@ func (n *nopSessionStore) SetHistory(_ context.Context, _ string, history []prov
 	n.history = append([]providers.Message(nil), history...)
 	snapshot := append([]providers.Message(nil), history...)
 	n.setHistoryCalls = append(n.setHistoryCalls, snapshot)
+	if n.session != nil {
+		n.session.ContextMessages = append([]providers.Message(nil), history...)
+	}
 }
 func (n *nopSessionStore) Reset(_ context.Context, _ string)        {}
 func (n *nopSessionStore) Delete(_ context.Context, _ string) error { return nil }
-func (n *nopSessionStore) Save(_ context.Context, _ string) error   { return nil }
+func (n *nopSessionStore) Save(_ context.Context, _ string) error {
+	if n.session != nil {
+		n.session.ContextMessages = append([]providers.Message(nil), n.history...)
+		n.session.Summary = n.summary
+		n.session.CompactionCount = n.compactionCount
+		if len(n.metadata) > 0 {
+			n.session.Metadata = make(map[string]string, len(n.metadata))
+			for k, v := range n.metadata {
+				n.session.Metadata[k] = v
+			}
+		}
+	}
+	return nil
+}
 
 // SessionMetadataStore methods
-func (n *nopSessionStore) UpdateMetadata(_ context.Context, _, _, _, _ string)           {}
-func (n *nopSessionStore) AccumulateTokens(_ context.Context, _ string, _, _ int64)      {}
-func (n *nopSessionStore) IncrementCompaction(_ context.Context, _ string)               {}
-func (n *nopSessionStore) GetCompactionCount(_ context.Context, _ string) int            { return 0 }
+func (n *nopSessionStore) UpdateMetadata(_ context.Context, _, _, _, _ string)      {}
+func (n *nopSessionStore) AccumulateTokens(_ context.Context, _ string, _, _ int64) {}
+func (n *nopSessionStore) IncrementCompaction(_ context.Context, _ string) {
+	n.compactionCount++
+	if n.session != nil {
+		n.session.CompactionCount = n.compactionCount
+	}
+}
+func (n *nopSessionStore) GetCompactionCount(_ context.Context, _ string) int {
+	return n.compactionCount
+}
 func (n *nopSessionStore) GetMemoryFlushCompactionCount(_ context.Context, _ string) int { return 0 }
 func (n *nopSessionStore) SetMemoryFlushDone(_ context.Context, _ string)                {}
 func (n *nopSessionStore) GetSessionMetadata(_ context.Context, _ string) map[string]string {
-	return nil
+	return n.metadata
 }
-func (n *nopSessionStore) SetSessionMetadata(_ context.Context, _ string, _ map[string]string) {}
-func (n *nopSessionStore) DeleteSessionMetadataKeys(_ context.Context, _ string, _ []string)    {}
-func (n *nopSessionStore) SetSpawnInfo(_ context.Context, _, _ string, _ int)                  {}
-func (n *nopSessionStore) SetContextWindow(_ context.Context, _ string, _ int)                 {}
-func (n *nopSessionStore) GetContextWindow(_ context.Context, _ string) int                    { return 0 }
-func (n *nopSessionStore) SetLastPromptTokens(_ context.Context, _ string, _, _ int)           {}
+func (n *nopSessionStore) SetSessionMetadata(_ context.Context, _ string, metadata map[string]string) {
+	if len(metadata) == 0 {
+		return
+	}
+	if n.metadata == nil {
+		n.metadata = make(map[string]string, len(metadata))
+	}
+	for k, v := range metadata {
+		n.metadata[k] = v
+	}
+	if n.session != nil {
+		if n.session.Metadata == nil {
+			n.session.Metadata = make(map[string]string, len(metadata))
+		}
+		for k, v := range metadata {
+			n.session.Metadata[k] = v
+		}
+	}
+}
+func (n *nopSessionStore) DeleteSessionMetadataKeys(_ context.Context, _ string, _ []string) {}
+func (n *nopSessionStore) SetSpawnInfo(_ context.Context, _, _ string, _ int)                {}
+func (n *nopSessionStore) SetContextWindow(_ context.Context, _ string, _ int)               {}
+func (n *nopSessionStore) GetContextWindow(_ context.Context, _ string) int                  { return 0 }
+func (n *nopSessionStore) SetLastPromptTokens(_ context.Context, _ string, _, _ int)         {}
 func (n *nopSessionStore) GetLastPromptTokens(_ context.Context, _ string) (int, int) {
 	return n.lastPromptTokens, n.lastMsgCount
 }
@@ -296,7 +345,6 @@ func TestMaybeSummarize_UsesPersistedSessionUsageWhenAvailable(t *testing.T) {
 			ContextWindow: 40_000,
 		},
 	}
-	sessions.SetHistory(context.Background(), "test-session-key", history)
 
 	loop := &Loop{
 		provider:      sp,
@@ -317,6 +365,91 @@ func TestMaybeSummarize_UsesPersistedSessionUsageWhenAvailable(t *testing.T) {
 
 	if len(sp.captured) == 0 {
 		t.Fatal("provider.Chat was not called")
+	}
+}
+
+func TestMaybeSummarize_EmitsSessionCompactedUsage(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+	events := make(chan AgentEvent, 1)
+
+	history := []providers.Message{
+		{Role: "user", Content: makeLongString(12000)},
+		{Role: "assistant", Content: makeLongString(12000)},
+		{Role: "user", Content: makeLongString(12000)},
+		{Role: "assistant", Content: makeLongString(12000)},
+		{Role: "user", Content: "keep user"},
+		{Role: "assistant", Content: "keep assistant"},
+	}
+
+	sessions := &nopSessionStore{
+		history: history,
+		session: &store.SessionData{
+			ContextWindow: 10_000,
+		},
+	}
+
+	loop := &Loop{
+		id:            "agent-live",
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: 10_000,
+		sessions:      sessions,
+		hasMemory:     false,
+		onEvent: func(event AgentEvent) {
+			if event.Type == protocol.AgentEventSessionCompacted {
+				select {
+				case events <- event:
+				default:
+				}
+			}
+		},
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	var event AgentEvent
+	select {
+	case event = <-events:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for session.compacted event")
+	}
+
+	if event.AgentID != "agent-live" {
+		t.Fatalf("event.AgentID = %q, want %q", event.AgentID, "agent-live")
+	}
+	if event.SessionKey != "test-session-key" {
+		t.Fatalf("event.SessionKey = %q, want %q", event.SessionKey, "test-session-key")
+	}
+
+	payload, ok := event.Payload.(map[string]any)
+	if !ok {
+		t.Fatalf("event.Payload type = %T, want map[string]any", event.Payload)
+	}
+	usage, ok := payload["usage"].(store.SessionUsageStats)
+	if !ok {
+		t.Fatalf("payload[\"usage\"] type = %T, want store.SessionUsageStats", payload["usage"])
+	}
+	if usage.EstimatedTokens <= 0 {
+		t.Fatalf("usage.EstimatedTokens = %d, want > 0", usage.EstimatedTokens)
+	}
+	if usage.ContextWindow != 10_000 {
+		t.Fatalf("usage.ContextWindow = %d, want %d", usage.ContextWindow, 10_000)
+	}
+	if usage.CompactionCount != 1 {
+		t.Fatalf("usage.CompactionCount = %d, want 1", usage.CompactionCount)
+	}
+	if usage.LastCompactionAt == "" {
+		t.Fatal("usage.LastCompactionAt is empty")
 	}
 }
 

@@ -337,16 +337,16 @@ func TestThinkStage_LLMError_Propagates(t *testing.T) {
 	}
 }
 
-// Issue 958: Context overflow triggers emergency compaction + retry
+// Issue 958: Context overflow triggers local history trim + retry.
 
-func TestThinkStage_ContextOverflow_TriggersCompaction(t *testing.T) {
+func TestThinkStage_ContextOverflow_TriggersLocalTrim(t *testing.T) {
 	t.Parallel()
 	callCount := 0
-	compacted := false
-	persisted := false
+	compactCalled := false
 
 	deps := &PipelineDeps{
-		Config: PipelineConfig{MaxIterations: 10, MaxTokens: 1000},
+		Config:       PipelineConfig{MaxIterations: 10, MaxTokens: 100, ContextWindow: 2000},
+		TokenCounter: &mockTokenCounter{countPerMessage: 100},
 		CallLLM: func(_ context.Context, _ *RunState, _ providers.ChatRequest) (*providers.ChatResponse, error) {
 			callCount++
 			if callCount == 1 {
@@ -355,36 +355,36 @@ func TestThinkStage_ContextOverflow_TriggersCompaction(t *testing.T) {
 			return &providers.ChatResponse{Content: "success after compact", FinishReason: "stop"}, nil
 		},
 		CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
-			compacted = true
-			return []providers.Message{{Role: "user", Content: "[Summary]"}}, nil
-		},
-		PersistHistorySnapshot: func(_ context.Context, sessionKey string, msgs []providers.Message, compacted bool) error {
-			persisted = sessionKey == "sess-1" && compacted && len(msgs) == 1 && msgs[0].Content == "[Summary]"
-			return nil
+			compactCalled = true
+			return msgs, nil
 		},
 	}
 
 	stage := NewThinkStage(deps)
 	state := defaultState()
-	state.Messages.SetHistory([]providers.Message{{Role: "user", Content: "test"}})
+	history := make([]providers.Message, 50)
+	for i := range history {
+		history[i] = providers.Message{Role: "user", Content: "test"}
+	}
+	state.Messages.SetHistory(history)
 
-	// First call: overflow → compact → retry
+	// First call: overflow → local trim → retry
 	_, err := stage.Execute(context.Background(), state)
 	if err != nil {
 		t.Fatalf("first Execute() should trigger retry, got error: %v", err)
 	}
-	if !compacted {
-		t.Error("expected compaction to be triggered")
+	if compactCalled {
+		t.Error("expected CompactMessages to stay off the hot path")
 	}
-	if !persisted {
-		t.Error("expected emergency compaction snapshot to be persisted")
+	if got := len(state.Messages.History()); got >= len(history) {
+		t.Fatalf("expected history to be locally trimmed, got %d messages", got)
 	}
 	if state.Think.OverflowRetries != 1 {
 		t.Errorf("expected OverflowRetries=1, got %d", state.Think.OverflowRetries)
 	}
-	// Stage returns Continue (nil error) to signal retry this iteration
+	// Stage returns Continue (nil error) to signal retry this iteration.
 	if stage.Result() != Continue {
-		t.Errorf("Result() = %v after compaction, want Continue", stage.Result())
+		t.Errorf("Result() = %v after local trim, want Continue", stage.Result())
 	}
 }
 
@@ -408,8 +408,8 @@ func TestThinkStage_ContextOverflow_FailsAfterOneRetry(t *testing.T) {
 	if err == nil {
 		t.Error("expected error after second overflow")
 	}
-	if !strings.Contains(err.Error(), "context overflow after compaction") {
-		t.Errorf("expected 'context overflow after compaction' message, got %v", err)
+	if !strings.Contains(err.Error(), "context overflow after local history trim") {
+		t.Errorf("expected 'context overflow after local history trim' message, got %v", err)
 	}
 }
 
@@ -432,28 +432,35 @@ func TestThinkStage_ContextOverflow_NoCompactCallback_FailsGracefully(t *testing
 	}
 }
 
-func TestThinkStage_ContextOverflow_CompactionFails_ReturnsOriginalError(t *testing.T) {
+func TestThinkStage_ContextOverflow_IgnoresCompactCallback(t *testing.T) {
 	t.Parallel()
+	compactCalled := false
 	deps := &PipelineDeps{
-		Config: PipelineConfig{MaxIterations: 10, MaxTokens: 1000},
+		Config:       PipelineConfig{MaxIterations: 10, MaxTokens: 100, ContextWindow: 2000},
+		TokenCounter: &mockTokenCounter{countPerMessage: 100},
 		CallLLM: func(_ context.Context, _ *RunState, _ providers.ChatRequest) (*providers.ChatResponse, error) {
-			return nil, &providers.HTTPError{Status: 400, Body: "Prompt exceeds max length"}
+			return &providers.ChatResponse{Content: "ok", FinishReason: "stop"}, nil
 		},
 		CompactMessages: func(_ context.Context, _ []providers.Message, _ string) ([]providers.Message, error) {
-			return nil, errors.New("compaction failed")
+			compactCalled = true
+			return nil, errors.New("should not be called")
 		},
 	}
 
 	stage := NewThinkStage(deps)
 	state := defaultState()
+	history := make([]providers.Message, 50)
+	for i := range history {
+		history[i] = providers.Message{Role: "user", Content: "test"}
+	}
+	state.Messages.SetHistory(history)
 
 	_, err := stage.Execute(context.Background(), state)
-	if err == nil {
-		t.Error("expected error when compaction fails")
+	if err != nil {
+		t.Fatalf("expected final answer, got error: %v", err)
 	}
-	// Should return LLM error wrapped, not compaction error
-	if !strings.Contains(err.Error(), "llm call") {
-		t.Errorf("expected 'llm call' in error message, got %v", err)
+	if compactCalled {
+		t.Error("expected CompactMessages callback to remain unused")
 	}
 }
 
@@ -536,34 +543,27 @@ func TestPruneStage_Over70Percent_CallsPruneMessages(t *testing.T) {
 	}
 }
 
-func TestPruneStage_Over100Percent_CallsCompact(t *testing.T) {
+func TestPruneStage_Over100Percent_UsesLocalTrim(t *testing.T) {
 	t.Parallel()
-	compactCallCount := 0
-	persisted := false
-	// budget = 1000 - 0 - 100 = 900
-	// 50 msgs * 100 tokens = 5000 > 900 (100%)
-	// after prune still > budget → compact
+	// budget = min(1000 - 0 - 100, 1000 * 0.85) = 850
+	// 50 msgs * 100 tokens = 5000 > 850
+	// after prune still > budget → local trim
 	deps := &PipelineDeps{
 		Config: PipelineConfig{
 			ContextWindow: 1000,
 			MaxTokens:     100,
 		},
 		TokenCounter: &mockTokenCounter{countPerMessage: 100},
-		PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
-			// return same size — still over budget
-			return msgs, PruneStats{}
-		},
-		CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
-			compactCallCount++
-			// return 1 message (under budget)
-			return msgs[:1], nil
-		},
-		PersistHistorySnapshot: func(_ context.Context, sessionKey string, msgs []providers.Message, compacted bool) error {
-			persisted = sessionKey == "sess-1" && compacted && len(msgs) == 1
-			return nil
-		},
-	}
-	stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
+			PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
+				// return same size — still over budget
+				return msgs, PruneStats{}
+			},
+			CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
+				t.Fatalf("CompactMessages should not be called on the hot path")
+				return msgs, nil
+			},
+		}
+		stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
 	state := defaultState()
 
 	history := make([]providers.Message, 50)
@@ -576,18 +576,12 @@ func TestPruneStage_Over100Percent_CallsCompact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
-	if compactCallCount == 0 {
-		t.Error("CompactMessages should have been called")
-	}
-	if !persisted {
-		t.Error("expected compacted history snapshot to be persisted")
-	}
-	if !state.Prune.MidLoopCompacted {
-		t.Error("MidLoopCompacted should be true")
+	if got := len(state.Messages.History()); got != 8 {
+		t.Errorf("history len = %d, want 8 after local trim", got)
 	}
 }
 
-func TestPruneStage_StillOverAfterCompaction_ReturnsAbortRun(t *testing.T) {
+func TestPruneStage_StillOverBudget_AvoidsAbortWhenLocalTrimFits(t *testing.T) {
 	t.Parallel()
 	deps := &PipelineDeps{
 		Config: PipelineConfig{
@@ -595,14 +589,14 @@ func TestPruneStage_StillOverAfterCompaction_ReturnsAbortRun(t *testing.T) {
 			MaxTokens:     100,
 		},
 		TokenCounter: &mockTokenCounter{countPerMessage: 100},
-		PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
-			return msgs, PruneStats{} // no reduction
-		},
-		CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
-			// compaction still returns too many messages
-			return msgs, nil
-		},
-	}
+			PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
+				return msgs, PruneStats{} // no reduction
+			},
+			CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
+				t.Fatalf("CompactMessages should not be called on the hot path")
+				return msgs, nil
+			},
+		}
 	stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
 	state := defaultState()
 
@@ -616,8 +610,8 @@ func TestPruneStage_StillOverAfterCompaction_ReturnsAbortRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error: %v", err)
 	}
-	if stage.Result() != AbortRun {
-		t.Errorf("Result() = %v, want AbortRun after compaction still over budget", stage.Result())
+	if stage.Result() != Continue {
+		t.Errorf("Result() = %v, want Continue after local trim", stage.Result())
 	}
 }
 

@@ -133,7 +133,7 @@ func TestTaskModeMemorySlim(t *testing.T) {
 	cfg.Mode = PromptTask
 	prompt := BuildSystemPrompt(cfg)
 	// Should have slim memory instruction
-	if !strings.Contains(prompt, "call memory_search") {
+	if !strings.Contains(prompt, "Use one source only: memory_search") {
 		t.Error("task mode should have slim memory instruction")
 	}
 	// Should NOT have verbose memory recall section
