@@ -10,6 +10,7 @@ export const providerCreateSchema = z.object({
   providerType: z.string().min(1, "Required"),
   apiBase: z.string().optional(),
   apiKey: z.string().optional(),
+  wireApi: z.enum(["chat_completions", "responses"]).optional(),
   enabled: z.boolean(),
 });
 

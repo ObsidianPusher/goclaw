@@ -232,6 +232,10 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel).
 			WithProviderType(store.ProviderNovita))
 	default:
+		if wire := store.ParseProviderWireSettings(p.Settings); wire != nil && wire.WireAPI == store.ProviderWireAPIResponses {
+			h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, apiBase, ""))
+			return
+		}
 		prov := providers.NewOpenAIProvider(p.Name, p.APIKey, apiBase, "")
 		prov.WithProviderType(p.ProviderType)
 		if p.ProviderType == store.ProviderMiniMax {

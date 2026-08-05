@@ -106,7 +106,7 @@ func fetchGeminiModels(ctx context.Context, apiKey string) ([]ModelInfo, error) 
 
 // fetchOpenAIModels calls an OpenAI-compatible /models endpoint.
 func fetchOpenAIModels(ctx context.Context, apiBase, apiKey string) ([]ModelInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", apiBase+"/models", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", openAIModelsEndpoint(apiBase), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +127,28 @@ func fetchOpenAIModels(ctx context.Context, apiBase, apiKey string) ([]ModelInfo
 		models = append(models, ModelInfo{ID: m.ID, Name: m.ID})
 	}
 	return models, nil
+}
+
+func openAIModelsEndpoint(apiBase string) string {
+	base := strings.TrimRight(apiBase, "/")
+	lower := strings.ToLower(base)
+
+	switch {
+	case strings.HasSuffix(lower, "/v1/models"), strings.HasSuffix(lower, "/models"):
+		return base
+	case strings.HasSuffix(lower, "/v1/chat/completions"):
+		return strings.TrimSuffix(base, "/chat/completions") + "/models"
+	case strings.HasSuffix(lower, "/chat/completions"):
+		return strings.TrimSuffix(base, "/chat/completions") + "/models"
+	case strings.HasSuffix(lower, "/v1/responses"):
+		return strings.TrimSuffix(base, "/responses") + "/models"
+	case strings.HasSuffix(lower, "/responses"):
+		return strings.TrimSuffix(base, "/responses") + "/models"
+	case strings.HasSuffix(lower, "/v1"):
+		return base + "/models"
+	default:
+		return base + "/v1/models"
+	}
 }
 
 // fetchOllamaModels calls Ollama's native /api/tags endpoint to get model metadata

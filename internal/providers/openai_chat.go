@@ -90,9 +90,11 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 
 	result := &ChatResponse{FinishReason: "stop"}
 	accumulators := make(map[int]*toolCallAccumulator)
+	sawEvent := false
 
 	sse := NewSSEScanner(cb)
 	for sse.Next() {
+		sawEvent = true
 		data := sse.Data()
 
 		var chunk openAIStreamChunk
@@ -182,6 +184,9 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 	// Check for scanner errors (timeout, connection reset, etc.)
 	if err := sse.Err(); err != nil {
 		return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
+	}
+	if !sawEvent {
+		return nil, fmt.Errorf("%s: stream returned no SSE events; check api_base and upstream API compatibility", p.name)
 	}
 
 	// Parse accumulated tool call arguments

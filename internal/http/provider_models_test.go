@@ -14,7 +14,7 @@ import (
 func TestProvidersHandlerListProviderModelsOpenAICompatAnnotatesKnownModels(t *testing.T) {
 	token := setupProvidersAdminToken(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/models" {
+		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
@@ -240,5 +240,28 @@ func TestProvidersHandlerListProviderModelsUsesOllamaNativeEndpoint(t *testing.T
 	}
 	if got, want := result.Models[0].Name, "llama 8B Q4_K_M"; got != want {
 		t.Fatalf("model name = %q, want %q", got, want)
+	}
+}
+
+func TestOpenAIModelsEndpoint(t *testing.T) {
+	tests := []struct {
+		base string
+		want string
+	}{
+		{"https://api.openai.com", "https://api.openai.com/v1/models"},
+		{"https://api.openai.com/v1", "https://api.openai.com/v1/models"},
+		{"https://api.api2cn.com", "https://api.api2cn.com/v1/models"},
+		{"https://api.api2cn.com/v1/responses", "https://api.api2cn.com/v1/models"},
+		{"https://api.api2cn.com/responses", "https://api.api2cn.com/models"},
+		{"https://api.api2cn.com/v1/chat/completions", "https://api.api2cn.com/v1/models"},
+		{"https://api.api2cn.com/models", "https://api.api2cn.com/models"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.base, func(t *testing.T) {
+			if got := openAIModelsEndpoint(tc.base); got != tc.want {
+				t.Fatalf("openAIModelsEndpoint(%q) = %q, want %q", tc.base, got, tc.want)
+			}
+		})
 	}
 }
