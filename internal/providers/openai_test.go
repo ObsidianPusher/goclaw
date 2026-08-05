@@ -174,6 +174,18 @@ func TestBuildRequestBody_ReasoningEffortOpenAIOnly(t *testing.T) {
 			t.Fatalf("o3-mini should send reasoning_effort medium, got body=%v", body)
 		}
 	})
+
+	t.Run("Proxy gpt-5 omits reasoning_effort", func(t *testing.T) {
+		p := NewOpenAIProvider("zhihui", "key", "https://api.zhihui.example/v1", "gpt-5")
+		req := ChatRequest{
+			Messages: []Message{{Role: "user", Content: "hi"}},
+			Options:  thinkOpts,
+		}
+		body := p.buildRequestBody("gpt-5", req, false)
+		if _, ok := body[OptReasoningEffort]; ok {
+			t.Fatalf("proxy-hosted gpt-5 must not send reasoning_effort, got body=%v", body)
+		}
+	})
 }
 
 func TestBuildRequestBody_TogetherOmitsStreamOptions(t *testing.T) {

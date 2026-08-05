@@ -187,9 +187,11 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 		}
 	}
 
-	// reasoning_effort is OpenAI-specific; do not send to third-party OpenAI-compatible APIs.
+	// reasoning_effort is OpenAI-specific; only send it to native OpenAI endpoints.
+	// Third-party OpenAI-compatible proxies often reject it with HTTP 400 even when
+	// the model name looks like GPT-5/o-series.
 	if level, ok := req.Options[OptThinkingLevel].(string); ok && level != "" && level != "off" {
-		if openAIModelSupportsReasoningEffort(model) {
+		if isOpenAINativeEndpoint(p.apiBase) && openAIModelSupportsReasoningEffort(model) {
 			body[OptReasoningEffort] = level
 		}
 	}

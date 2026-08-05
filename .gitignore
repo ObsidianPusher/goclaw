@@ -52,6 +52,7 @@ goclaw-lite-*.zip
 .mcp.json
 tmp
 .claude/
+/doc/
 
 deploy-*.sh
 
