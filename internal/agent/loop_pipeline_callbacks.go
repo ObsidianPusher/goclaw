@@ -21,6 +21,8 @@ import (
 // pipelineCallbacks creates all callback closures that capture *Loop.
 // Each callback bridges a pipeline.PipelineDeps function to an existing Loop method.
 func (l *Loop) pipelineCallbacks(req *RunRequest, bridgeRS *runState) pipelineCallbackSet {
+	var currentTurnUserMessage *providers.Message
+
 	// Shared emitRun enriches events with routing context (matching v2 pattern).
 	emitRun := func(event AgentEvent) {
 		event.RunKind = req.RunKind
@@ -43,7 +45,7 @@ func (l *Loop) pipelineCallbacks(req *RunRequest, bridgeRS *runState) pipelineCa
 		resolveWorkspace:       l.makeResolveWorkspace(req),
 		loadContextFiles:       l.makeLoadContextFiles(),
 		buildMessages:          l.makeBuildMessages(),
-		enrichMedia:            l.makeEnrichMedia(req),
+		enrichMedia:            l.makeEnrichMedia(req, &currentTurnUserMessage),
 		injectReminders:        l.makeInjectReminders(req),
 		buildFilteredTools:     l.makeBuildFilteredTools(req),
 		callLLM:                l.makeCallLLM(req, emitRun),
@@ -57,7 +59,7 @@ func (l *Loop) pipelineCallbacks(req *RunRequest, bridgeRS *runState) pipelineCa
 		processToolResult:      l.makeProcessToolResult(req, bridgeRS),
 		checkReadOnly:          l.makeCheckReadOnly(req, bridgeRS),
 		sanitizeContent:        SanitizeAssistantContent,
-		flushMessages:          l.makeFlushMessages(req),
+		flushMessages:          l.makeFlushMessages(req, &currentTurnUserMessage),
 		updateMetadata:         l.makeUpdateMetadata(req),
 		bootstrapCleanup:       l.makeBootstrapCleanup(),
 		maybeSummarize:         l.maybeSummarize,
@@ -161,7 +163,7 @@ func (l *Loop) makeLoadSessionHistory() func(ctx context.Context, sessionKey str
 	}
 }
 
-func (l *Loop) makeEnrichMedia(req *RunRequest) func(ctx context.Context, state *pipeline.RunState) error {
+func (l *Loop) makeEnrichMedia(req *RunRequest, currentTurnUserMessage **providers.Message) func(ctx context.Context, state *pipeline.RunState) error {
 	return func(ctx context.Context, state *pipeline.RunState) error {
 		// enrichInputMedia enriches messages in-place: attaches inline images,
 		// reloads historical media, enriches <media:*> tags, populates context
@@ -174,6 +176,9 @@ func (l *Loop) makeEnrichMedia(req *RunRequest) func(ctx context.Context, state 
 		enrichedCtx, enrichedMsgs, _ := l.enrichInputMedia(ctx, req, msgs)
 		// Propagate enriched context (media images/docs/audio/video refs for tools).
 		state.Ctx = enrichedCtx
+		if currentTurnUserMessage != nil {
+			*currentTurnUserMessage = lastUserMessageCopy(enrichedMsgs)
+		}
 		// Update history with enriched messages (media tags, inline images).
 		// Skip system message (index 0) — only history + user messages are enriched.
 		if len(enrichedMsgs) > 1 {
@@ -181,6 +186,17 @@ func (l *Loop) makeEnrichMedia(req *RunRequest) func(ctx context.Context, state 
 		}
 		return nil
 	}
+}
+
+func lastUserMessageCopy(messages []providers.Message) *providers.Message {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		msg := messages[i]
+		return &msg
+	}
+	return nil
 }
 
 func (l *Loop) makeInjectReminders(req *RunRequest) func(ctx context.Context, input *pipeline.RunInput, msgs []providers.Message) []providers.Message {
@@ -388,7 +404,7 @@ func (l *Loop) makeRunMemoryFlush() func(ctx context.Context, state *pipeline.Ru
 	}
 }
 
-func (l *Loop) makeFlushMessages(req *RunRequest) func(ctx context.Context, sessionKey string, msgs []providers.Message) error {
+func (l *Loop) makeFlushMessages(req *RunRequest, currentTurnUserMessage **providers.Message) func(ctx context.Context, sessionKey string, msgs []providers.Message) error {
 	// Track whether user message has been persisted (first flush only).
 	// v2 adds user message to pendingMsgs explicitly; v3 keeps it in history
 	// (via BuildMessages) so it never reaches FlushPending. This closure
@@ -397,10 +413,14 @@ func (l *Loop) makeFlushMessages(req *RunRequest) func(ctx context.Context, sess
 	return func(ctx context.Context, sessionKey string, msgs []providers.Message) error {
 		if !userMsgFlushed && !req.HideInput && req.Message != "" {
 			userMsgFlushed = true
-			l.sessions.AddMessage(ctx, sessionKey, providers.Message{
-				Role:    "user",
-				Content: req.Message,
-			})
+			if currentTurnUserMessage != nil && *currentTurnUserMessage != nil {
+				l.sessions.AddMessage(ctx, sessionKey, **currentTurnUserMessage)
+			} else {
+				l.sessions.AddMessage(ctx, sessionKey, providers.Message{
+					Role:    "user",
+					Content: req.Message,
+				})
+			}
 		}
 		for _, msg := range msgs {
 			l.sessions.AddMessage(ctx, sessionKey, msg)

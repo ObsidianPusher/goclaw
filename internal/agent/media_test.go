@@ -10,6 +10,31 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
+func TestAttachMediaRefsToLastUserMessage(t *testing.T) {
+	messages := []providers.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "older", MediaRefs: []providers.MediaRef{{ID: "old-1", Kind: "image"}}},
+		{Role: "assistant", Content: "reply"},
+		{Role: "user", Content: "latest <media:image>"},
+	}
+	refs := []providers.MediaRef{
+		{ID: "img-1", Kind: "image", Path: "/tmp/one.png"},
+		{ID: "img-2", Kind: "image", Path: "/tmp/two.png"},
+	}
+
+	attachMediaRefsToLastUserMessage(messages, refs)
+
+	if len(messages[1].MediaRefs) != 1 || messages[1].MediaRefs[0].ID != "old-1" {
+		t.Fatalf("older user message refs changed unexpectedly: %#v", messages[1].MediaRefs)
+	}
+	if len(messages[3].MediaRefs) != 2 {
+		t.Fatalf("latest user message refs len = %d, want 2", len(messages[3].MediaRefs))
+	}
+	if messages[3].MediaRefs[0].ID != "img-1" || messages[3].MediaRefs[1].ID != "img-2" {
+		t.Fatalf("latest user message refs = %#v, want appended current-turn refs", messages[3].MediaRefs)
+	}
+}
+
 // TestEnrichImageIDs_BareTag verifies enrichment of a bare <media:image> tag
 // (non-Discord channels where SourceURL is empty).
 func TestEnrichImageIDs_BareTag(t *testing.T) {

@@ -45,6 +45,19 @@ func collectRefsByKind(messages []providers.Message, currentRefs []providers.Med
 	return refs
 }
 
+func attachMediaRefsToLastUserMessage(messages []providers.Message, refs []providers.MediaRef) {
+	if len(messages) == 0 || len(refs) == 0 {
+		return
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		messages[i].MediaRefs = append(messages[i].MediaRefs, refs...)
+		return
+	}
+}
+
 // enrichInputMedia processes incoming media (images, documents, audio, video),
 // persists them, enriches messages with media tags, and populates context
 // with refs for tool access. Returns updated context, modified messages, and current-turn media refs.
@@ -64,6 +77,7 @@ func (l *Loop) enrichInputMedia(ctx context.Context, req *RunRequest, messages [
 	var mediaRefs []providers.MediaRef
 	if len(req.Media) > 0 {
 		mediaRefs = l.persistMedia(req.SessionKey, req.Media, tools.ToolWorkspaceFromCtx(ctx))
+		attachMediaRefsToLastUserMessage(messages, mediaRefs)
 
 		// Register persisted text uploads in vault (async, non-blocking).
 		if l.onTextUploaded != nil {

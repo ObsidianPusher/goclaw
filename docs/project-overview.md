@@ -38,6 +38,7 @@ Canonical references:
 | Responses API path | `internal/providers/openai_responses.go` | `internal/http/providers.go`, `internal/store/provider_wire.go` |
 | ChatGPT OAuth / Codex | `internal/providers/codex*.go` | `internal/http/providers.go`, `internal/http/providers_codex_pool_activity.go` |
 | Web provider settings UI | `ui/web/src/pages/providers/` | `ui/web/src/types/provider.ts`, `ui/web/src/schemas/provider.schema.ts` |
+| Chat media display | `ui/web/src/components/chat/` | `ui/web/src/adapters/chat-message.adapter.ts`, `internal/agent/loop_input_media.go`, `internal/gateway/methods/chat.go` |
 
 ---
 
@@ -100,6 +101,23 @@ Primary files:
 - `internal/http/providers.go`
 - `internal/store/provider_wire.go`
 - `ui/web/src/pages/providers/`
+
+### 2026-08-05: User attachment gallery on chat messages
+
+Problem:
+- User messages with uploaded images or attachments could show only `<media:*>`-derived “attached” badges without rendering the actual gallery/card
+
+Current behavior:
+- Current-turn persisted `mediaRefs` are attached back to the last user message during input-media enrichment
+- v3 pipeline flush now persists the enriched current-turn user message instead of falling back to bare `req.Message`
+- History replay can therefore reconstruct `mediaItems`, and the Web chat bubble renders `MediaGallery` instead of only placeholder badges
+
+Primary files:
+- `internal/agent/loop_input_media.go`
+- `internal/agent/loop_pipeline_callbacks.go`
+- `internal/agent/media_test.go`
+- `internal/agent/loop_pipeline_callbacks_test.go`
+- `docs/chat-media-display.md`
 
 ---
 
