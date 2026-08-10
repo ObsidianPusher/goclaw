@@ -366,6 +366,7 @@ func (h *AgentsHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if len(req.MemoryConfig) == 0 {
 		req.MemoryConfig = json.RawMessage(`{"enabled":true}`)
 	}
+	req.ContextPruning = config.NormalizeContextPruningJSON(req.ContextPruning)
 
 	// Check if predefined agent has a description for LLM summoning
 	description := req.AgentDescription
@@ -493,6 +494,16 @@ func (h *AgentsHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// Defense-in-depth against column injection via arbitrary JSON keys.
 	allowed := filterAllowedKeys(updates, agentAllowedFields)
 	allowed["restrict_to_workspace"] = true
+	if raw, ok := allowed["memory_config"]; ok {
+		if normalized, err := marshalJSONRaw(raw); err == nil {
+			allowed["memory_config"] = config.NormalizeMemoryConfigJSON(normalized)
+		}
+	}
+	if raw, ok := allowed["context_pruning"]; ok {
+		if normalized, err := marshalJSONRaw(raw); err == nil {
+			allowed["context_pruning"] = config.NormalizeContextPruningJSON(normalized)
+		}
+	}
 
 	// If agent_key is being changed, enforce the slug format. The router
 	// cache uses `tenantID:agentKey` as its canonical key and splits on the

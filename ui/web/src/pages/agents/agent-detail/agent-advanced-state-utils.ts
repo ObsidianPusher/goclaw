@@ -21,6 +21,23 @@ import type { ProviderData } from "@/pages/providers/hooks/use-providers";
 
 const SIMPLE_REASONING_LEVELS = new Set(["off", "low", "medium", "high"]);
 
+function hasContextPruningOverrides(cfg: ContextPruningConfig | null | undefined): boolean {
+  if (!cfg) return false;
+  return cfg.ttl != null ||
+    cfg.keepLastAssistants != null ||
+    cfg.softTrimRatio != null ||
+    cfg.hardClearRatio != null ||
+    cfg.minPrunableToolChars != null ||
+    cfg.softTrim != null ||
+    cfg.hardClear != null;
+}
+
+function isContextPruningEnabled(cfg: ContextPruningConfig | null | undefined): boolean {
+  if (!cfg) return false;
+  if (cfg.mode === "off") return false;
+  return cfg.mode === "cache-ttl" || hasContextPruningOverrides(cfg);
+}
+
 export interface AdvancedDialogState {
   reasoningMode: ReasoningOverrideMode;
   thinkingLevel: string;
@@ -94,7 +111,7 @@ export function deriveState(
       {}
     ) as WorkspaceSharingConfig,
     comp: agent.compaction_config ?? {},
-    pruneEnabled: agent.context_pruning?.mode === "cache-ttl",
+    pruneEnabled: isContextPruningEnabled(agent.context_pruning),
     prune: agent.context_pruning ?? {},
   };
 }

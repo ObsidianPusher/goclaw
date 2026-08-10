@@ -31,6 +31,24 @@ function NumInput({ label, value, hint, step, onChange }: {
   )
 }
 
+function TextInput({ label, value, hint, onChange }: {
+  label: string; value?: string; hint?: string
+  onChange: (v: string | undefined) => void
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-[11px] font-medium text-text-secondary">{label}</label>
+      <input
+        type="text"
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        className="w-full bg-surface-tertiary border border-border rounded-lg px-3 py-2 text-base md:text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+      />
+      {hint && <p className="text-[10px] text-text-muted">{hint}</p>}
+    </div>
+  )
+}
+
 export function ContextPruningSection({ enabled, value, onToggle, onChange }: ContextPruningSectionProps) {
   const { t } = useTranslation('agents')
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -50,8 +68,18 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
         onChange={(v) => update({ keepLastAssistants: v })}
       />
 
+      {enabled && (
+        <TextInput
+          label={t('configSections.contextPruning.cacheTtl', 'Cache TTL')}
+          value={value.ttl}
+          hint={t('configSections.contextPruning.cacheTtlHint', '裁剪启用时必须以 cache-ttl 模式运行。TTL 使用 Go duration 格式，例如 5m、30s。')}
+          onChange={(v) => update({ ttl: v })}
+        />
+      )}
+
       <button
         onClick={() => setShowAdvanced(!showAdvanced)}
+        type="button"
         className="flex items-center gap-1 text-xs text-text-muted hover:text-text-primary transition-colors"
       >
         <svg className={`w-3 h-3 transition-transform ${showAdvanced ? 'rotate-90' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -66,6 +94,12 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
             <NumInput label={t('configSections.contextPruning.softTrimRatio')} value={value.softTrimRatio} step={0.05} onChange={(v) => update({ softTrimRatio: v })} />
             <NumInput label={t('configSections.contextPruning.hardClearRatio')} value={value.hardClearRatio} step={0.05} onChange={(v) => update({ hardClearRatio: v })} />
           </div>
+          <NumInput
+            label={t('configSections.contextPruning.minPrunableToolChars', '最小可裁剪工具结果字符数')}
+            value={value.minPrunableToolChars}
+            hint={t('configSections.contextPruning.minPrunableToolCharsHint', '只有旧工具结果累计超过这个字符数时，才进入裁剪。')}
+            onChange={(v) => update({ minPrunableToolChars: v })}
+          />
           <div className="grid grid-cols-3 gap-2">
             <NumInput label={t('configSections.contextPruning.maxChars')} value={value.softTrim?.maxChars} onChange={(v) => update({ softTrim: { ...value.softTrim, maxChars: v } })} />
             <NumInput label={t('configSections.contextPruning.headChars')} value={value.softTrim?.headChars} onChange={(v) => update({ softTrim: { ...value.softTrim, headChars: v } })} />
@@ -74,10 +108,15 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
           <div className="flex items-center justify-between rounded-lg border border-border p-2.5">
             <span className="text-xs text-text-secondary">{t('configSections.contextPruning.hardClear')}</span>
             <Switch
-              checked={value.hardClear?.enabled ?? false}
-              onCheckedChange={(v) => update({ hardClear: { enabled: v } })}
+              checked={value.hardClear?.enabled ?? true}
+              onCheckedChange={(v) => update({ hardClear: { ...value.hardClear, enabled: v } })}
             />
           </div>
+          <TextInput
+            label={t('configSections.contextPruning.placeholder', '硬清空占位文本')}
+            value={value.hardClear?.placeholder}
+            onChange={(v) => update({ hardClear: { ...value.hardClear, placeholder: v } })}
+          />
         </div>
       )}
     </ConfigSection>

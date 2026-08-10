@@ -137,14 +137,7 @@ func (a *AgentData) ParseCompactionConfig() *config.CompactionConfig {
 
 // ParseContextPruning returns per-agent context pruning config, or nil if not configured.
 func (a *AgentData) ParseContextPruning() *config.ContextPruningConfig {
-	if len(a.ContextPruning) == 0 {
-		return nil
-	}
-	var c config.ContextPruningConfig
-	if json.Unmarshal(a.ContextPruning, &c) != nil {
-		return nil
-	}
-	return &c
+	return config.ParseContextPruningJSON(a.ContextPruning)
 }
 
 // ParseSandboxConfig returns per-agent sandbox config, or nil if not configured.

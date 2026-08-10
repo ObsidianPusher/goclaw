@@ -27,11 +27,13 @@ export interface CompactionConfig {
 
 export interface ContextPruningConfig {
   mode?: 'off' | 'cache-ttl'
+  ttl?: string
   keepLastAssistants?: number
   softTrimRatio?: number
   hardClearRatio?: number
+  minPrunableToolChars?: number
   softTrim?: { maxChars?: number; headChars?: number; tailChars?: number }
-  hardClear?: { enabled?: boolean }
+  hardClear?: { enabled?: boolean; placeholder?: string }
 }
 
 export interface SubagentsConfig {

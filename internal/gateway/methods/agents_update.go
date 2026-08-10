@@ -120,7 +120,7 @@ func (m *AgentsMethods) handleUpdate(ctx context.Context, client *gateway.Client
 			updates["compaction_config"] = []byte(params.CompactionConfig)
 		}
 		if len(params.ContextPruning) > 0 {
-			updates["context_pruning"] = []byte(params.ContextPruning)
+			updates["context_pruning"] = config.NormalizeContextPruningJSON(params.ContextPruning)
 		}
 		if len(params.OtherConfig) > 0 {
 			// Validate v3 flag values (must be boolean) before persisting.

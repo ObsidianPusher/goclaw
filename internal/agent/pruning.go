@@ -173,6 +173,8 @@ func resolvePruningSettings(cfg *config.ContextPruningConfig) *effectivePruningS
 // for non-ASCII content like Vietnamese/Chinese). When nil, falls back to the
 // legacy rune_count/charsPerTokenEstimate heuristic so existing tests pass.
 func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg *config.ContextPruningConfig, tc tokencount.TokenCounter, model string, stats *pipeline.PruneStats) []providers.Message {
+	cfg = config.NormalizeContextPruningConfig(cfg)
+
 	// Resolve effective mode: empty defaults to "cache-ttl" (enabled by default).
 	mode := defaultPruningMode
 	if cfg != nil && cfg.Mode != "" {

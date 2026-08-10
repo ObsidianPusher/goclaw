@@ -4,6 +4,26 @@ import type {
   AgentReasoningConfig, ReasoningOverrideMode,
 } from '../types/agent'
 
+const hasContextPruningOverrides = (cfg: ContextPruningConfig | null | undefined) => {
+  if (!cfg) return false
+  return cfg.ttl != null ||
+    cfg.keepLastAssistants != null ||
+    cfg.softTrimRatio != null ||
+    cfg.hardClearRatio != null ||
+    cfg.minPrunableToolChars != null ||
+    cfg.softTrim != null ||
+    cfg.hardClear != null
+}
+
+const derivePruningEnabled = (cfg: ContextPruningConfig | null | undefined) => {
+  if (!cfg) return false
+  if (cfg.mode === 'off') return false
+  return cfg.mode === 'cache-ttl' || hasContextPruningOverrides(cfg)
+}
+
+const buildPruningConfigPayload = (enabled: boolean, cfg: ContextPruningConfig) =>
+  enabled ? { ...cfg, mode: 'cache-ttl' as const } : { mode: 'off' as const }
+
 export function useAgentDetailState(
   agent: AgentData,
   onSave: (id: string, updates: Partial<AgentData>) => Promise<void>,
@@ -40,7 +60,7 @@ export function useAgentDetailState(
   )
 
   // --- Context pruning ---
-  const [pruningEnabled, setPruningEnabled] = useState(agent.context_pruning != null)
+  const [pruningEnabled, setPruningEnabled] = useState(derivePruningEnabled(agent.context_pruning))
   const [pruningConfig, setPruningConfig] = useState<ContextPruningConfig>(agent.context_pruning ?? {})
 
   // --- Compaction ---
@@ -107,7 +127,7 @@ export function useAgentDetailState(
         is_default: isDefault,
         status,
         other_config: Object.keys(otherConfig).length > 0 ? otherConfig : {},
-        context_pruning: pruningEnabled ? pruningConfig : null,
+        context_pruning: buildPruningConfigPayload(pruningEnabled, pruningConfig),
         compaction_config: compactionConfig,
         tools_config: toolsEnabled ? toolsConfig : {},
       })

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
@@ -71,7 +72,10 @@ func (s *PruneStage) Execute(ctx context.Context, state *RunState) (StageResult,
 	// Cache-TTL gate (provider-aware, per-session).
 	// Only activates when all 4 callbacks are wired and mode == "cache-ttl".
 	if s.deps.GetPruningConfig != nil && s.deps.GetProviderCaps != nil && s.deps.GetCacheTouch != nil {
-		cfg := s.deps.GetPruningConfig()
+		cfg := config.NormalizeContextPruningConfig(s.deps.GetPruningConfig())
+		if cfg == nil {
+			cfg = &config.ContextPruningConfig{Mode: "cache-ttl"}
+		}
 		if cfg != nil && cfg.Mode == "cache-ttl" {
 			caps := s.deps.GetProviderCaps()
 			if caps.CacheControl {

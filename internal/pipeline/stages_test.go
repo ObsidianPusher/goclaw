@@ -554,16 +554,16 @@ func TestPruneStage_Over100Percent_UsesLocalTrim(t *testing.T) {
 			MaxTokens:     100,
 		},
 		TokenCounter: &mockTokenCounter{countPerMessage: 100},
-			PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
-				// return same size — still over budget
-				return msgs, PruneStats{}
-			},
-			CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
-				t.Fatalf("CompactMessages should not be called on the hot path")
-				return msgs, nil
-			},
-		}
-		stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
+		PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
+			// return same size — still over budget
+			return msgs, PruneStats{}
+		},
+		CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
+			t.Fatalf("CompactMessages should not be called on the hot path")
+			return msgs, nil
+		},
+	}
+	stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
 	state := defaultState()
 
 	history := make([]providers.Message, 50)
@@ -589,14 +589,14 @@ func TestPruneStage_StillOverBudget_AvoidsAbortWhenLocalTrimFits(t *testing.T) {
 			MaxTokens:     100,
 		},
 		TokenCounter: &mockTokenCounter{countPerMessage: 100},
-			PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
-				return msgs, PruneStats{} // no reduction
-			},
-			CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
-				t.Fatalf("CompactMessages should not be called on the hot path")
-				return msgs, nil
-			},
-		}
+		PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
+			return msgs, PruneStats{} // no reduction
+		},
+		CompactMessages: func(_ context.Context, msgs []providers.Message, _ string) ([]providers.Message, error) {
+			t.Fatalf("CompactMessages should not be called on the hot path")
+			return msgs, nil
+		},
+	}
 	stage := NewPruneStage(deps, NewMemoryFlushStage(deps))
 	state := defaultState()
 
@@ -2427,5 +2427,32 @@ func TestPruneStage_CacheTtlGate_MarkTouchedOnlyOnMutation(t *testing.T) {
 	}
 	if atomic.LoadInt32(&touchCalled) != 0 {
 		t.Error("MarkCacheTouched should NOT be called when prune returns no mutation")
+	}
+}
+
+func TestPruneStage_CacheTtlGate_DefaultConfigStillApplies(t *testing.T) {
+	t.Parallel()
+	var pruneCalled int32
+	deps := &PipelineDeps{
+		Config:       PipelineConfig{ContextWindow: 10000, MaxTokens: 1000},
+		TokenCounter: &mockTokenCounter{countPerMessage: 100},
+		PruneMessages: func(msgs []providers.Message, _ int) ([]providers.Message, PruneStats) {
+			atomic.AddInt32(&pruneCalled, 1)
+			return msgs, PruneStats{}
+		},
+		GetProviderCaps:  func() providers.ProviderCapabilities { return providers.ProviderCapabilities{CacheControl: true} },
+		GetPruningConfig: func() *config.ContextPruningConfig { return nil },
+		GetCacheTouch:    func(string) time.Time { return time.Now().Add(-1 * time.Minute) },
+		MarkCacheTouched: func(string) {},
+	}
+	stage := NewPruneStage(deps, nil)
+	state := defaultState()
+	state.Messages.SetHistory(makePruneHistory(50)) // 50*100=5000 tokens; soft=6300, below hard budget
+
+	if _, err := stage.Execute(context.Background(), state); err != nil {
+		t.Fatalf("Execute() error: %v", err)
+	}
+	if atomic.LoadInt32(&pruneCalled) != 0 {
+		t.Error("prune should be skipped when default cache-ttl gate is live and below hard budget")
 	}
 }
