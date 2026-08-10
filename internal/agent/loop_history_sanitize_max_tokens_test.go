@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
@@ -450,6 +451,140 @@ func TestMaybeSummarize_EmitsSessionCompactedUsage(t *testing.T) {
 	}
 	if usage.LastCompactionAt == "" {
 		t.Fatal("usage.LastCompactionAt is empty")
+	}
+}
+
+func TestMaybeSummarize_RespectsReserveTokensFloorBudget(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+
+	long := makeLongString(6000)
+	history := []providers.Message{
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+	}
+
+	const contextWindow = 40_000
+	const maxTokens = 2_000
+	const reserveTokens = 20_000
+	shareThreshold := int(float64(contextWindow) * 0.85)
+	budgetThreshold := contextWindow - maxTokens - reserveTokens
+	initialUsage := store.EstimateSessionUsageTokens(history, "")
+	if initialUsage <= budgetThreshold || initialUsage >= shareThreshold {
+		t.Fatalf("test fixture invalid: initialUsage = %d, want in (%d, %d)", initialUsage, budgetThreshold, shareThreshold)
+	}
+
+	sessions := &nopSessionStore{
+		history:          history,
+		lastPromptTokens: EstimateHistoryTokens(history),
+		lastMsgCount:     len(history),
+		session: &store.SessionData{
+			ContextMessages: append([]providers.Message(nil), history...),
+			ContextWindow:   contextWindow,
+		},
+	}
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: contextWindow,
+		maxTokens:     maxTokens,
+		sessions:      sessions,
+		hasMemory:     false,
+		compactionCfg: &config.CompactionConfig{
+			ReserveTokensFloor: reserveTokens,
+			MaxHistoryShare:    0.85,
+		},
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sessions.setHistoryCalls) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(sessions.setHistoryCalls) == 0 {
+		t.Fatal("expected SetHistory to be called")
+	}
+
+	got := store.EstimateSessionUsageTokens(sessions.history, sessions.summary)
+	if got > budgetThreshold {
+		t.Fatalf("estimated compacted usage = %d, want <= reserve-aware threshold %d", got, budgetThreshold)
+	}
+}
+
+func TestMaybeSummarize_TrimsOversizedKeptSuffixAfterCompaction(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+
+	// Old prefix is large enough to trigger compaction. The kept suffix is also
+	// intentionally huge, so summarizing the prefix alone is insufficient.
+	long := makeLongString(12000)
+	history := []providers.Message{
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: long},
+	}
+
+	sessions := &nopSessionStore{
+		history: history,
+		session: &store.SessionData{
+			ContextMessages: append([]providers.Message(nil), history...),
+			ContextWindow:   40_000,
+		},
+	}
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: 40_000,
+		sessions:      sessions,
+		hasMemory:     false,
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sessions.setHistoryCalls) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(sessions.setHistoryCalls) == 0 {
+		t.Fatal("expected SetHistory to be called")
+	}
+
+	finalHistory := sessions.history
+	finalSummary := sessions.summary
+	threshold := int(float64(40_000) * config.DefaultHistoryShare)
+	got := store.EstimateSessionUsageTokens(finalHistory, finalSummary)
+	if got > threshold {
+		t.Fatalf("estimated compacted usage = %d, want <= threshold %d", got, threshold)
 	}
 }
 

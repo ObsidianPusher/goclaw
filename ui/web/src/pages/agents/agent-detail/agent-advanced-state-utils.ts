@@ -156,7 +156,7 @@ export function buildAdvancedUpdatePayload(
   const updates: Record<string, unknown> = {
     compaction_config: comp,
     context_pruning: pruneEnabled
-      ? { mode: "cache-ttl", ...prune }
+      ? { ...prune, mode: "cache-ttl" }
       : { mode: "off" },
     ...routingPayload,
   };

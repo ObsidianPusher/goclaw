@@ -195,6 +195,7 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 	history := l.sessions.GetHistory(ctx, sessionKey)
 	tokenEstimate := 0
 	contextWindow := l.contextWindow
+	lastPT, lastMC := l.sessions.GetLastPromptTokens(ctx, sessionKey)
 
 	if session := l.sessions.Get(ctx, sessionKey); session != nil {
 		stats := store.BuildSessionUsageStats(session)
@@ -208,22 +209,14 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 		// Use calibrated token estimation, adjusted for overhead.
 		// lastPromptTokens includes everything (system prompt, tools, context files, history).
 		// We subtract estimated overhead so the threshold comparison is history-only.
-		lastPT, lastMC := l.sessions.GetLastPromptTokens(ctx, sessionKey)
-		adjustedLastPT := max(lastPT-l.estimateOverhead(history, lastPT, lastMC), 0)
+		adjustedLastPT := max(lastPT-l.estimateOverheadForWindow(history, lastPT, lastMC, contextWindow), 0)
 		tokenEstimate = EstimateTokensWithCalibration(history, adjustedLastPT, lastMC)
-	}
-
-	// Resolve compaction threshold from config: token-only (no message count guard).
-	// Industry standard — Claude Code, Anthropic API, LangChain all use token-based thresholds.
-	historyShare := config.DefaultHistoryShare
-	if l.compactionCfg != nil && l.compactionCfg.MaxHistoryShare > 0 {
-		historyShare = l.compactionCfg.MaxHistoryShare
 	}
 
 	if contextWindow <= 0 {
 		contextWindow = l.contextWindow
 	}
-	threshold := int(float64(contextWindow) * historyShare)
+	threshold := l.resolveCompactionThreshold(history, contextWindow, lastPT, lastMC)
 	if tokenEstimate <= threshold {
 		return
 	}
@@ -330,6 +323,17 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 		}
 
 		summaryText := SanitizeAssistantContent(resp.Content)
+
+		// Compaction must leave the persisted context under the effective history
+		// threshold. Summarizing the old prefix alone is not enough when the kept
+		// recent suffix already contains very large assistant/tool messages.
+		if store.EstimateSessionUsageTokens(kept, summaryText) > threshold {
+			trimmed, changed := trimCompactedHistoryToThreshold(kept, summaryText, threshold)
+			if changed {
+				kept = trimmed
+			}
+		}
+
 		l.sessions.SetSummary(sctx, sessionKey, summaryText)
 
 		// Inject preserved MediaRefs into the first kept message so they survive truncation.
@@ -374,13 +378,100 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 	}()
 }
 
+func trimCompactedHistoryToThreshold(
+	msgs []providers.Message,
+	summary string,
+	threshold int,
+) ([]providers.Message, bool) {
+	if len(msgs) == 0 || threshold <= 0 {
+		return msgs, false
+	}
+	count := func(in []providers.Message) int {
+		return store.EstimateSessionUsageTokens(in, summary)
+	}
+	if count(msgs) <= threshold {
+		return msgs, false
+	}
+
+	userStarts := make([]int, 0, len(msgs))
+	for i, msg := range msgs {
+		if msg.Role == "user" {
+			userStarts = append(userStarts, i)
+		}
+	}
+
+	candidates := make([]int, 0, len(userStarts)+len(msgs))
+	candidates = append(candidates, userStarts...)
+	for i := range msgs {
+		candidates = append(candidates, i)
+	}
+
+	seen := make(map[int]struct{}, len(candidates))
+	for _, start := range candidates {
+		if _, ok := seen[start]; ok {
+			continue
+		}
+		seen[start] = struct{}{}
+
+		suffix := append([]providers.Message(nil), msgs[start:]...)
+		suffix, _ = sanitizeHistory(suffix)
+		if len(suffix) == 0 {
+			continue
+		}
+		if count(suffix) <= threshold {
+			return suffix, true
+		}
+	}
+
+	suffix := []providers.Message{msgs[len(msgs)-1]}
+	suffix, _ = sanitizeHistory(suffix)
+	if len(suffix) == 0 {
+		return msgs, false
+	}
+	if count(suffix) <= threshold {
+		return suffix, true
+	}
+	return msgs, false
+}
+
+func (l *Loop) resolveCompactionThreshold(
+	history []providers.Message,
+	contextWindow int,
+	lastPromptTokens int,
+	lastMsgCount int,
+) int {
+	if contextWindow <= 0 {
+		contextWindow = l.contextWindow
+	}
+
+	historyShare := config.DefaultHistoryShare
+	if l.compactionCfg != nil && l.compactionCfg.MaxHistoryShare > 0 {
+		historyShare = l.compactionCfg.MaxHistoryShare
+	}
+	threshold := int(float64(contextWindow) * historyShare)
+
+	budget := contextWindow - l.effectiveMaxTokens() - l.resolveReserveTokens()
+	budget -= l.estimateOverheadForWindow(history, lastPromptTokens, lastMsgCount, contextWindow)
+	if budget < threshold {
+		threshold = budget
+	}
+	return max(threshold, 0)
+}
+
 // estimateOverhead derives the non-history token overhead (system prompt + tool definitions +
 // context files) from calibration data. Used by maybeSummarize to compare history-only tokens
 // against the compaction threshold.
 func (l *Loop) estimateOverhead(history []providers.Message, lastPromptTokens, lastMsgCount int) int {
+	return l.estimateOverheadForWindow(history, lastPromptTokens, lastMsgCount, l.contextWindow)
+}
+
+func (l *Loop) estimateOverheadForWindow(history []providers.Message, lastPromptTokens, lastMsgCount, contextWindow int) int {
+	if contextWindow <= 0 {
+		contextWindow = l.contextWindow
+	}
 	if lastPromptTokens <= 0 || lastMsgCount <= 0 {
 		// No calibration data — use conservative default (20% of context, capped at 40k).
-		fallback := min(int(float64(l.contextWindow)*0.2), 40000)
+		fallback := min(int(float64(contextWindow)*0.2), 40000)
 		return fallback
 	}
 
@@ -389,7 +480,7 @@ func (l *Loop) estimateOverhead(history []providers.Message, lastPromptTokens, l
 	historyEstAtCalibration := EstimateHistoryTokens(history[:count])
 	overhead := max(lastPromptTokens-historyEstAtCalibration, 0)
 	// Clamp: overhead shouldn't exceed 40% of context window.
-	maxOverhead := int(float64(l.contextWindow) * 0.4)
+	maxOverhead := int(float64(contextWindow) * 0.4)
 	if overhead > maxOverhead {
 		overhead = maxOverhead
 	}

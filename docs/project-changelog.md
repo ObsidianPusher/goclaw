@@ -4,6 +4,26 @@ Significant changes, features, and fixes in reverse chronological order.
 
 ---
 
+## 2026-08-10
+
+### Context budget: prune toggle persistence + reserve-aware async compaction
+
+**Fixes**
+
+- **Web advanced settings now preserve prune enablement correctly:** enabling context pruning from an existing `{ mode: "off" }` state now persists `context_pruning.mode = "cache-ttl"` instead of letting the stale `off` value overwrite the toggle state during payload construction.
+- **Post-run async compaction now honors the same effective history budget as the hot path:** `maybeSummarize()` now derives its threshold from `min(contextWindow * maxHistoryShare, contextWindow - overhead - maxTokens - reserveTokens)`, so `reserveTokensFloor` is enforced during background summarization as well.
+- **Compaction now converges after summary generation:** if the generated summary plus the kept recent suffix still exceeds the effective history budget, the persisted suffix is trimmed again on safe user boundaries until it falls back under threshold.
+
+**Code**
+
+- `ui/web/src/pages/agents/agent-detail/agent-advanced-state-utils.ts` — force `cache-ttl` mode when pruning is enabled.
+- `internal/agent/loop_history_sanitize.go` — unify async compaction threshold with hot-path budget math; re-trim oversized kept suffix after summary generation.
+
+**Tests**
+
+- `ui/web/src/pages/agents/agent-detail/__tests__/agent-advanced-state-utils.test.ts` — enabling pruning from an `off` payload persists `cache-ttl`.
+- `internal/agent/loop_history_sanitize_max_tokens_test.go` — reserve-aware compaction budget regression and oversized kept-suffix regression.
+
 ## 2026-04-22
 
 ### Providers: Native image generation for Codex + OpenAI-compat
