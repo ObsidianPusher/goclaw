@@ -7,13 +7,12 @@ import {
 } from "@/components/ui/dialog";
 import { ConfigGroupHeader } from "@/components/shared/config-group-header";
 import type {
-  AgentData, ChatGPTOAuthRoutingConfig, CompactionConfig, ContextPruningConfig,
+  AgentData, ChatGPTOAuthRoutingConfig,
   ReasoningOverrideMode,
   WorkspaceSharingConfig,
 } from "@/types/agent";
 import {
-  ChatGPTOAuthRoutingSection, ThinkingSection, WorkspaceSharingSection, CompactionSection,
-  ContextPruningSection,
+  ChatGPTOAuthRoutingSection, ThinkingSection, WorkspaceSharingSection,
 } from "./config-sections";
 import { WorkspaceSection } from "./general-sections";
 import { useProviders } from "@/pages/providers/hooks/use-providers";
@@ -55,9 +54,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
   const [reasoningFallback, setReasoningFallback] = useState<string>(init.reasoningFallback);
   const [reasoningExpert, setReasoningExpert] = useState(init.reasoningExpert);
   const [chatgptRouting, setChatgptRouting] = useState<ChatGPTOAuthRoutingConfig>(init.chatgptRouting);
-  const [comp, setComp] = useState<CompactionConfig>(init.comp);
-  const [pruneEnabled, setPruneEnabled] = useState(init.pruneEnabled);
-  const [prune, setPrune] = useState<ContextPruningConfig>(init.prune);
 
   // Re-sync local state when dialog opens (picks up latest agent data from React Query)
   useEffect(() => {
@@ -71,9 +67,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
     setReasoningExpert(s.reasoningExpert);
     setChatgptRouting(s.chatgptRouting);
     setWsSharing(s.wsSharing);
-    setComp(s.comp);
-    setPruneEnabled(s.pruneEnabled);
-    setPrune(s.prune);
   }, [open]);
 
   useEffect(() => {
@@ -120,9 +113,6 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
         thinkingLevel,
         chatgptRouting,
         wsSharing,
-        comp,
-        pruneEnabled,
-        prune,
       });
       await onUpdate(updates);
       onOpenChange(false);
@@ -209,14 +199,8 @@ export function AgentAdvancedDialog({ open, onOpenChange, agent, onUpdate }: Age
             title={t("configGroups.performance")}
             description={t("configGroups.performanceDesc")}
           />
-          <div className="space-y-4">
-            <CompactionSection value={comp} onChange={setComp} />
-            <ContextPruningSection
-              enabled={pruneEnabled}
-              value={prune}
-              onToggle={(v) => { setPruneEnabled(v); if (!v) setPrune({}); }}
-              onChange={setPrune}
-            />
+          <div className="rounded-lg border border-dashed border-border/70 bg-muted/30 px-3 py-3 text-xs text-muted-foreground">
+            {t("detail.contextControlManagedBySystem", "Context compaction and pruning are managed globally in System Settings and cannot be customized per agent.")}
           </div>
         </div>
 

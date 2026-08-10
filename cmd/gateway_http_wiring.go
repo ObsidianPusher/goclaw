@@ -120,11 +120,20 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 			if sysConfigs, err := d.pgStores.SystemConfigs.List(ctx); err == nil && len(sysConfigs) > 0 {
 				d.cfg.ApplySystemConfigs(sysConfigs)
 				applyRuntimeMemoryLimit(d.cfg)
+				if h.pendingMessages != nil {
+					if pc := d.cfg.Channels.PendingCompaction; pc != nil {
+						h.pendingMessages.SetKeepRecent(pc.KeepRecent)
+						h.pendingMessages.SetMaxTokens(pc.MaxTokens)
+					}
+				}
 				// Update the memory store chunk config so new documents use updated settings.
 				if mem := d.cfg.Agents.Defaults.Memory; mem != nil {
 					if memStore, ok := d.pgStores.Memory.(chunkConfigUpdater); ok {
 						memStore.UpdateChunkConfig(mem.MaxChunkLen, mem.ChunkOverlap)
 					}
+				}
+				if d.agentRouter != nil {
+					d.agentRouter.InvalidateAll()
 				}
 				// Note: vault enrichment provider is resolved per-tenant at runtime,
 				// no hot-reload needed here

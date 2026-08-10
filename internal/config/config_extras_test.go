@@ -362,6 +362,93 @@ func TestApplySystemConfigs_SharedLLMOverridesLegacyFeatureProviders(t *testing.
 	}
 }
 
+func TestApplySystemConfigs_AgentContextCompactionAndPruning(t *testing.T) {
+	cfg := Default()
+	cfg.ApplySystemConfigs(map[string]string{
+		"agent.compaction.reserve_tokens_floor":               "18000",
+		"agent.compaction.max_history_share":                  "0.72",
+		"agent.compaction.keep_last_messages":                 "6",
+		"agent.compaction.memory_flush_enabled":               "false",
+		"agent.compaction.memory_flush_soft_threshold_tokens": "2500",
+		"agent.context_pruning.mode":                          "cache-ttl",
+		"agent.context_pruning.ttl":                           "7m",
+		"agent.context_pruning.keep_last_assistants":          "5",
+		"agent.context_pruning.soft_trim_ratio":               "0.35",
+		"agent.context_pruning.hard_clear_ratio":              "0.55",
+		"agent.context_pruning.min_prunable_tool_chars":       "64000",
+		"agent.context_pruning.soft_trim_max_chars":           "5000",
+		"agent.context_pruning.soft_trim_head_chars":          "1700",
+		"agent.context_pruning.soft_trim_tail_chars":          "1600",
+		"agent.context_pruning.hard_clear_enabled":            "false",
+		"agent.context_pruning.hard_clear_placeholder":        "[trimmed]",
+	})
+
+	if cfg.Agents.Defaults.Compaction == nil {
+		t.Fatal("agent compaction config should be initialized")
+	}
+	if got := cfg.Agents.Defaults.Compaction.ReserveTokensFloor; got != 18000 {
+		t.Fatalf("reserve tokens floor = %d, want 18000", got)
+	}
+	if got := cfg.Agents.Defaults.Compaction.MaxHistoryShare; got != 0.72 {
+		t.Fatalf("max history share = %v, want 0.72", got)
+	}
+	if got := cfg.Agents.Defaults.Compaction.KeepLastMessages; got != 6 {
+		t.Fatalf("keep last messages = %d, want 6", got)
+	}
+	if cfg.Agents.Defaults.Compaction.MemoryFlush == nil {
+		t.Fatal("memory flush config should be initialized")
+	}
+	if got := cfg.Agents.Defaults.Compaction.MemoryFlush.Enabled; got == nil || *got {
+		t.Fatalf("memory flush enabled = %v, want false", got)
+	}
+	if got := cfg.Agents.Defaults.Compaction.MemoryFlush.SoftThresholdTokens; got != 2500 {
+		t.Fatalf("memory flush soft threshold = %d, want 2500", got)
+	}
+
+	if cfg.Agents.Defaults.ContextPruning == nil {
+		t.Fatal("agent context pruning config should be initialized")
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.Mode; got != "cache-ttl" {
+		t.Fatalf("pruning mode = %q, want cache-ttl", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.TTL; got != "7m" {
+		t.Fatalf("pruning ttl = %q, want 7m", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.KeepLastAssistants; got != 5 {
+		t.Fatalf("keep last assistants = %d, want 5", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.SoftTrimRatio; got != 0.35 {
+		t.Fatalf("soft trim ratio = %v, want 0.35", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.HardClearRatio; got != 0.55 {
+		t.Fatalf("hard clear ratio = %v, want 0.55", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.MinPrunableToolChars; got != 64000 {
+		t.Fatalf("min prunable tool chars = %d, want 64000", got)
+	}
+	if cfg.Agents.Defaults.ContextPruning.SoftTrim == nil {
+		t.Fatal("soft trim config should be initialized")
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.SoftTrim.MaxChars; got != 5000 {
+		t.Fatalf("soft trim max chars = %d, want 5000", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.SoftTrim.HeadChars; got != 1700 {
+		t.Fatalf("soft trim head chars = %d, want 1700", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.SoftTrim.TailChars; got != 1600 {
+		t.Fatalf("soft trim tail chars = %d, want 1600", got)
+	}
+	if cfg.Agents.Defaults.ContextPruning.HardClear == nil {
+		t.Fatal("hard clear config should be initialized")
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.HardClear.Enabled; got == nil || *got {
+		t.Fatalf("hard clear enabled = %v, want false", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.HardClear.Placeholder; got != "[trimmed]" {
+		t.Fatalf("hard clear placeholder = %q, want [trimmed]", got)
+	}
+}
+
 // --- Save / Load round-trip ---
 
 func TestSaveLoad_RoundTrip(t *testing.T) {

@@ -1,3 +1,22 @@
+export interface SessionContextSettingsState {
+  compactionMaxHistorySharePct: string;
+  compactionReserveTokensFloor: string;
+  compactionKeepLastMessages: string;
+  compactionMemoryFlushEnabled: boolean;
+  compactionMemoryFlushSoftThresholdTokens: string;
+  pruningEnabled: boolean;
+  pruningTtl: string;
+  pruningKeepLastAssistants: string;
+  pruningSoftTrimRatioPct: string;
+  pruningHardClearRatioPct: string;
+  pruningMinPrunableToolChars: string;
+  pruningSoftTrimMaxChars: string;
+  pruningSoftTrimHeadChars: string;
+  pruningSoftTrimTailChars: string;
+  pruningHardClearEnabled: boolean;
+  pruningHardClearPlaceholder: string;
+}
+
 export interface InitState {
   toolStatus: boolean;
   blockReply: boolean;
@@ -9,6 +28,7 @@ export interface InitState {
   compThreshold: string;
   compKeepRecent: string;
   compMaxTokens: string;
+  sessionContext: SessionContextSettingsState;
   kgAutoExtract: boolean;
   kgLegacyProvider: string;
   kgLegacyModel: string;
@@ -20,6 +40,24 @@ export const DEFAULTS: InitState = {
   backupOutputDir: "", backupIntervalMinutes: "",
   llmProvider: "", llmModel: "",
   compThreshold: "", compKeepRecent: "", compMaxTokens: "",
+  sessionContext: {
+    compactionMaxHistorySharePct: "",
+    compactionReserveTokensFloor: "",
+    compactionKeepLastMessages: "",
+    compactionMemoryFlushEnabled: true,
+    compactionMemoryFlushSoftThresholdTokens: "",
+    pruningEnabled: false,
+    pruningTtl: "",
+    pruningKeepLastAssistants: "",
+    pruningSoftTrimRatioPct: "",
+    pruningHardClearRatioPct: "",
+    pruningMinPrunableToolChars: "",
+    pruningSoftTrimMaxChars: "",
+    pruningSoftTrimHeadChars: "",
+    pruningSoftTrimTailChars: "",
+    pruningHardClearEnabled: true,
+    pruningHardClearPlaceholder: "",
+  },
   kgAutoExtract: false, kgLegacyProvider: "", kgLegacyModel: "", kgMinConfidence: "0.75",
 };
 

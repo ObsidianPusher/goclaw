@@ -10,19 +10,25 @@ Significant changes, features, and fixes in reverse chronological order.
 
 **Fixes**
 
-- **Web advanced settings now preserve prune enablement correctly:** enabling context pruning from an existing `{ mode: "off" }` state now persists `context_pruning.mode = "cache-ttl"` instead of letting the stale `off` value overwrite the toggle state during payload construction.
+- **Session context compaction/pruning now route through a single global control plane:** system settings expose the globally effective session-context knobs, while agent-level advanced settings no longer act as a second source of truth.
 - **Post-run async compaction now honors the same effective history budget as the hot path:** `maybeSummarize()` now derives its threshold from `min(contextWindow * maxHistoryShare, contextWindow - overhead - maxTokens - reserveTokens)`, so `reserveTokensFloor` is enforced during background summarization as well.
 - **Compaction now converges after summary generation:** if the generated summary plus the kept recent suffix still exceeds the effective history budget, the persisted suffix is trimmed again on safe user boundaries until it falls back under threshold.
+- **Session context control now has a system-level source of truth:** session message compaction and context pruning can be configured from `system_configs` using `agent.compaction.*` and `agent.context_pruning.*`, and runtime agent resolution reads those global values instead of per-agent overrides.
+- **Agent-specific compaction/pruning overrides are disabled in the UI and cleared on save:** the advanced agent dialog now submits `null` for `compaction_config` and `context_pruning`, while the runtime ignores legacy per-agent overrides and uses global system settings only.
 
 **Code**
 
-- `ui/web/src/pages/agents/agent-detail/agent-advanced-state-utils.ts` — force `cache-ttl` mode when pruning is enabled.
+- `ui/web/src/pages/agents/agent-detail/agent-advanced-state-utils.ts` — clear agent-level `compaction_config` / `context_pruning` on save so legacy overrides do not linger.
 - `internal/agent/loop_history_sanitize.go` — unify async compaction threshold with hot-path budget math; re-trim oversized kept suffix after summary generation.
+- `internal/config/config_system.go` / `cmd/gateway_system_config_sync.go` — add system-config overlay + seed support for global session context compaction/pruning.
+- `internal/agent/resolver.go` / `cmd/gateway_http_wiring.go` — resolve global session context settings from `system_configs` and invalidate cached agents on system-config changes.
+- `ui/web/src/components/layout/system-settings-session-context-card.tsx` — new system settings card for global session context compaction/pruning.
 
 **Tests**
 
-- `ui/web/src/pages/agents/agent-detail/__tests__/agent-advanced-state-utils.test.ts` — enabling pruning from an `off` payload persists `cache-ttl`.
+- `ui/web/src/pages/agents/agent-detail/__tests__/agent-advanced-state-utils.test.ts` — agent advanced payload clears per-agent compaction/pruning overrides.
 - `internal/agent/loop_history_sanitize_max_tokens_test.go` — reserve-aware compaction budget regression and oversized kept-suffix regression.
+- `internal/config/config_extras_test.go` / `internal/agent/resolver_system_configs_test.go` — system-config overlay and resolver global-source precedence.
 
 ## 2026-04-22
 

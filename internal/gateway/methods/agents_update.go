@@ -117,7 +117,7 @@ func (m *AgentsMethods) handleUpdate(ctx context.Context, client *gateway.Client
 			updates["memory_config"] = config.NormalizeMemoryConfigJSON(params.MemoryConfig)
 		}
 		if len(params.CompactionConfig) > 0 {
-			updates["compaction_config"] = []byte(params.CompactionConfig)
+			updates["compaction_config"] = config.NormalizeCompactionConfigJSON(params.CompactionConfig)
 		}
 		if len(params.ContextPruning) > 0 {
 			updates["context_pruning"] = config.NormalizeContextPruningJSON(params.ContextPruning)

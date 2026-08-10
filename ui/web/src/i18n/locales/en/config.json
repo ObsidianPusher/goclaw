@@ -102,6 +102,7 @@
   "agents.pruning.mode": "Mode",
   "agents.pruning.keepLastAssistants": "Keep Last Assistants",
   "agents.pruning.keepLastAssistantsTip": "Number of recent assistant turns to always preserve during pruning.",
+  "agents.contextControlManagedBySystem": "Context message compaction and pruning are now managed globally in System Settings. This page no longer provides a separate entry point.",
 
   "agents.sandbox.title": "Sandbox",
   "agents.sandbox.desc": "Docker sandbox for code execution",

@@ -78,6 +78,11 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 			set(key, fmt.Sprintf("%d", val))
 		}
 	}
+	setFloat := func(key string, val float64) {
+		if val != 0 {
+			set(key, config.FormatSystemConfigFloat(val))
+		}
+	}
 	setBool := func(key string, val *bool) {
 		if val != nil {
 			set(key, fmt.Sprintf("%t", *val))
@@ -139,6 +144,36 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 		setInt("compaction.max_tokens", pc.MaxTokens)
 		set("compaction.provider", pc.Provider)
 		set("compaction.model", pc.Model)
+	}
+
+	// Agent session context compaction/pruning
+	if cc := cfg.Agents.Defaults.Compaction; cc != nil {
+		setInt("agent.compaction.reserve_tokens_floor", cc.ReserveTokensFloor)
+		setFloat("agent.compaction.max_history_share", cc.MaxHistoryShare)
+		setInt("agent.compaction.keep_last_messages", cc.KeepLastMessages)
+		if cc.MemoryFlush != nil {
+			setBool("agent.compaction.memory_flush_enabled", cc.MemoryFlush.Enabled)
+			setInt("agent.compaction.memory_flush_soft_threshold_tokens", cc.MemoryFlush.SoftThresholdTokens)
+			set("agent.compaction.memory_flush_prompt", cc.MemoryFlush.Prompt)
+			set("agent.compaction.memory_flush_system_prompt", cc.MemoryFlush.SystemPrompt)
+		}
+	}
+	if cp := cfg.Agents.Defaults.ContextPruning; cp != nil {
+		set("agent.context_pruning.mode", cp.Mode)
+		set("agent.context_pruning.ttl", cp.TTL)
+		setInt("agent.context_pruning.keep_last_assistants", cp.KeepLastAssistants)
+		setFloat("agent.context_pruning.soft_trim_ratio", cp.SoftTrimRatio)
+		setFloat("agent.context_pruning.hard_clear_ratio", cp.HardClearRatio)
+		setInt("agent.context_pruning.min_prunable_tool_chars", cp.MinPrunableToolChars)
+		if cp.SoftTrim != nil {
+			setInt("agent.context_pruning.soft_trim_max_chars", cp.SoftTrim.MaxChars)
+			setInt("agent.context_pruning.soft_trim_head_chars", cp.SoftTrim.HeadChars)
+			setInt("agent.context_pruning.soft_trim_tail_chars", cp.SoftTrim.TailChars)
+		}
+		if cp.HardClear != nil {
+			setBool("agent.context_pruning.hard_clear_enabled", cp.HardClear.Enabled)
+			set("agent.context_pruning.hard_clear_placeholder", cp.HardClear.Placeholder)
+		}
 	}
 
 	// Allowed paths (tenant-scoped filesystem access beyond workspace)

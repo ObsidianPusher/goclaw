@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { InfoLabel } from "@/components/shared/info-label";
 import { ProviderModelSelect } from "@/components/shared/provider-model-select";
 import { SubSection, Field } from "./ai-defaults-form-controls";
@@ -66,8 +65,6 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
   if (!data) return null;
 
   const memory = defaults.memory ?? {};
-  const compaction = defaults.compaction ?? {};
-  const pruning = defaults.contextPruning ?? {};
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -184,38 +181,9 @@ export function AiDefaultsSection({ data, onSave, saving }: Props) {
           </div>
         </SubSection>
 
-        <SubSection
-          title={t("agents.compaction.title")}
-          desc={t("agents.compaction.desc")}
-          open={openSubs.has("compaction")}
-          onToggle={() => toggleSub("compaction")}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={t("agents.compaction.reserveTokensFloor")} tip={t("agents.compaction.reserveTokensFloorTip")} type="number" value={compaction.reserveTokensFloor} onChange={(v) => updateNested("compaction", { reserveTokensFloor: Number(v) })} placeholder="20000" />
-            <Field label={t("agents.compaction.maxHistoryShare")} tip={t("agents.compaction.maxHistoryShareTip")} type="number" step="0.05" value={compaction.maxHistoryShare} onChange={(v) => updateNested("compaction", { maxHistoryShare: Number(v) })} placeholder="0.75" />
-          </div>
-        </SubSection>
-
-        <SubSection
-          title={t("agents.pruning.title")}
-          desc={t("agents.pruning.desc")}
-          open={openSubs.has("pruning")}
-          onToggle={() => toggleSub("pruning")}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label>{t("agents.pruning.mode")}</Label>
-              <Select value={pruning.mode ?? "auto"} onValueChange={(v) => updateNested("contextPruning", { mode: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="off">Off</SelectItem>
-                  <SelectItem value="cache-ttl">Cache TTL</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Field label={t("agents.pruning.keepLastAssistants")} tip={t("agents.pruning.keepLastAssistantsTip")} type="number" value={pruning.keepLastAssistants} onChange={(v) => updateNested("contextPruning", { keepLastAssistants: Number(v) })} placeholder="3" />
-          </div>
-        </SubSection>
+        <div className="rounded-lg border border-dashed border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          {t("agents.contextControlManagedBySystem", "Context compaction and pruning are managed globally in System Settings. Agent defaults no longer provide a separate entry point.")}
+        </div>
 
         {dirty && (
           <div className="flex justify-end pt-2">

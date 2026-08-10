@@ -21,7 +21,7 @@ function makeAgent(): AgentData {
 }
 
 describe("buildAdvancedUpdatePayload", () => {
-  it("forces context_pruning.mode=cache-ttl when pruning is enabled from an off state", () => {
+  it("does not persist per-agent compaction or pruning overrides", () => {
     const updates = buildAdvancedUpdatePayload({
       agent: makeAgent(),
       currentProvider: undefined,
@@ -35,11 +35,9 @@ describe("buildAdvancedUpdatePayload", () => {
       thinkingLevel: "off",
       chatgptRouting: {},
       wsSharing: {},
-      comp: {},
-      pruneEnabled: true,
-      prune: { mode: "off", ttl: "5m" },
     });
 
-    expect(updates.context_pruning).toEqual({ mode: "cache-ttl", ttl: "5m" });
+    expect(updates.compaction_config).toBeNull();
+    expect(updates.context_pruning).toBeNull();
   });
 });

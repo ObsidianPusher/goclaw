@@ -133,6 +133,19 @@ type ResolverDeps struct {
 	OnTextUploaded func(ctx context.Context, path, content string)
 }
 
+func resolveGlobalContextSettings(ctx context.Context, deps ResolverDeps) (*config.CompactionConfig, *config.ContextPruningConfig) {
+	compactionCfg := deps.CompactionCfg
+	contextPruningCfg := deps.ContextPruningCfg
+	if deps.SystemConfigs == nil {
+		return compactionCfg, contextPruningCfg
+	}
+	sysConfigs, err := deps.SystemConfigs.List(ctx)
+	if err != nil || len(sysConfigs) == 0 {
+		return compactionCfg, contextPruningCfg
+	}
+	return config.ResolveAgentContextSystemConfigs(compactionCfg, contextPruningCfg, sysConfigs)
+}
+
 // NewManagedResolver creates a ResolverFunc that builds Loops from DB agent data.
 // Agents are defined in Postgres, not config.json.
 func NewManagedResolver(deps ResolverDeps) ResolverFunc {
@@ -237,15 +250,8 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 			maxIter = config.DefaultMaxIterations
 		}
 
-		// Per-agent config overrides (fallback to global defaults from config.json)
-		compactionCfg := deps.CompactionCfg
-		if c := ag.ParseCompactionConfig(); c != nil {
-			compactionCfg = c
-		}
-		contextPruningCfg := deps.ContextPruningCfg
-		if c := ag.ParseContextPruning(); c != nil {
-			contextPruningCfg = c
-		}
+		// Context compaction/pruning are globally managed via system settings.
+		compactionCfg, contextPruningCfg := resolveGlobalContextSettings(ctx, deps)
 		// Resolve tenant slug once for workspace + dataDir scoping.
 		var tenantSlug string
 		if ag.TenantID != store.MasterTenantID && ag.TenantID != uuid.Nil {

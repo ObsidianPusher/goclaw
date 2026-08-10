@@ -1,8 +1,6 @@
 import type {
   AgentData,
   ChatGPTOAuthRoutingConfig,
-  CompactionConfig,
-  ContextPruningConfig,
   ReasoningOverrideMode,
   WorkspaceSharingConfig,
 } from "@/types/agent";
@@ -21,23 +19,6 @@ import type { ProviderData } from "@/pages/providers/hooks/use-providers";
 
 const SIMPLE_REASONING_LEVELS = new Set(["off", "low", "medium", "high"]);
 
-function hasContextPruningOverrides(cfg: ContextPruningConfig | null | undefined): boolean {
-  if (!cfg) return false;
-  return cfg.ttl != null ||
-    cfg.keepLastAssistants != null ||
-    cfg.softTrimRatio != null ||
-    cfg.hardClearRatio != null ||
-    cfg.minPrunableToolChars != null ||
-    cfg.softTrim != null ||
-    cfg.hardClear != null;
-}
-
-function isContextPruningEnabled(cfg: ContextPruningConfig | null | undefined): boolean {
-  if (!cfg) return false;
-  if (cfg.mode === "off") return false;
-  return cfg.mode === "cache-ttl" || hasContextPruningOverrides(cfg);
-}
-
 export interface AdvancedDialogState {
   reasoningMode: ReasoningOverrideMode;
   thinkingLevel: string;
@@ -46,9 +27,6 @@ export interface AdvancedDialogState {
   reasoningExpert: boolean;
   chatgptRouting: ChatGPTOAuthRoutingConfig;
   wsSharing: WorkspaceSharingConfig;
-  comp: CompactionConfig;
-  pruneEnabled: boolean;
-  prune: ContextPruningConfig;
 }
 
 export function deriveState(
@@ -110,9 +88,6 @@ export function deriveState(
       (agent.other_config as Record<string, unknown> | null)?.workspace_sharing ??
       {}
     ) as WorkspaceSharingConfig,
-    comp: agent.compaction_config ?? {},
-    pruneEnabled: isContextPruningEnabled(agent.context_pruning),
-    prune: agent.context_pruning ?? {},
   };
 }
 
@@ -129,9 +104,6 @@ export interface BuildAdvancedUpdatePayloadParams {
   thinkingLevel: string;
   chatgptRouting: ChatGPTOAuthRoutingConfig;
   wsSharing: WorkspaceSharingConfig;
-  comp: CompactionConfig;
-  pruneEnabled: boolean;
-  prune: ContextPruningConfig;
 }
 
 export function buildAdvancedUpdatePayload(
@@ -141,7 +113,6 @@ export function buildAdvancedUpdatePayload(
     agent, currentProvider, providersLoading, providerModelsLoading,
     expertReasoningAvailable, reasoningMode, reasoningEffort, reasoningExpert,
     reasoningFallback, thinkingLevel, chatgptRouting, wsSharing,
-    comp, pruneEnabled, prune,
   } = params;
 
   const routingPayload = buildAgentOtherConfigWithChatGPTOAuthRouting(
@@ -154,10 +125,8 @@ export function buildAdvancedUpdatePayload(
     !currentProvider || providersLoading || providerModelsLoading;
 
   const updates: Record<string, unknown> = {
-    compaction_config: comp,
-    context_pruning: pruneEnabled
-      ? { ...prune, mode: "cache-ttl" }
-      : { mode: "off" },
+    compaction_config: null,
+    context_pruning: null,
     ...routingPayload,
   };
 

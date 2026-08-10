@@ -28,6 +28,11 @@ import { useHttp } from "@/hooks/use-ws";
 import { toast } from "@/stores/use-toast-store";
 import { DEFAULTS, parseBool, type InitState } from "./system-settings-constants";
 import { SystemSettingsCompactionCard } from "./system-settings-compaction-card";
+import { SystemSettingsSessionContextCard } from "./system-settings-session-context-card";
+import {
+  buildSessionContextSystemConfigUpdates,
+  shareToPercentString,
+} from "./system-settings-session-context-utils";
 
 interface SystemSettingsModalProps {
   open: boolean;
@@ -64,6 +69,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
   const [compThreshold, setCompThreshold] = useState("");
   const [compKeepRecent, setCompKeepRecent] = useState("");
   const [compMaxTokens, setCompMaxTokens] = useState("");
+  const [sessionContext, setSessionContext] = useState(DEFAULTS.sessionContext);
 
   // Knowledge Graph
   const [kgAutoExtract, setKgAutoExtract] = useState(false);
@@ -93,6 +99,24 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       compThreshold: configs["compaction.threshold"] ?? "",
       compKeepRecent: configs["compaction.keep_recent"] ?? "",
       compMaxTokens: configs["compaction.max_tokens"] ?? "",
+      sessionContext: {
+        compactionMaxHistorySharePct: shareToPercentString(configs["agent.compaction.max_history_share"]),
+        compactionReserveTokensFloor: configs["agent.compaction.reserve_tokens_floor"] ?? "",
+        compactionKeepLastMessages: configs["agent.compaction.keep_last_messages"] ?? "",
+        compactionMemoryFlushEnabled: parseBool(configs["agent.compaction.memory_flush_enabled"], true),
+        compactionMemoryFlushSoftThresholdTokens: configs["agent.compaction.memory_flush_soft_threshold_tokens"] ?? "",
+        pruningEnabled: (configs["agent.context_pruning.mode"] ?? "off") === "cache-ttl",
+        pruningTtl: configs["agent.context_pruning.ttl"] ?? "",
+        pruningKeepLastAssistants: configs["agent.context_pruning.keep_last_assistants"] ?? "",
+        pruningSoftTrimRatioPct: shareToPercentString(configs["agent.context_pruning.soft_trim_ratio"]),
+        pruningHardClearRatioPct: shareToPercentString(configs["agent.context_pruning.hard_clear_ratio"]),
+        pruningMinPrunableToolChars: configs["agent.context_pruning.min_prunable_tool_chars"] ?? "",
+        pruningSoftTrimMaxChars: configs["agent.context_pruning.soft_trim_max_chars"] ?? "",
+        pruningSoftTrimHeadChars: configs["agent.context_pruning.soft_trim_head_chars"] ?? "",
+        pruningSoftTrimTailChars: configs["agent.context_pruning.soft_trim_tail_chars"] ?? "",
+        pruningHardClearEnabled: parseBool(configs["agent.context_pruning.hard_clear_enabled"], true),
+        pruningHardClearPlaceholder: configs["agent.context_pruning.hard_clear_placeholder"] ?? "",
+      },
       kgAutoExtract: !!kgSettings?.extract_on_memory_write,
       kgLegacyProvider: kgSettings?.extraction_provider ?? "",
       kgLegacyModel: kgSettings?.extraction_model ?? "",
@@ -110,6 +134,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
     setCompThreshold(s.compThreshold);
     setCompKeepRecent(s.compKeepRecent);
     setCompMaxTokens(s.compMaxTokens);
+    setSessionContext(s.sessionContext);
     setKgAutoExtract(s.kgAutoExtract);
     setKgLegacyProvider(s.kgLegacyProvider);
     setKgLegacyModel(s.kgLegacyModel);
@@ -144,6 +169,10 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       if (compThreshold !== init.compThreshold) updates["compaction.threshold"] = compThreshold;
       if (compKeepRecent !== init.compKeepRecent) updates["compaction.keep_recent"] = compKeepRecent;
       if (compMaxTokens !== init.compMaxTokens) updates["compaction.max_tokens"] = compMaxTokens;
+      Object.assign(
+        updates,
+        buildSessionContextSystemConfigUpdates(init.sessionContext, sessionContext),
+      );
 
       for (const [key, value] of Object.entries(updates)) {
         await http.put(`/v1/system-configs/${key}`, { value });
@@ -349,6 +378,10 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
               setCompKeepRecent={setCompKeepRecent}
               compMaxTokens={compMaxTokens}
               setCompMaxTokens={setCompMaxTokens}
+            />
+            <SystemSettingsSessionContextCard
+              value={sessionContext}
+              onChange={setSessionContext}
             />
           </div>
         )}

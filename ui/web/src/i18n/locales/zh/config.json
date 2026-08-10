@@ -102,6 +102,7 @@
   "agents.pruning.mode": "模式",
   "agents.pruning.keepLastAssistants": "保留最后的助手轮次",
   "agents.pruning.keepLastAssistantsTip": "裁剪期间始终保留的最近助手轮次数量。",
+  "agents.contextControlManagedBySystem": "上下文消息压缩与裁剪已统一迁移到系统设置中全局管理，这里不再提供单独入口。",
 
   "agents.sandbox.title": "沙箱",
   "agents.sandbox.desc": "用于代码执行的 Docker 沙箱",

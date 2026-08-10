@@ -141,7 +141,7 @@ func (m *AgentsMethods) handleCreate(ctx context.Context, client *gateway.Client
 			ToolsConfig:         params.ToolsConfig,
 			SubagentsConfig:     params.SubagentsConfig,
 			MemoryConfig:        config.NormalizeMemoryConfigJSON(params.MemoryConfig),
-			CompactionConfig:    params.CompactionConfig,
+			CompactionConfig:    config.NormalizeCompactionConfigJSON(params.CompactionConfig),
 			ContextPruning:      config.NormalizeContextPruningJSON(params.ContextPruning),
 			OtherConfig:         params.OtherConfig,
 			Emoji:               params.Emoji,
