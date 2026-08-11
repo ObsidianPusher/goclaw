@@ -38,8 +38,6 @@ export interface ProviderReasoningDefaults {
   fallback?: "downgrade" | "provider_default" | "off";
 }
 
-export type ProviderWireAPI = "chat_completions" | "responses";
-
 export interface ProviderModelsResponse {
   models: ModelInfo[];
   reasoning_defaults?: ProviderReasoningDefaults;
@@ -134,10 +132,6 @@ export function getProviderReasoningDefaults(
   return { effort, fallback };
 }
 
-export function getProviderWireAPI(settings?: Record<string, unknown>): ProviderWireAPI {
-  return settings?.wire_api === "responses" ? "responses" : "chat_completions";
-}
-
 export function getChatGPTOAuthProviderRouting(
   settings?: Record<string, unknown>,
 ): NormalizedChatGPTOAuthProviderRouting | null {
@@ -190,17 +184,5 @@ export function buildProviderSettingsWithReasoningDefaults(
     };
   }
 
-  return next;
-}
-
-export function buildProviderSettingsWithWireAPI(
-  settings: Record<string, unknown> | undefined,
-  wireAPI: ProviderWireAPI,
-): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...(settings ?? {}) };
-  delete next.wire_api;
-  if (wireAPI === "responses") {
-    next.wire_api = "responses";
-  }
   return next;
 }

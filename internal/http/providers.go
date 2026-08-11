@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -232,8 +233,8 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel).
 			WithProviderType(store.ProviderNovita))
 	default:
-		if wire := store.ParseProviderWireSettings(p.Settings); wire != nil && wire.WireAPI == store.ProviderWireAPIResponses {
-			h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, apiBase, ""))
+		if p.ProviderType == store.ProviderOpenAICompat {
+			h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, apiBase, "gpt-4o"))
 			return
 		}
 		prov := providers.NewOpenAIProvider(p.Name, p.APIKey, apiBase, "")
@@ -269,6 +270,9 @@ func normalizeProviderForWrite(p *store.LLMProviderData) {
 		return
 	}
 	normalizeOllamaAPIBase(p)
+	if p.ProviderType == store.ProviderOpenAICompat {
+		p.Settings = store.StripProviderWireSettings(p.Settings)
+	}
 }
 
 func validateProviderEmbeddingSettings(p *store.LLMProviderData) error {
@@ -557,6 +561,10 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 	if err := validateChatGPTOAuthProviderCandidate(r.Context(), h.store, id, &candidate); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
+	}
+
+	if !bytes.Equal(currentProvider.Settings, candidate.Settings) {
+		updates["settings"] = candidate.Settings
 	}
 
 	// Track old name before update for registry cleanup

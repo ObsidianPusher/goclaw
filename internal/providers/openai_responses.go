@@ -94,7 +94,7 @@ func (p *OpenAIResponsesProvider) ChatStream(ctx context.Context, req ChatReques
 			defer resp.Body.Close()
 			result, err := parseOpenAIResponsesJSON(resp.Body)
 			if err != nil {
-				return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events and the body was not valid JSON; check api_base and wire_api", p.name))
+				return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events and the body was not valid JSON; check api_base", p.name))
 			}
 			if stripThinking {
 				result.Thinking = ""
@@ -144,7 +144,7 @@ func (p *OpenAIResponsesProvider) ChatStream(ctx context.Context, req ChatReques
 					return fallback, nil
 				}
 			}
-			return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events; check api_base and wire_api", p.name))
+			return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events; check api_base", p.name))
 		}
 
 		imageState.appendToResponse(result)
@@ -264,16 +264,22 @@ func (p *OpenAIResponsesProvider) buildRequestBody(req ChatRequest, stream bool)
 func buildOpenAIResponsesMessageInput(m Message) map[string]any {
 	parts := make([]map[string]any, 0, len(m.Images)+1)
 	if m.Content != "" {
+		partType := "input_text"
+		if m.Role == "assistant" {
+			partType = "output_text"
+		}
 		parts = append(parts, map[string]any{
-			"type": "input_text",
+			"type": partType,
 			"text": m.Content,
 		})
 	}
-	for _, img := range m.Images {
+	if m.Role == "user" {
+		for _, img := range m.Images {
 		parts = append(parts, map[string]any{
 			"type":      "input_image",
 			"image_url": fmt.Sprintf("data:%s;base64,%s", img.MimeType, img.Data),
 		})
+		}
 	}
 	if len(parts) == 0 {
 		return nil

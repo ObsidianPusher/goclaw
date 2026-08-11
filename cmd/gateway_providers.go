@@ -36,9 +36,7 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 	}
 
 	if cfg.Providers.OpenAI.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("openai", cfg.Providers.OpenAI.APIKey, cfg.Providers.OpenAI.APIBase, "gpt-4o").
-			WithProviderType(store.ProviderOpenAICompat).
-			WithRegistry(modelReg))
+		registry.Register(providers.NewOpenAIResponsesProvider("openai", cfg.Providers.OpenAI.APIKey, cfg.Providers.OpenAI.APIBase, "gpt-4o"))
 		slog.Info("registered provider", "name", "openai")
 	}
 }
@@ -140,10 +138,7 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 				providers.WithAnthropicBaseURL(p.APIBase),
 				providers.WithAnthropicRegistry(modelReg)))
 		default:
-			prov := providers.NewOpenAIProvider(p.Name, p.APIKey, p.APIBase, "")
-			prov.WithProviderType(store.ProviderOpenAICompat)
-			prov.WithRegistry(modelReg)
-			registry.RegisterForTenant(p.TenantID, prov)
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, p.APIBase, "gpt-4o"))
 		}
 		slog.Info("registered provider from DB", "name", p.Name)
 	}

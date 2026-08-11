@@ -4,13 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { getProviderTypeInfo } from "@/constants/providers";
 import type { ProviderCreateFormData } from "@/schemas/provider.schema";
 
@@ -59,28 +52,6 @@ export function ProviderStandardFormFields({
           className="text-base md:text-sm"
         />
       </div>
-
-      {providerType === "openai_compat" && (
-        <div className="space-y-2">
-          <Label>{t("form.wireApi")}</Label>
-          <Controller
-            control={control}
-            name="wireApi"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger className="text-base md:text-sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="chat_completions">{t("form.wireApiChatCompletions")}</SelectItem>
-                  <SelectItem value="responses">{t("form.wireApiResponses")}</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
-          />
-          <p className="text-xs text-muted-foreground">{t("form.wireApiHint")}</p>
-        </div>
-      )}
 
       <div className="flex items-center justify-between">
         <Label htmlFor="enabled">{t("form.enabled")}</Label>

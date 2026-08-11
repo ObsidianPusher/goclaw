@@ -78,7 +78,7 @@
       "go": "Go"
     },
     "comments": {
-      "chat": "Chat with an agent (OpenAI-compatible)",
+      "responses": "Call the Responses API",
       "listAgents": "List agents",
       "listSessions": "List sessions"
     }

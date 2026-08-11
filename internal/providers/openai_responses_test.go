@@ -89,7 +89,7 @@ func TestOpenAIResponsesProviderBuildRequestBodyNormalizesReasoningAndAssistantC
 	switch content := assistant["content"].(type) {
 	case []any:
 		if len(content) != 1 {
-			t.Fatalf("assistant content = %#v, want 1 input_text part", assistant["content"])
+			t.Fatalf("assistant content = %#v, want 1 output_text part", assistant["content"])
 		}
 		var ok bool
 		part, ok = content[0].(map[string]any)
@@ -98,14 +98,51 @@ func TestOpenAIResponsesProviderBuildRequestBodyNormalizesReasoningAndAssistantC
 		}
 	case []map[string]any:
 		if len(content) != 1 {
-			t.Fatalf("assistant content = %#v, want 1 input_text part", assistant["content"])
+			t.Fatalf("assistant content = %#v, want 1 output_text part", assistant["content"])
 		}
 		part = content[0]
 	default:
 		t.Fatalf("assistant content = %T, want slice", assistant["content"])
 	}
-	if got := part["type"]; got != "input_text" {
-		t.Fatalf("assistant content type = %v, want input_text", got)
+	if got := part["type"]; got != "output_text" {
+		t.Fatalf("assistant content type = %v, want output_text", got)
+	}
+}
+
+func TestOpenAIResponsesProviderBuildRequestBodyIgnoresAssistantImages(t *testing.T) {
+	p := NewOpenAIResponsesProvider("api2cn", "key", "https://api.api2cn.com", "gpt-5.4")
+
+	body := p.buildRequestBody(ChatRequest{
+		Model: "gpt-5.4",
+		Messages: []Message{
+			{
+				Role: "assistant",
+				Content: "previous answer",
+				Images: []ImageContent{{MimeType: "image/png", Data: "abc=="}},
+			},
+			{Role: "user", Content: "next question"},
+		},
+	}, false)
+
+	input, ok := body["input"].([]any)
+	if !ok {
+		t.Fatalf("input = %T, want []any", body["input"])
+	}
+	if len(input) == 0 {
+		t.Fatal("input is empty")
+	}
+	msg, ok := input[0].(map[string]any)
+	if !ok {
+		t.Fatalf("input[0] = %T, want map", input[0])
+	}
+	content, ok := msg["content"].([]map[string]any)
+	if !ok {
+		t.Fatalf("assistant content = %T, want []map[string]any", msg["content"])
+	}
+	for _, part := range content {
+		if part["type"] == "input_image" {
+			t.Fatalf("assistant message must not include input_image parts: %#v", content)
+		}
 	}
 }
 

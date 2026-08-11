@@ -41,7 +41,8 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 	// Convert messages to proper OpenAI wire format.
 	// This is necessary because our internal Message/ToolCall structs don't match
 	// the OpenAI API format (tool_calls need type+function wrapper, arguments as JSON string).
-	// Also omits empty content on assistant messages with tool_calls (Gemini compatibility).
+	// Uses explicit null for assistant messages with tool_calls and no text content,
+	// which matches the standard third-party OpenAI request shape.
 	msgs := make([]map[string]any, 0, len(inputMessages))
 	for _, m := range inputMessages {
 		role := m.Role
@@ -60,8 +61,10 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 			msg["reasoning_content"] = m.Thinking
 		}
 
-		// Include content; omit empty content for assistant messages with tool_calls
-		// (Gemini rejects empty content → "must include at least one parts field").
+		// Include content; assistant messages with tool_calls use explicit null
+		// when no natural-language content is present. This matches the standard
+		// third-party OpenAI wire format and keeps compatibility with upstream
+		// chat/completions validators.
 		if m.Role == "user" && len(m.Images) > 0 {
 			var parts []map[string]any
 			// Text before images — Together / Qwen vision examples use this order; OpenAI accepts both.
@@ -80,8 +83,12 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 				})
 			}
 			msg["content"] = parts
-		} else if m.Content != "" || len(m.ToolCalls) == 0 {
+		} else if m.Content != "" {
 			msg["content"] = m.Content
+		} else if len(m.ToolCalls) == 0 {
+			msg["content"] = ""
+		} else {
+			msg["content"] = nil
 		}
 
 		// Convert tool_calls to OpenAI wire format:
@@ -89,7 +96,7 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 		if len(m.ToolCalls) > 0 {
 			toolCalls := make([]map[string]any, len(m.ToolCalls))
 			for i, tc := range m.ToolCalls {
-				argsJSON, _ := json.Marshal(tc.Arguments)
+				argsJSON := encodeToolCallArguments(tc.Arguments)
 				fn := map[string]any{
 					"name":      tc.Name,
 					"arguments": string(argsJSON),
@@ -151,8 +158,9 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 		body["tool_choice"] = "auto"
 	}
 
-	// Together returns HTTP 400 on some requests when stream_options is present.
-	if stream && !p.isTogetherEndpoint() {
+	// `stream_options` is not a universal OpenAI-compatible field; many proxies
+	// reject it. Only native OpenAI endpoints get it.
+	if stream && isOpenAINativeEndpoint(p.apiBase) {
 		body["stream_options"] = map[string]any{
 			"include_usage": true,
 		}
@@ -238,6 +246,18 @@ func buildToolNameIndex(msgs []Message) map[string]string {
 		}
 	}
 	return idx
+}
+
+func encodeToolCallArguments(args map[string]any) []byte {
+	if args == nil {
+		return []byte("{}")
+	}
+	data, err := json.Marshal(args)
+	if err != nil {
+		slog.Warn("openai: failed to marshal tool call arguments, falling back to empty object", "error", err)
+		return []byte("{}")
+	}
+	return data
 }
 
 // isGeminiRoute returns true when this OpenAI-compat request targets Gemini,

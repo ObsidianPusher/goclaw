@@ -2,35 +2,24 @@ package store
 
 import "encoding/json"
 
-const (
-	ProviderWireAPIChatCompletions = "chat_completions"
-	ProviderWireAPIResponses       = "responses"
-)
-
-// ProviderWireSettings holds transport-level provider settings stored in
-// provider.settings. These settings are intentionally generic so an
-// openai_compat provider can opt into a different OpenAI wire protocol
-// without introducing a new provider_type.
-type ProviderWireSettings struct {
-	WireAPI string `json:"wire_api,omitempty" db:"-"`
-}
-
-// ParseProviderWireSettings extracts transport settings from provider.settings.
-// Returns nil when no supported wire settings are configured.
-func ParseProviderWireSettings(settings json.RawMessage) *ProviderWireSettings {
+// StripProviderWireSettings removes deprecated wire API settings from provider
+// settings JSON. Unknown payloads are returned unchanged so other settings are
+// preserved.
+func StripProviderWireSettings(settings json.RawMessage) json.RawMessage {
 	if len(settings) == 0 {
 		return nil
 	}
-	var raw ProviderWireSettings
+	var raw map[string]any
 	if json.Unmarshal(settings, &raw) != nil {
+		return settings
+	}
+	delete(raw, "wire_api")
+	if len(raw) == 0 {
 		return nil
 	}
-	switch raw.WireAPI {
-	case ProviderWireAPIResponses:
-		return &ProviderWireSettings{WireAPI: ProviderWireAPIResponses}
-	case "", ProviderWireAPIChatCompletions:
-		return nil
-	default:
-		return nil
+	cleaned, err := json.Marshal(raw)
+	if err != nil {
+		return settings
 	}
+	return cleaned
 }

@@ -169,13 +169,13 @@ export function ApiKeyCodeDialog({ open, onOpenChange }: Props) {
 // --- snippet builders ---
 
 function buildCurl(baseUrl: string, key: string, t: (k: string) => string): string {
-  return `# ${t("codeDialog.comments.chat")}
-curl -X POST ${baseUrl}/v1/chat/completions \\
+  return `# ${t("codeDialog.comments.responses")}
+curl -X POST ${baseUrl}/v1/responses \\
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "agent": "your-agent-key",
-    "messages": [{"role": "user", "content": "Hello!"}]
+    "input": "Hello!"
   }'
 
 # ${t("codeDialog.comments.listAgents")}
@@ -191,8 +191,8 @@ function buildTypescript(baseUrl: string, key: string, t: (k: string) => string)
   return `const BASE_URL = "${baseUrl}";
 const API_KEY = "${key}";
 
-// ${t("codeDialog.comments.chat")}
-const res = await fetch(\`\${BASE_URL}/v1/chat/completions\`, {
+// ${t("codeDialog.comments.responses")}
+const res = await fetch(\`\${BASE_URL}/v1/responses\`, {
   method: "POST",
   headers: {
     "Authorization": \`Bearer \${API_KEY}\`,
@@ -200,12 +200,12 @@ const res = await fetch(\`\${BASE_URL}/v1/chat/completions\`, {
   },
   body: JSON.stringify({
     agent: "your-agent-key",
-    messages: [{ role: "user", content: "Hello!" }],
+    input: "Hello!",
   }),
 });
 
 const data = await res.json();
-console.log(data.choices[0].message.content);
+console.log(data.output?.[0]?.content?.[0]?.text);
 
 // ${t("codeDialog.comments.listAgents")}
 const agents = await fetch(\`\${BASE_URL}/v1/agents\`, {
@@ -228,16 +228,14 @@ func main() {
 \tbaseURL := "${baseUrl}"
 \tapiKey := "${key}"
 
-\t// ${t("codeDialog.comments.chat")}
+\t// ${t("codeDialog.comments.responses")}
 \tbody, _ := json.Marshal(map[string]any{
-\t\t"agent":    "your-agent-key",
-\t\t"messages": []map[string]string{
-\t\t\t{"role": "user", "content": "Hello!"},
-\t\t},
+\t\t"agent": "your-agent-key",
+\t\t"input": "Hello!",
 \t})
 
 \treq, _ := http.NewRequest("POST",
-\t\tbaseURL+"/v1/chat/completions",
+\t\tbaseURL+"/v1/responses",
 \t\tbytes.NewReader(body))
 \treq.Header.Set("Authorization", "Bearer "+apiKey)
 \treq.Header.Set("Content-Type", "application/json")

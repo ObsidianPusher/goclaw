@@ -93,6 +93,31 @@ func TestProvidersHandlerRegisterInMemoryAnthropicUsesModelRegistry(t *testing.T
 	}
 }
 
+func TestProvidersHandlerRegisterInMemoryOpenAICompatUsesResponsesProvider(t *testing.T) {
+	providerReg := providers.NewRegistry(nil)
+	handler := NewProvidersHandler(newMockProviderStore(), newMockSecretsStore(), providerReg, "")
+
+	provider := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		TenantID:     uuid.New(),
+		Name:         "openai-main",
+		ProviderType: store.ProviderOpenAICompat,
+		APIBase:      "https://api.openai.com/v1",
+		APIKey:       "sk-test",
+		Enabled:      true,
+	}
+
+	handler.registerInMemory(provider)
+
+	got, err := providerReg.GetForTenant(provider.TenantID, provider.Name)
+	if err != nil {
+		t.Fatalf("GetForTenant() error = %v", err)
+	}
+	if _, ok := got.(*providers.OpenAIResponsesProvider); !ok {
+		t.Fatalf("registered provider type = %T, want *providers.OpenAIResponsesProvider", got)
+	}
+}
+
 // writeFakeClaudeBinary creates an executable stub in a temp dir so exec.LookPath resolves it.
 // Returns the absolute path suitable for use as APIBase on a Claude CLI provider record.
 func setupProvidersAdminToken(t *testing.T) string {
@@ -186,6 +211,41 @@ func TestProvidersHandlerCreateAllows1536EmbeddingDimensions(t *testing.T) {
 	}
 	if len(providerStore.providers) != 1 {
 		t.Fatalf("provider count = %d, want 1", len(providerStore.providers))
+	}
+}
+
+func TestProvidersHandlerCreateStripsLegacyWireAPI(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{
+		"name": "openai-clean",
+		"provider_type": "openai_compat",
+		"api_base": "https://api.openai.com/v1",
+		"api_key": "token",
+		"enabled": true,
+		"settings": {
+			"wire_api": "chat_completions"
+		}
+	}`
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/providers", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusCreated, w.Body.String())
+	}
+	stored := providerStore.providers["openai-clean"]
+	if stored == nil {
+		t.Fatal("provider not stored")
+	}
+	if stored.Settings != nil {
+		t.Fatalf("settings = %s, want nil after stripping legacy wire_api", stored.Settings)
 	}
 }
 
@@ -356,6 +416,58 @@ func TestProvidersHandlerUpdateRejectsInvalidProviderType(t *testing.T) {
 	}
 	if got, want := current.ProviderType, store.ProviderOpenAICompat; got != want {
 		t.Fatalf("provider_type = %q, want %q", got, want)
+	}
+}
+
+func TestProvidersHandlerUpdateStripsLegacyWireAPI(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	providerStore := newMockProviderStore()
+	provider := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		Name:         "openai-updated",
+		ProviderType: store.ProviderOpenAICompat,
+		APIBase:      "https://api.openai.com/v1",
+		APIKey:       "token",
+		Enabled:      true,
+		Settings:     json.RawMessage(`{"wire_api":"chat_completions","embedding":{"enabled":true,"model":"text-embedding-3-small","dimensions":1536}}`),
+	}
+	if err := providerStore.CreateProvider(context.Background(), provider); err != nil {
+		t.Fatalf("CreateProvider() error = %v", err)
+	}
+
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	body := `{
+		"settings": {
+			"wire_api": "responses",
+			"embedding": {
+				"enabled": true,
+				"model": "text-embedding-3-small",
+				"dimensions": 1536
+			}
+		}
+	}`
+
+	req := httptest.NewRequest(http.MethodPut, "/v1/providers/"+provider.ID.String(), bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status code = %d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
+	}
+	current, err := providerStore.GetProvider(context.Background(), provider.ID)
+	if err != nil {
+		t.Fatalf("GetProvider() error = %v", err)
+	}
+	if bytes.Contains(current.Settings, []byte("wire_api")) {
+		t.Fatalf("settings = %s, want wire_api stripped", current.Settings)
+	}
+	embedding := store.ParseEmbeddingSettings(current.Settings)
+	if embedding == nil || !embedding.Enabled || embedding.Model != "text-embedding-3-small" || embedding.Dimensions != 1536 {
+		t.Fatalf("embedding = %+v, want preserved settings", embedding)
 	}
 }
 

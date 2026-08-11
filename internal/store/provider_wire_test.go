@@ -5,33 +5,29 @@ import (
 	"testing"
 )
 
-func TestParseProviderWireSettings(t *testing.T) {
+func TestStripProviderWireSettings(t *testing.T) {
 	tests := []struct {
 		name     string
 		settings json.RawMessage
-		wantNil  bool
-		wantWire string
+		want     string
 	}{
-		{"empty", nil, true, ""},
-		{"chat default", json.RawMessage(`{"wire_api":"chat_completions"}`), true, ""},
-		{"responses", json.RawMessage(`{"wire_api":"responses"}`), false, ProviderWireAPIResponses},
-		{"unknown", json.RawMessage(`{"wire_api":"weird"}`), true, ""},
+		{"empty", nil, ""},
+		{"wire only", json.RawMessage(`{"wire_api":"chat_completions"}`), ""},
+		{"wire with extra fields", json.RawMessage(`{"wire_api":"responses","api_base":"https://api.openai.com/v1"}`), `{"api_base":"https://api.openai.com/v1"}`},
+		{"unknown", json.RawMessage(`{"wire_api":"weird","name":"test"}`), `{"name":"test"}`},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ParseProviderWireSettings(tc.settings)
-			if tc.wantNil {
+			got := StripProviderWireSettings(tc.settings)
+			if tc.want == "" {
 				if got != nil {
-					t.Fatalf("ParseProviderWireSettings() = %#v, want nil", got)
+					t.Fatalf("StripProviderWireSettings() = %s, want nil", got)
 				}
 				return
 			}
-			if got == nil {
-				t.Fatal("ParseProviderWireSettings() = nil, want settings")
-			}
-			if got.WireAPI != tc.wantWire {
-				t.Fatalf("WireAPI = %q, want %q", got.WireAPI, tc.wantWire)
+			if string(got) != tc.want {
+				t.Fatalf("StripProviderWireSettings() = %s, want %s", got, tc.want)
 			}
 		})
 	}

@@ -191,6 +191,7 @@ func TestBuildRequestBody_ReasoningEffortOpenAIOnly(t *testing.T) {
 func TestBuildRequestBody_TogetherOmitsStreamOptions(t *testing.T) {
 	together := NewOpenAIProvider("togetherai", "key", "https://api.together.xyz/v1", "")
 	openai := NewOpenAIProvider("openai", "key", "https://api.openai.com/v1", "gpt-4")
+	proxy := NewOpenAIProvider("proxy", "key", "https://proxy.internal/v1", "gpt-4")
 
 	req := ChatRequest{
 		Messages: []Message{{Role: "user", Content: "hi"}},
@@ -204,6 +205,11 @@ func TestBuildRequestBody_TogetherOmitsStreamOptions(t *testing.T) {
 	gotOpenAI := openai.buildRequestBody("gpt-4o", req, true)
 	if _, ok := gotOpenAI["stream_options"]; !ok {
 		t.Fatal("OpenAI streaming should include stream_options for usage")
+	}
+
+	gotProxy := proxy.buildRequestBody("gpt-4o", req, true)
+	if _, ok := gotProxy["stream_options"]; ok {
+		t.Fatalf("generic proxy streaming must omit stream_options, got %v", gotProxy["stream_options"])
 	}
 }
 
@@ -477,6 +483,68 @@ func TestBuildRequestBody_ToolCallIDsTruncated(t *testing.T) {
 	// Critical: truncated IDs must match for API correlation
 	if assistantID != toolResultID {
 		t.Errorf("ID correlation broken: tool_calls.id=%q != tool_call_id=%q", assistantID, toolResultID)
+	}
+}
+
+func TestBuildRequestBody_AssistantToolCallsUseNullContent(t *testing.T) {
+	p := NewOpenAIProvider("test", "key", "https://api.openai.com/v1", "gpt-4")
+
+	req := ChatRequest{
+		Messages: []Message{
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "call_1", Name: "search", Arguments: map[string]any{}},
+				},
+			},
+			{Role: "tool", ToolCallID: "call_1", Content: "ok"},
+			{Role: "user", Content: "continue"},
+		},
+	}
+
+	body := p.buildRequestBody("gpt-4", req, false)
+	msgs := body["messages"].([]map[string]any)
+	if len(msgs) == 0 {
+		t.Fatal("expected messages in request body")
+	}
+
+	assistant := msgs[0]
+	if _, ok := assistant["content"]; !ok {
+		t.Fatal("assistant tool-call message must include content field")
+	}
+	if assistant["content"] != nil {
+		t.Fatalf("assistant tool-call message content = %#v, want nil", assistant["content"])
+	}
+}
+
+func TestBuildRequestBody_ToolCallArgumentsSerializeSafely(t *testing.T) {
+	p := NewOpenAIProvider("test", "key", "https://api.openai.com/v1", "gpt-4")
+
+	req := ChatRequest{
+		Messages: []Message{
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "call_nil", Name: "search", Arguments: nil},
+					{ID: "call_bad", Name: "search", Arguments: map[string]any{"fn": func() {}}},
+				},
+			},
+			{Role: "tool", ToolCallID: "call_nil", Content: "ok"},
+			{Role: "tool", ToolCallID: "call_bad", Content: "ok"},
+			{Role: "user", Content: "continue"},
+		},
+	}
+
+	body := p.buildRequestBody("gpt-4", req, false)
+	msgs := body["messages"].([]map[string]any)
+	assistant := msgs[0]
+	toolCalls := assistant["tool_calls"].([]map[string]any)
+
+	for _, tc := range toolCalls {
+		fn := tc["function"].(map[string]any)
+		if got := fn["arguments"].(string); got != "{}" {
+			t.Fatalf("tool call arguments = %q, want {}", got)
+		}
 	}
 }
 

@@ -5,28 +5,25 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { ConfigGroupHeader } from "@/components/shared/config-group-header";
 import { getProviderTypeInfo } from "@/constants/providers";
 import { CLISection } from "../provider-cli-section";
 import { OAuthSection } from "../provider-oauth-section";
 import {
-  buildProviderSettingsWithWireAPI,
-  getProviderWireAPI,
   type ProviderData,
   type ProviderInput,
-  type ProviderWireAPI,
 } from "@/types/provider";
 
 interface ProviderAdvancedDialogProps {
@@ -40,7 +37,6 @@ function deriveState(provider: ProviderData) {
   const s = provider.settings as Record<string, unknown> | undefined;
   return {
     apiBase: provider.api_base || "",
-    wireApi: getProviderWireAPI(s),
     acpBinary: provider.provider_type === "acp" ? (provider.api_base || "") : "",
     acpArgs: Array.isArray(s?.args) ? (s.args as string[]).join(" ") : "",
     acpIdleTTL: (s?.idle_ttl as string) || "",
@@ -66,7 +62,6 @@ export function ProviderAdvancedDialog({
 
   const init = deriveState(provider);
   const [apiBase, setApiBase] = useState(init.apiBase);
-  const [wireApi, setWireApi] = useState<ProviderWireAPI>(init.wireApi);
   const [acpBinary, setAcpBinary] = useState(init.acpBinary);
   const [acpArgs, setAcpArgs] = useState(init.acpArgs);
   const [acpIdleTTL, setAcpIdleTTL] = useState(init.acpIdleTTL);
@@ -78,7 +73,6 @@ export function ProviderAdvancedDialog({
     if (!open) return;
     const s = deriveState(provider);
     setApiBase(s.apiBase);
-    setWireApi(s.wireApi);
     setAcpBinary(s.acpBinary);
     setAcpArgs(s.acpArgs);
     setAcpIdleTTL(s.acpIdleTTL);
@@ -106,12 +100,6 @@ export function ProviderAdvancedDialog({
         if (Object.keys(settings).length > 0) data.settings = settings;
       } else if (isStandard) {
         data.api_base = apiBase.trim() || undefined;
-        if (provider.provider_type === "openai_compat") {
-          data.settings = buildProviderSettingsWithWireAPI(
-            (provider.settings || {}) as Record<string, unknown>,
-            wireApi,
-          );
-        }
       }
 
       await onUpdate(provider.id, data);
@@ -168,21 +156,6 @@ export function ProviderAdvancedDialog({
                   className="text-base md:text-sm"
                 />
               </div>
-              {provider.provider_type === "openai_compat" && (
-                <div className="space-y-2">
-                  <Label>{t("form.wireApi")}</Label>
-                  <Select value={wireApi} onValueChange={(value) => setWireApi(value as ProviderWireAPI)}>
-                    <SelectTrigger className="text-base md:text-sm">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="chat_completions">{t("form.wireApiChatCompletions")}</SelectItem>
-                      <SelectItem value="responses">{t("form.wireApiResponses")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">{t("form.wireApiHint")}</p>
-                </div>
-              )}
             </>
           )}
 

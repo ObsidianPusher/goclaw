@@ -78,7 +78,7 @@
       "go": "Go"
     },
     "comments": {
-      "chat": "与 Agent 聊天（兼容 OpenAI）",
+      "responses": "调用 Responses API",
       "listAgents": "获取 Agent 列表",
       "listSessions": "获取会话列表"
     }

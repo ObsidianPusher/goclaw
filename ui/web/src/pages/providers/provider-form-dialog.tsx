@@ -26,7 +26,6 @@ import { PROVIDER_TYPES, getProviderTypeInfo } from "@/constants/providers";
 import { ProviderStandardFormFields } from "./provider-standard-form-fields";
 import type { ProviderData, ProviderInput } from "./hooks/use-providers";
 import { providerCreateSchema, type ProviderCreateFormData } from "@/schemas/provider.schema";
-import { buildProviderSettingsWithWireAPI } from "@/types/provider";
 
 interface ProviderFormDialogProps {
   open: boolean;
@@ -41,7 +40,6 @@ const defaultValues: ProviderCreateFormData = {
   providerType: "openai_compat",
   apiBase: "https://api.openai.com/v1",
   apiKey: "",
-  wireApi: "chat_completions",
   enabled: true,
 };
 
@@ -67,9 +65,6 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit }: ProviderFor
     setValue("providerType", value, { shouldValidate: true });
     const preset = getProviderTypeInfo(value);
     setValue("apiBase", preset?.apiBase ?? "", { shouldValidate: true });
-    if (value !== "openai_compat") {
-      setValue("wireApi", "chat_completions", { shouldValidate: true });
-    }
   };
 
   const onFormSubmit = async (data: ProviderCreateFormData) => {
@@ -81,9 +76,6 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit }: ProviderFor
       api_key: data.apiKey?.trim() || undefined,
       enabled: data.enabled,
     };
-    if (data.providerType === "openai_compat") {
-      payload.settings = buildProviderSettingsWithWireAPI(undefined, data.wireApi ?? "chat_completions");
-    }
     await onSubmit(payload);
     onOpenChange(false);
   };
