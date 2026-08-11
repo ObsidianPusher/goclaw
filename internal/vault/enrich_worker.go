@@ -18,6 +18,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/knowledgegraph"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"golang.org/x/sync/semaphore"
 )
@@ -29,10 +30,9 @@ const (
 	enrichMaxConcurrent     = 3    // max concurrent batch summarize calls across chunks
 	enrichBatchSize         = 5    // docs per enrichment chunk (1 LLM call per chunk)
 	enrichBatchItemMaxRunes = 3000 // per-file content limit in batch summarize
-	enrichMaxRetries        = 3    // shared retry count for LLM calls (summarize + classify)
+	enrichMaxRetries        = 3    // legacy test schedule length; total retries are system-configured
 )
 
-// Shared retry config for all enrichment LLM calls.
 var (
 	enrichRetryTimeouts = [enrichMaxRetries]time.Duration{5 * time.Minute, 7 * time.Minute, 10 * time.Minute}
 	enrichRetryBackoffs = [enrichMaxRetries]time.Duration{0, 2 * time.Second, 4 * time.Second}
@@ -527,16 +527,18 @@ func parseBatchSummaries(raw string, expected int) []string {
 // Escalating timeouts and backoffs prevent transient provider failures
 // (e.g. 529 overloaded) from permanently skipping documents.
 func (w *EnrichWorker) chatWithRetry(ctx context.Context, provider providers.Provider, logPrefix string, req providers.ChatRequest) (string, error) {
+	ctx = retrypolicy.WithBackgroundRetry(ctx, w.systemConfigs, "")
+	maxRetries := retrypolicy.LoadBackgroundRetryCount(ctx, w.systemConfigs)
 	var lastErr error
-	for attempt := range enrichMaxRetries {
+	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
 				return "", ctx.Err()
-			case <-time.After(enrichRetryBackoffs[attempt]):
+			case <-time.After(enrichRetryBackoff(attempt)):
 			}
 		}
-		cctx, cancel := context.WithTimeout(ctx, enrichRetryTimeouts[attempt])
+		cctx, cancel := context.WithTimeout(ctx, enrichRetryTimeout(attempt))
 		resp, err := provider.Chat(cctx, req)
 		cancel()
 		if err != nil {
@@ -550,7 +552,27 @@ func (w *EnrichWorker) chatWithRetry(ctx context.Context, provider providers.Pro
 		return strings.TrimSpace(resp.Content), nil
 	}
 	bgalert.ReportProviderError(ctx, w.alertDeps, "vault_enrich", lastErr)
-	return "", fmt.Errorf("%s exhausted %d retries: %w", logPrefix, enrichMaxRetries, lastErr)
+	return "", fmt.Errorf("%s exhausted %d retries: %w", logPrefix, maxRetries, lastErr)
+}
+
+func enrichRetryTimeout(attempt int) time.Duration {
+	if attempt < 0 {
+		attempt = 0
+	}
+	if attempt < len(enrichRetryTimeouts) {
+		return enrichRetryTimeouts[attempt]
+	}
+	return enrichRetryTimeouts[len(enrichRetryTimeouts)-1]
+}
+
+func enrichRetryBackoff(attempt int) time.Duration {
+	if attempt < 0 {
+		attempt = 0
+	}
+	if attempt < len(enrichRetryBackoffs) {
+		return enrichRetryBackoffs[attempt]
+	}
+	return enrichRetryBackoffs[len(enrichRetryBackoffs)-1]
 }
 
 // syncWikilinks extracts [[wikilinks]] from document content and syncs them as vault links.

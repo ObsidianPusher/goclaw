@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -135,71 +134,75 @@ func (p *CodexProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk
 	body := p.buildRequestBody(req, true)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(req))
 
-	respBody, err := RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
-		return p.doRequest(ctx, body)
-	})
-	if err != nil {
-		return nil, err
-	}
-	// Wrap respBody so ctx cancellation closes the socket, unblocking bufio.Scanner.
-	cb := NewCtxBody(ctx, respBody)
-	defer cb.Close()
-
-	result := &ChatResponse{FinishReason: "stop"}
-	toolCalls := make(map[string]*codexToolCallAcc) // keyed by item_id
-	streamState := newCodexMessageStreamState()
-	imageState := newCodexImageState()
-
-	sse := NewSSEScanner(cb)
-	for sse.Next() {
-		data := sse.Data()
-
-		var event codexSSEEvent
-		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			continue
-		}
-
-		if err := p.processSSEEvent(&event, result, toolCalls, streamState, imageState, onChunk, stripThinking); err != nil {
+	streamFn := func() (*ChatResponse, error) {
+		respBody, err := p.doRequest(ctx, body)
+		if err != nil {
 			return nil, err
 		}
-	}
+		cb := NewCtxBody(ctx, respBody)
+		defer cb.Close()
 
-	if err := sse.Err(); err != nil {
-		return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
-	}
+		result := &ChatResponse{FinishReason: "stop"}
+		toolCalls := make(map[string]*codexToolCallAcc)
+		streamState := newCodexMessageStreamState()
+		imageState := newCodexImageState()
+		sawEvent := false
 
-	// Assemble generated images from image accumulator into ChatResponse.
-	imageState.appendToResponse(result)
+		sse := NewSSEScanner(cb)
+		for sse.Next() {
+			sawEvent = true
+			data := sse.Data()
 
-	// Build tool calls from accumulators
-	for _, acc := range toolCalls {
-		if acc.name == "" {
-			continue
+			var event codexSSEEvent
+			if err := json.Unmarshal([]byte(data), &event); err != nil {
+				continue
+			}
+
+			if err := p.processSSEEvent(&event, result, toolCalls, streamState, imageState, onChunk, stripThinking); err != nil {
+				return nil, err
+			}
 		}
-		args := make(map[string]any)
-		var parseErr string
-		if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
-			parseErr = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+
+		if err := sse.Err(); err != nil {
+			if !sawEvent {
+				return nil, MarkRetryable(fmt.Errorf("%s: stream read error before first event: %w", p.name, err))
+			}
+			return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
 		}
-		result.ToolCalls = append(result.ToolCalls, ToolCall{
-			ID:         acc.callID,
-			Name:       acc.name,
-			Arguments:  args,
-			ParseError: parseErr,
-		})
+		if !sawEvent {
+			return nil, MarkRetryable(fmt.Errorf("%s: stream returned no SSE events", p.name))
+		}
+
+		imageState.appendToResponse(result)
+
+		for _, acc := range toolCalls {
+			if acc.name == "" {
+				continue
+			}
+			args := make(map[string]any)
+			var parseErr string
+			if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
+				parseErr = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+			}
+			result.ToolCalls = append(result.ToolCalls, ToolCall{
+				ID:         acc.callID,
+				Name:       acc.name,
+				Arguments:  args,
+				ParseError: parseErr,
+			})
+		}
+
+		if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
+			result.FinishReason = "tool_calls"
+		}
+
+		if onChunk != nil {
+			onChunk(StreamChunk{Done: true})
+		}
+		return result, nil
 	}
 
-	// Only override finish_reason when response wasn't truncated.
-	// Preserve "length" so agent loop can detect truncation and retry.
-	if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
-		result.FinishReason = "tool_calls"
-	}
-
-	if onChunk != nil {
-		onChunk(StreamChunk{Done: true})
-	}
-
-	return result, nil
+	return RetryDo(ctx, p.retryConfig, streamFn)
 }
 
 // processSSEEvent handles a single SSE event during streaming.

@@ -2,11 +2,13 @@ package vault
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
 )
 
 // ============================================================================
@@ -41,6 +43,33 @@ func (m *mockClassifyProvider) DefaultModel() string { return "test" }
 
 func (m *mockClassifyProvider) Name() string { return "mock" }
 
+type testSystemConfigStore struct {
+	values map[string]string
+}
+
+func (s testSystemConfigStore) Get(_ context.Context, key string) (string, error) {
+	if v, ok := s.values[key]; ok {
+		return v, nil
+	}
+	return "", errors.New("not found")
+}
+
+func (s testSystemConfigStore) Set(context.Context, string, string) error { return nil }
+func (s testSystemConfigStore) Delete(context.Context, string) error      { return nil }
+func (s testSystemConfigStore) List(context.Context) (map[string]string, error) {
+	return s.values, nil
+}
+
+func newWorkerWithRetryCount(retryCount int) *EnrichWorker {
+	return &EnrichWorker{
+		systemConfigs: testSystemConfigStore{
+			values: map[string]string{
+				retrypolicy.BackgroundRetryCountKey: fmt.Sprintf("%d", retryCount),
+			},
+		},
+	}
+}
+
 // ============================================================================
 // Retry Logic Tests
 // ============================================================================
@@ -52,7 +81,7 @@ func TestCallClassifyWithRetry_Success(t *testing.T) {
 		errors:    []error{nil},
 	}
 
-	worker := &EnrichWorker{}
+	worker := newWorkerWithRetryCount(2)
 
 	ctx := context.Background()
 	resp, err := worker.callClassifyWithRetry(ctx, provider, "test", "system", "user")
@@ -86,7 +115,7 @@ func TestCallClassifyWithRetry_RetryThenSuccess(t *testing.T) {
 		},
 	}
 
-	worker := &EnrichWorker{}
+	worker := newWorkerWithRetryCount(2)
 
 	ctx := context.Background()
 	resp, err := worker.callClassifyWithRetry(ctx, provider, "test", "system", "user")
@@ -116,7 +145,7 @@ func TestCallClassifyWithRetry_AllFail(t *testing.T) {
 		},
 	}
 
-	worker := &EnrichWorker{}
+	worker := newWorkerWithRetryCount(2)
 
 	ctx := context.Background()
 	_, err := worker.callClassifyWithRetry(ctx, provider, "test", "system", "user")
@@ -129,8 +158,8 @@ func TestCallClassifyWithRetry_AllFail(t *testing.T) {
 		t.Errorf("Error should mention exhausted retries: %v", err)
 	}
 
-	if provider.calls != enrichMaxRetries {
-		t.Errorf("Expected %d calls, got %d", enrichMaxRetries, provider.calls)
+	if provider.calls != 3 {
+		t.Errorf("Expected %d calls, got %d", 3, provider.calls)
 	}
 }
 
@@ -145,7 +174,7 @@ func TestCallClassifyWithRetry_ContextCancellation(t *testing.T) {
 		},
 	}
 
-	worker := &EnrichWorker{}
+	worker := newWorkerWithRetryCount(2)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
@@ -164,22 +193,21 @@ func TestCallClassifyWithRetry_ContextCancellation(t *testing.T) {
 // TestCallClassifyWithRetry_RetriesAndBackoffs verifies retry timeouts and backoffs escalate.
 func TestCallClassifyWithRetry_RetriesAndBackoffs(t *testing.T) {
 	// Verify first backoff is 0 (no backoff on first attempt)
-	if enrichRetryBackoffs[0] != 0 {
-		t.Errorf("First backoff should be 0, got %v", enrichRetryBackoffs[0])
+	if enrichRetryBackoff(0) != 0 {
+		t.Errorf("First backoff should be 0, got %v", enrichRetryBackoff(0))
 	}
 
 	// Verify backoffs escalate for retry attempts
-	if enrichRetryBackoffs[1] == 0 || enrichRetryBackoffs[2] == 0 {
-		t.Errorf("Backoffs should escalate: %v", enrichRetryBackoffs)
+	if enrichRetryBackoff(1) == 0 || enrichRetryBackoff(2) == 0 || enrichRetryBackoff(3) == 0 {
+		t.Errorf("Retry backoffs after the first attempt should be positive: %v %v %v", enrichRetryBackoff(1), enrichRetryBackoff(2), enrichRetryBackoff(3))
 	}
 
-	if enrichRetryBackoffs[1] >= enrichRetryBackoffs[2] {
-		t.Errorf("Backoffs should increase: %v", enrichRetryBackoffs)
+	if enrichRetryBackoff(2) > enrichRetryBackoff(3) {
+		t.Errorf("Backoffs should be non-decreasing once capped: %v then %v", enrichRetryBackoff(2), enrichRetryBackoff(3))
 	}
 
 	// Verify timeouts escalate
-	if enrichRetryTimeouts[0] >= enrichRetryTimeouts[1] || enrichRetryTimeouts[1] >= enrichRetryTimeouts[2] {
-		t.Errorf("Timeouts should escalate: %v", enrichRetryTimeouts)
+	if enrichRetryTimeout(0) >= enrichRetryTimeout(1) || enrichRetryTimeout(1) >= enrichRetryTimeout(2) {
+		t.Errorf("Timeouts should escalate: %v %v %v", enrichRetryTimeout(0), enrichRetryTimeout(1), enrichRetryTimeout(2))
 	}
 }
-

@@ -20,6 +20,7 @@ type CompactionConfig struct {
 	MaxTokens  int                // max output tokens for summarization (default 4096)
 	Provider   providers.Provider // LLM provider for summarization
 	Model      string             // model to use for summarization
+	RetryCount int                // number of retries after the first attempt (0 = off)
 }
 
 // MaybeCompact checks if compaction is needed for a history key and triggers it in background.
@@ -56,12 +57,17 @@ func (ph *PendingHistory) MaybeCompact(historyKey string, currentCount int, cfg 
 // Reused by both auto-compact (channel) and HTTP compact endpoint.
 // Returns the number of entries remaining after compaction.
 func CompactGroup(ctx context.Context, s store.PendingMessageStore, channelName, historyKey string, provider providers.Provider, model string, keepRecent, maxTokens int) (int, error) {
+	return compactGroupWithRetry(ctx, s, channelName, historyKey, provider, model, keepRecent, maxTokens, 0)
+}
+
+func compactGroupWithRetry(ctx context.Context, s store.PendingMessageStore, channelName, historyKey string, provider providers.Provider, model string, keepRecent, maxTokens int, retryCount int) (int, error) {
 	if keepRecent <= 0 {
 		keepRecent = 40
 	}
 	if maxTokens <= 0 {
 		maxTokens = 4096
 	}
+	ctx = providers.WithRetryCount(ctx, retryCount)
 
 	// Step 1: Read entries from DB
 	entries, err := s.ListByKey(ctx, channelName, historyKey)
@@ -185,7 +191,7 @@ func (ph *PendingHistory) runCompaction(historyKey string, cfg *CompactionConfig
 		return
 	}
 
-	_, err = CompactGroup(ctx, ph.store, ph.channelName, historyKey, cfg.Provider, cfg.Model, cfg.KeepRecent, cfg.MaxTokens)
+	_, err = compactGroupWithRetry(ctx, ph.store, ph.channelName, historyKey, cfg.Provider, cfg.Model, cfg.KeepRecent, cfg.MaxTokens, cfg.RetryCount)
 	if err != nil {
 		slog.Warn("compaction.failed", "channel", ph.channelName, "key", historyKey, "error", err)
 		return

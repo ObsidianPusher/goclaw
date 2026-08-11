@@ -367,6 +367,7 @@ func (rt *gatewayRuntime) initServerAndHandlers() {
 		instanceLoader = channels.NewInstanceLoader(rt.pgStores.ChannelInstances, rt.pgStores.Agents, rt.deps.channelMgr, rt.msgBus, rt.pgStores.Pairing)
 		instanceLoader.SetProviderRegistry(rt.providers)
 		instanceLoader.SetPendingCompactionConfig(rt.cfg.Channels.PendingCompaction)
+		instanceLoader.SetSystemConfigs(rt.pgStores.SystemConfigs)
 		instanceLoader.RegisterFactory(channels.TypeTelegram, telegram.FactoryWithStoresAndAudio(rt.pgStores.Agents, rt.pgStores.ConfigPermissions, rt.pgStores.Teams, rt.pgStores.SubagentTasks, rt.pgStores.PendingMessages, rt.audioMgr))
 		instanceLoader.RegisterFactory(channels.TypeDiscord, discord.FactoryWithStoresAndAudio(rt.pgStores.Agents, rt.pgStores.ConfigPermissions, rt.pgStores.PendingMessages, rt.audioMgr))
 		instanceLoader.RegisterFactory(channels.TypeFeishu, feishu.FactoryWithPendingStoreAndAudio(rt.pgStores.PendingMessages, rt.audioMgr))

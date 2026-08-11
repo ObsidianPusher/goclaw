@@ -1,337 +1,231 @@
-<p align="center">
-  <img src="_statics/goclaw-logo.svg" alt="GoClaw" height="200" />
+<p>
+  <a href="https://www.aihero.dev/s/skills-newsletter">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skills-repo-dark_2x.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skill-repo-light_2x.png">
+      <img alt="Skills" src="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skill-repo-light_2x.png" width="369">
+    </picture>
+  </a>
 </p>
 
-<p align="center"><strong>Multi-Tenant AI Agent Platform</strong></p>
+# Skills For Real Engineers
 
-<p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant SQLite.<br/>
-Single binary. Production-tested. Agents that orchestrate for you.
-</p>
+[![skills.sh](https://skills.sh/b/mattpocock/skills)](https://skills.sh/mattpocock/skills)
 
-<p align="center">
-  <a href="https://docs.goclaw.sh">Documentation</a> •
-  <a href="https://docs.goclaw.sh/#quick-start">Quick Start</a> •
-  <a href="https://x.com/nlb_io">Twitter / X</a>
-</p>
+My agent skills that I use every day to do real engineering - not vibe coding.
 
-<p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" /></a>
-  <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
-  <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
-  <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
-  <a href="https://www.anthropic.com/"><img src="https://img.shields.io/badge/Anthropic-191919?style=flat-square&logo=anthropic&logoColor=white" alt="Anthropic" /></a>
-  <a href="https://openai.com/"><img src="https://img.shields.io/badge/OpenAI_Compatible-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI" /></a>
-  <img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey?style=flat-square" alt="License: CC BY-NC 4.0" />
-</p>
+Developing real applications is hard. Approaches like GSD, BMAD, and Spec-Kit try to help by owning the process. But while doing so, they take away your control and make bugs in the process hard to resolve.
 
-🌐 **Languages:**
-[🇨🇳 简体中文](_readmes/README.zh-CN.md) ·
-[🇯🇵 日本語](_readmes/README.ja.md) ·
-[🇰🇷 한국어](_readmes/README.ko.md) ·
-[🇵🇭 Tagalog](_readmes/README.tl.md) ·
-[🇪🇸 Español](_readmes/README.es.md) ·
-[🇧🇷 Português](_readmes/README.pt.md) ·
-[🇮🇹 Italiano](_readmes/README.it.md) ·
-[🇩🇪 Deutsch](_readmes/README.de.md) ·
-[🇫🇷 Français](_readmes/README.fr.md) ·
-[🇸🇦 العربية](_readmes/README.ar.md) ·
-[🇮🇳 हिन्दी](_readmes/README.hi.md) ·
-[🇷🇺 Русский](_readmes/README.ru.md) ·
-[🇧🇩 বাংলা](_readmes/README.bn.md) ·
-[🇮🇱 עברית](_readmes/README.he.md) ·
-[🇵🇱 Polski](_readmes/README.pl.md) ·
-[🇨🇿 Čeština](_readmes/README.cs.md) ·
-[🇳🇱 Nederlands](_readmes/README.nl.md) ·
-[🇹🇷 Türkçe](_readmes/README.tr.md) ·
-[🇺🇦 Українська](_readmes/README.uk.md) ·
-[🇮🇩 Bahasa Indonesia](_readmes/README.id.md) ·
-[🇹🇭 ไทย](_readmes/README.th.md) ·
-[🇵🇰 اردو](_readmes/README.ur.md) ·
-[🇷🇴 Română](_readmes/README.ro.md) ·
-[🇸🇪 Svenska](_readmes/README.sv.md) ·
-[🇬🇷 Ελληνικά](_readmes/README.el.md) ·
-[🇭🇺 Magyar](_readmes/README.hu.md) ·
-[🇫🇮 Suomi](_readmes/README.fi.md) ·
-[🇩🇰 Dansk](_readmes/README.da.md) ·
-[🇳🇴 Norsk](_readmes/README.nb.md)
+These skills are designed to be small, easy to adapt, and composable. They work with any model. They're based on decades of engineering experience. Hack around with them. Make them your own. Enjoy.
 
-## Core Features
+If you want to keep up with changes to these skills, and any new ones I create, you can join ~60,000 other devs on my newsletter:
 
-- **8-Stage Agent Pipeline** — context → history → prompt → think → act → observe → memory → summarize. Pluggable stages, always-on execution
-- **4-Mode Prompt System** — Full / Task / Minimal / None with section gating, cache boundary optimization, and per-session mode resolution
-- **3-Tier Memory** — Working (conversation) → Episodic (session summaries) → Semantic (knowledge graph). Progressive loading L0/L1/L2
-- **Knowledge Vault** — Document registry with [[wikilinks]], hybrid search (FTS + ranking), filesystem sync
-- **Agent Teams & Orchestration** — Shared task boards, inter-agent delegation (sync/async), 3 orchestration modes (auto/explicit/manual)
-- **Self-Evolution** — Metrics → suggestions → auto-adapt with guardrails. Agents refine their own communication style
-- **Multi-Tenant SQLite** — Per-user workspaces, per-user context files, encrypted API keys (AES-256-GCM), RBAC, isolated sessions
-- **20+ LLM Providers** — Anthropic (native HTTP+SSE with prompt caching), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, DashScope, Claude CLI, Codex, ACP, and any OpenAI-compatible endpoint
-- **7 Messaging Channels** — Telegram, Discord, Slack, Zalo OA, Zalo Personal, Feishu/Lark, WhatsApp
-- **Production Security** — 5-layer permission system, rate limiting, prompt injection detection, SSRF protection, AES-256-GCM encryption
-- **Single Binary** — ~25 MB static Go binary, no Node.js runtime, <1s startup, runs on a $5 VPS
-- **Observability** — Built-in LLM call tracing with spans and prompt cache metrics, optional OpenTelemetry OTLP export
+[Sign Up To The Newsletter](https://www.aihero.dev/s/skills-newsletter)
 
-## Desktop Edition (GoClaw Lite)
+## Installation (30-second setup)
 
-A native desktop app for local AI agents — no Docker, no external database infrastructure.
+Two ways in, two philosophies. **The [Claude Code plugin](https://code.claude.com/docs/en/plugins)** installs the whole set as a managed, read-only bundle that updates when I ship — you subscribe rather than fork. **[skills.sh](https://skills.sh/mattpocock/skills)** copies editable skill files into your project, so you can hack on them and make them your own. Pick one — installing both leaves you with every skill twice.
 
-**macOS:**
-```bash
-curl -fsSL https://raw.githubusercontent.com/nextlevelbuilder/goclaw/main/scripts/install-lite.sh | bash
-```
+### 1. Get the skills
 
-**Windows (PowerShell):**
-```powershell
-irm https://raw.githubusercontent.com/nextlevelbuilder/goclaw/main/scripts/install-lite.ps1 | iex
-```
-
-### What's Included
-- Single native app (Wails v2 + React), ~30 MB
-- SQLite database (zero setup)
-- Chat with agents (streaming, tools, media, file attachments)
-- Agent management (max 5), provider config, MCP servers, skills, cron
-- Team tasks with Kanban board and real-time updates
-- Auto-update from GitHub Releases
-
-### Lite vs Standard
-
-| Feature | Lite (Desktop) | Standard (Server) |
-|---------|---------------|-------------------|
-| Agents | Max 5 | Unlimited |
-| Teams | Max 1 (5 members) | Unlimited |
-| Database | SQLite (local) | SQLite |
-| Memory | FTS5 text search | FTS + ranking |
-| Channels | — | Telegram, Discord, Slack, Zalo, Feishu, WhatsApp |
-| Knowledge Graph | — | Full |
-| RBAC / Multi-tenant | — | Full |
-| Auto-update | GitHub Releases | Docker / binary |
-
-### Building from Source
-```bash
-# Prerequisites: Go 1.26+, pnpm, Wails CLI (go install github.com/wailsapp/wails/v2/cmd/wails@latest)
-make desktop-build                    # Build .app (macOS) or .exe (Windows)
-make desktop-dmg VERSION=0.1.0        # Create .dmg installer (macOS only)
-make desktop-dev                      # Dev mode with hot reload
-```
-
-### Desktop Releases
-Desktop uses independent versioning with `lite-v*` tags:
-```bash
-git tag lite-v0.1.0 && git push origin lite-v0.1.0
-# → GitHub Actions builds macOS (.dmg + .tar.gz) + Windows (.zip)
-# → Creates GitHub Release with all assets
-```
-
-## Architecture
-
-<p align="center">
-  <img src="_statics/Multi-Tenant Architecture.jpg" alt="Multi-Tenant Architecture" width="800" />
-</p>
-
-<p align="center">
-  <img src="_statics/3-Tier Memory Architecture.jpg" alt="3-Tier Memory" width="800" />
-</p>
-
-<p align="center">
-  <img src="_statics/8-Stage Agent Pipeline.jpg" alt="8-Stage Agent Pipeline" width="800" />
-</p>
-
-<p align="center">
-  <img src="_statics/Mode Prompt System.jpg" alt="4-Mode Prompt System" width="800" />
-</p>
-
-## Quick Start
-
-**Prerequisites:** Go 1.26+, SQLite, Docker (optional)
-
-### From Source
+<details>
+<summary><strong>Claude Code</strong></summary>
 
 ```bash
-git clone -b main https://github.com/nextlevelbuilder/goclaw.git && cd goclaw
-make build
-./goclaw onboard        # Interactive setup wizard
-source .env.local && ./goclaw
+claude plugins install mattpocock-skills
 ```
 
-> **Note:** The default branch is `dev` (active development). Use `-b main` to clone the stable release branch.
+Or, from inside a session:
 
-### With Docker
+```
+/plugin install mattpocock-skills
+```
+
+It's in Claude Code's official marketplace, so there's nothing to add first, and updates arrive automatically.
+
+</details>
+
+<details>
+<summary><strong>Codex, and other agents</strong></summary>
 
 ```bash
-# Generate .env with auto-generated secrets
-chmod +x prepare-env.sh && ./prepare-env.sh
-
-# Add at least one GOCLAW_*_API_KEY to .env, then:
-make up
-
-# Web Dashboard at http://localhost:18790 (built-in)
-# Health check: curl http://localhost:18790/health
-
-# Optional: separate nginx for custom SSL/reverse proxy
-# make up WITH_WEB_NGINX=1  → Dashboard at http://localhost:3000
+npx skills@latest add mattpocock/skills
 ```
 
-`make up` creates a Docker network, embeds the correct version from git tags, builds and starts all services, and runs database migrations automatically.
+Pick the skills you want, and which coding agents to install them on. **The installer lets you choose which skills to take — make sure `setup-matt-pocock-skills` is one of them.**
 
-**Common commands:**
+A native Codex plugin is on the roadmap — see [`.agents/adr/0002-ship-as-a-claude-code-plugin.md`](./.agents/adr/0002-ship-as-a-claude-code-plugin.md).
+
+</details>
+
+<details>
+<summary><strong>For tinkerers</strong></summary>
+
+Use the same installer, on any agent — including Claude Code:
 
 ```bash
-make up                # Start all services (build + migrate)
-make down              # Stop all services
-make logs              # Tail logs (goclaw service)
-make reset             # Wipe volumes and rebuild from scratch
+npx skills@latest add mattpocock/skills
 ```
 
-**Optional services** — enable with `WITH_*` flags:
+It writes the skills into your repo as ordinary files you own and can edit. Nothing updates behind your back; pull my latest changes when you want them with `npx skills update`.
 
-| Flag | Service | What it does |
-|------|---------|-------------|
-| `WITH_BROWSER=1` | Headless Chrome | Enables `browser` tool for web scraping, screenshots, automation |
-| `WITH_OTEL=1` | Jaeger | OpenTelemetry tracing UI for debugging LLM calls and latency |
-| `WITH_SANDBOX=1` | Docker sandbox | Isolated container for running untrusted code from agents |
-| `WITH_TAILSCALE=1` | Tailscale | Expose gateway over Tailscale private network |
-| `WITH_REDIS=1` | Redis | Redis-backed caching layer |
+</details>
 
-Flags can be combined and work with all commands:
+### 2. Run `/setup-matt-pocock-skills`
 
-```bash
-# Start with browser automation and tracing
-make up WITH_BROWSER=1 WITH_OTEL=1
+In your agent, run it once per repo. It will:
 
-# Stop everything including optional services
-make down WITH_BROWSER=1 WITH_OTEL=1
-```
+- Ask you which issue tracker you want to use (GitHub, Linear, or local files)
+- Ask you what labels you apply to tickets when you triage them (`/triage` uses labels)
+- Ask you where you want to save any docs we create
 
-When `GOCLAW_*_API_KEY` environment variables are set, the gateway auto-onboards without interactive prompts — detects provider, runs migrations, and seeds default data.
+### 3. Bam - you're ready to go.
 
-> **Docker image variants:**
-> | Image | Description |
-> |-------|-------------|
-> | `latest` | Backend + embedded web UI + Python (**recommended**) |
-> | `latest-base` | Backend API-only, no web UI, no runtimes |
-> | `latest-full` | All runtimes + skill dependencies pre-installed |
-> | `latest-otel` | Latest + OpenTelemetry tracing |
-> | `goclaw-web` | Standalone nginx + React SPA (for custom reverse proxy) |
+## Why These Skills Exist
+
+I built these skills as a way to fix common failure modes I see with Claude Code, Codex, and other coding agents.
+
+### #1: The Agent Didn't Do What I Want
+
+> "No-one knows exactly what they want"
 >
-> For custom builds (Tailscale, Redis): `docker build --build-arg ENABLE_TSNET=true ...`
-> See the [Deployment Guide](https://docs.goclaw.sh/#deploy-docker-compose) for details.
+> David Thomas & Andrew Hunt, [The Pragmatic Programmer](https://www.amazon.co.uk/Pragmatic-Programmer-Anniversary-Journey-Mastery/dp/B0833F1T3V)
 
-## Updating
+**The Problem**. The most common failure mode in software development is misalignment. You think the dev knows what you want. Then you see what they've built - and you realize it didn't understand you at all.
 
-### Docker
-```bash
-docker compose pull && docker compose up -d
-```
+This is just the same in the AI age. There is a communication gap between you and the agent. The fix for this is a **grilling session** - getting the agent to ask you detailed questions about what you're building.
 
-### Binary (with embedded web UI)
-```bash
-goclaw update --apply    # Downloads, verifies SHA256, swaps binary, restarts
-```
+**The Fix** is to use:
 
-### Web Dashboard
-Open **About** dialog → click **Update Now** (admin only). The update includes both backend and web dashboard when using the default `latest` image.
+- [`/grill-me`](./skills/productivity/grill-me/SKILL.md) - for non-code uses
+- [`/grill-with-docs`](./skills/engineering/grill-with-docs/SKILL.md) - same as [`/grill-me`](./skills/productivity/grill-me/SKILL.md), but adds more goodies (see below)
 
-## Multi-Agent Orchestration
+These are my most popular skills. They help you align with the agent before you get started, and think deeply about the change you're making. Use them _every_ time you want to make a change.
 
-<p align="center">
-  <img src="_statics/Agent Orchestration.jpg" alt="Agent Orchestration" width="800" />
-</p>
+### #2: The Agent Is Way Too Verbose
 
-Each agent runs with its own identity, tools, LLM provider, and context files. Three delegation modes — sync (wait), async (fire-and-forget), bidirectional — connected through explicit permission links with concurrency limits.
+> With a ubiquitous language, conversations among developers and expressions of the code are all derived from the same domain model.
+>
+> Eric Evans, [Domain-Driven-Design](https://www.amazon.co.uk/Domain-Driven-Design-Tackling-Complexity-Software/dp/0321125215)
 
-> Details: [Agent Teams docs](https://docs.goclaw.sh/#teams-what-are-teams)
+**The Problem**: At the start of a project, devs and the people they're building the software for (the domain experts) are usually speaking different languages.
 
-## Knowledge Vault
+I felt the same tension with my agents. Agents are usually dropped into a project and asked to figure out the jargon as they go. So they use 20 words where 1 will do.
 
-<p align="center">
-  <img src="_statics/Knowledge Vault.jpg" alt="Knowledge Vault" width="800" />
-</p>
+**The Fix** for this is a shared language. It's a document that helps agents decode the jargon used in the project.
 
-Document registry with `[[wikilinks]]` for bidirectional linking. Hybrid search combines full-text ranking signals for precise retrieval. Filesystem sync keeps vault in sync with on-disk files.
+<details>
+<summary>
+Example
+</summary>
 
-## Self-Evolution
+Here's an example [`CONTEXT.md`](https://github.com/mattpocock/course-video-manager/blob/076a5a7a182db0fe1e62971dd7a68bcadf010f1c/CONTEXT.md), from my `course-video-manager` repo. Which one is easier to read?
 
-<p align="center">
-  <img src="_statics/Self-Evolution System.jpg" alt="Self-Evolution" width="800" />
-</p>
+- **BEFORE**: "There's a problem when a lesson inside a section of a course is made 'real' (i.e. given a spot in the file system)"
+- **AFTER**: "There's a problem with the materialization cascade"
 
-Agents improve themselves through a 3-stage guardrailed pipeline: metrics collection → suggestion analysis → auto-adaptation. Can refine communication style and domain expertise (CAPABILITIES.md) — but never change identity, name, or core purpose.
+This concision pays off session after session.
 
-## Provider Adapters
+</details>
 
-<p align="center">
-  <img src="_statics/Provider Adapter System.jpg" alt="Provider Adapters" width="800" />
-</p>
+This is built into [`/grill-with-docs`](./skills/engineering/grill-with-docs/SKILL.md). It's a grilling session, but that helps you build a shared language with the AI, and document hard-to-explain decisions in ADR's.
 
-20+ LLM providers unified through a single adapter interface. Capability-based routing, encrypted API keys (AES-256-GCM), extended thinking support per-provider, and prompt caching for Anthropic + OpenAI.
+It's hard to explain how powerful this is. It might be the single coolest technique in this repo. Try it, and see.
 
-## Event-Driven Architecture
+> [!TIP]
+> A shared language has many other benefits than reducing verbosity:
+>
+> - **Variables, functions and files are named consistently**, using the shared language
+> - As a result, the **codebase is easier to navigate** for the agent
+> - The agent also **spends fewer tokens on thinking**, because it has access to a more concise language
 
-<p align="center">
-  <img src="_statics/DomainEventBus.jpg" alt="DomainEventBus" width="800" />
-</p>
+### #3: The Code Doesn't Work
 
-Typed domain events power the consolidation pipeline — session summaries, knowledge graph extraction, and dreaming promotion all run asynchronously via worker pools with dedup and retry.
+> "Always take small, deliberate steps. The rate of feedback is your speed limit. Never take on a task that’s too big."
+>
+> David Thomas & Andrew Hunt, [The Pragmatic Programmer](https://www.amazon.co.uk/Pragmatic-Programmer-Anniversary-Journey-Mastery/dp/B0833F1T3V)
 
-## Built-in Tools
+**The Problem**: Let's say that you and the agent are aligned on what to build. What happens when the agent _still_ produces crap?
 
-30+ tools across 8 categories:
+It's time to look at your feedback loops. Without feedback on how the code it produces actually runs, the agent will be flying blind.
 
-| Category | Tools | Description |
-|----------|-------|-------------|
-| **Filesystem** | `read_file`, `write_file`, `edit_file`, `list_files`, `search`, `glob` | File operations with virtual FS routing |
-| **Runtime** | `exec`, `browser` | Shell commands (approval workflow) + browser automation |
-| **Web** | `web_search`, `web_fetch` | Search (Brave, DuckDuckGo) + content extraction |
-| **Memory** | `memory_search`, `memory_get`, `knowledge_graph_search` | 3-tier memory + KG traversal |
-| **Media** | `create_image`, `create_audio`, `create_video`, `read_*`, `tts` | Generation + analysis (multi-provider) |
-| **Skills** | `skill_search`, `use_skill`, `skill_manage` | BM25 + semantic hybrid search |
-| **Teams** | `team_tasks`, `spawn`, `delegate`, `message` | Task board + orchestration + messaging |
-| **Automation** | `cron`, `heartbeat`, `sessions_*` | Scheduling + session management |
+**The Fix**: You need the usual tranche of feedback loops: static types, browser access, and automated tests.
 
-> Full tool reference at [docs.goclaw.sh](https://docs.goclaw.sh/#custom-tools)
+For automated tests, a red-green-refactor loop is critical. This is where the agent writes a failing test first, then fixes the test. This helps give the agent a consistent level of feedback that results in far better code.
 
-## Documentation
+I've built a **[`/tdd`](./skills/engineering/tdd/SKILL.md) skill** you can slot into any project. It encourages red-green-refactor and gives the agent plenty of guidance on what makes good and bad tests.
 
-Full documentation at **[docs.goclaw.sh](https://docs.goclaw.sh)** — or browse the source in [`goclaw-docs/`](https://github.com/nextlevelbuilder/goclaw-docs)
+For debugging, I've also built a **[`/diagnosing-bugs`](./skills/engineering/diagnosing-bugs/SKILL.md)** skill that wraps best debugging practices into a disciplined loop, gated phase by phase.
 
-| Section | Topics |
-|---------|--------|
-| [Getting Started](https://docs.goclaw.sh/#what-is-goclaw) | Installation, Quick Start, Configuration, Web Dashboard Tour |
-| [Core Concepts](https://docs.goclaw.sh/#how-goclaw-works) | Agent Loop, Sessions, Tools, Memory, Multi-Tenancy |
-| [Agents](https://docs.goclaw.sh/#creating-agents) | Creating Agents, Context Files, Personality, Sharing & Access |
-| [Providers](https://docs.goclaw.sh/#providers-overview) | Anthropic, OpenAI, OpenRouter, Gemini, DeepSeek, +15 more |
-| [Channels](https://docs.goclaw.sh/#channels-overview) | Telegram, Discord, Slack, Feishu, Zalo, WhatsApp, WebSocket |
-| [Agent Teams](https://docs.goclaw.sh/#teams-what-are-teams) | Teams, Task Board, Messaging, Delegation & Handoff |
-| [Advanced](https://docs.goclaw.sh/#custom-tools) | Custom Tools, MCP, Skills, Cron, Sandbox, Hooks, RBAC |
-| [Deployment](https://docs.goclaw.sh/#deploy-docker-compose) | Docker Compose, Database, Security, Observability, Tailscale |
-| [Reference](https://docs.goclaw.sh/#cli-commands) | CLI Commands, REST API, WebSocket Protocol, Environment Variables |
+### #4: We Built A Ball Of Mud
 
-## Testing
+> "Invest in the design of the system _every day_."
+>
+> Kent Beck, [Extreme Programming Explained](https://www.amazon.co.uk/Extreme-Programming-Explained-Embrace-Change/dp/0321278658)
 
-```bash
-go test ./...                                    # Unit tests
-go test -v ./tests/integration/ -timeout 120s    # Integration tests (requires running gateway)
-```
+> "The best modules are deep. They allow a lot of functionality to be accessed through a simple interface."
+>
+> John Ousterhout, [A Philosophy Of Software Design](https://www.amazon.co.uk/Philosophy-Software-Design-2nd/dp/173210221X)
 
-## Project Status
+**The Problem**: Most apps built with agents are complex and hard to change. Because agents can radically speed up coding, they also accelerate software entropy. Codebases get more complex at an unprecedented rate.
 
-See [CHANGELOG.md](CHANGELOG.md) for detailed feature status including what's been tested in production and what's still in progress.
+**The Fix** for this is a radical new approach to AI-powered development: caring about the design of the code.
 
-## Acknowledgments
+This is built in to every layer of these skills:
 
-GoClaw was originally inspired by the [OpenClaw](https://github.com/openclaw/openclaw) project architecture.
+- [`/to-spec`](./skills/engineering/to-spec/SKILL.md) quizzes you about which modules you're touching before creating a spec
 
-## License
+And crucially, [`/improve-codebase-architecture`](./skills/engineering/improve-codebase-architecture/SKILL.md) surveys a codebase for deepening opportunities and hands you the candidates. I recommend running it on your codebase once every few days. It is a survey, not a rescue: on a genuinely old codebase it will find real candidates, but it won't untangle the mud for you.
 
-[CC BY-NC 4.0](LICENSE) — Creative Commons Attribution-NonCommercial 4.0 International
+### Summary
 
-## Star History
+Software engineering fundamentals matter more than ever. These skills are my best effort at condensing these fundamentals into repeatable practices, to help you ship the best apps of your career. Enjoy.
 
-<a href="https://www.star-history.com/?repos=nextlevelbuilder%2Fgoclaw&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/image?repos=nextlevelbuilder/goclaw&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/image?repos=nextlevelbuilder/goclaw&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/image?repos=nextlevelbuilder/goclaw&type=date&legend=top-left" />
- </picture>
-</a>
+## Reference
+
+These split on one axis — who can invoke them. **User-invoked** skills are reachable only when you type them (e.g. `/grill-me`); their job is to orchestrate. **Model-invoked** skills can be invoked by you _or_ reached for automatically by the agent when the task fits; they hold the reusable discipline. A user-invoked skill may invoke model-invoked skills, but never another user-invoked one.
+
+### Engineering
+
+Skills I use daily for code work.
+
+**User-invoked**
+
+- **[ask-matt](./skills/engineering/ask-matt/SKILL.md)** — Ask which skill or flow fits your situation. A router over the user-invoked skills in this repo.
+- **[grill-with-docs](./skills/engineering/grill-with-docs/SKILL.md)** — Grilling session that also builds your project's domain model, sharpening terminology and updating `CONTEXT.md` and ADRs inline.
+- **[triage](./skills/engineering/triage/SKILL.md)** — Move issues through a state machine of triage roles.
+- **[improve-codebase-architecture](./skills/engineering/improve-codebase-architecture/SKILL.md)** — Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
+- **[setup-matt-pocock-skills](./skills/engineering/setup-matt-pocock-skills/SKILL.md)** — Configure this repo for the engineering skills (issue tracker, triage labels, domain doc layout). Run once per repo before using the other engineering skills.
+- **[to-spec](./skills/engineering/to-spec/SKILL.md)** — Turn the current conversation into a spec and publish it to the issue tracker. No interview — just synthesizes what you've already discussed.
+- **[to-tickets](./skills/engineering/to-tickets/SKILL.md)** — Break any plan, spec, or conversation into a set of tracer-bullet tickets, each declaring its blocking edges — written as text in a local file, or as native blocking links on a real tracker.
+- **[implement](./skills/engineering/implement/SKILL.md)** — Build the work described by a spec or set of tickets, driving `/tdd` at pre-agreed seams and closing out with `/code-review` before committing.
+- **[wayfinder](./skills/engineering/wayfinder/SKILL.md)** — Plan a huge chunk of work, more than one agent session can hold, as a shared map of decision tickets on the issue tracker — resolve them one at a time until the way to the destination is clear.
+
+**Model-invoked**
+
+- **[prototype](./skills/engineering/prototype/SKILL.md)** — Build a throwaway prototype to answer a design question — a single shareable HTML file for state/logic questions, or several radically different UI variations toggleable from one route.
+- **[diagnosing-bugs](./skills/engineering/diagnosing-bugs/SKILL.md)** — Disciplined diagnosis loop for hard bugs and performance regressions: build a feedback loop that goes red on this bug → minimise → hypothesise → instrument → fix → regression-test.
+- **[research](./skills/engineering/research/SKILL.md)** — Investigate a question against high-trust primary sources and capture the findings as a cited Markdown file in the repo, run as a background agent.
+- **[tdd](./skills/engineering/tdd/SKILL.md)** — Test-driven development with a red-green-refactor loop. Builds features or fixes bugs one vertical slice at a time.
+- **[domain-modeling](./skills/engineering/domain-modeling/SKILL.md)** — Actively build and sharpen a project's domain model — challenge terms against the glossary, stress-test with edge-case scenarios, and update `CONTEXT.md` and ADRs inline.
+- **[codebase-design](./skills/engineering/codebase-design/SKILL.md)** — Shared discipline and vocabulary for designing deep modules: a lot of behaviour behind a small interface, placed at a clean seam, testable through that interface.
+- **[code-review](./skills/engineering/code-review/SKILL.md)** — Two-axis review of the diff since a fixed point: **Standards** (does it follow the repo's coding standards, plus a Fowler smell baseline?) and **Spec** (does it faithfully implement the originating issue/spec?), run as parallel sub-agents so neither pollutes the other.
+- **[resolving-merge-conflicts](./skills/engineering/resolving-merge-conflicts/SKILL.md)** — Work through an in-progress git merge or rebase conflict hunk by hunk, resolving by intent traced to each side's primary source, then finish the operation — never `--abort`.
+- **[wizard](./skills/engineering/wizard/SKILL.md)** — Generate an interactive bash wizard that walks a human through steps only they can perform: provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, or running a one-off migration or cutover.
+
+### Productivity
+
+General workflow tools, not code-specific.
+
+**User-invoked**
+
+- **[grill-me](./skills/productivity/grill-me/SKILL.md)** — Get relentlessly interviewed about a plan or design until every branch of the design tree is resolved.
+- **[handoff](./skills/productivity/handoff/SKILL.md)** — Compact the current conversation into a handoff document so another agent can continue the work.
+- **[teach](./skills/productivity/teach/SKILL.md)** — Teach the user a new skill or concept over multiple sessions, using the current directory as a stateful teaching workspace.
+- **[to-questionnaire](./skills/productivity/to-questionnaire/SKILL.md)** — Turn a decision you can't answer alone into a Markdown questionnaire for the one person who can — filled in async, or together over a meeting. It grills you about the send (who it's for, what you need back), not the subject.
+- **[wait-what](./skills/productivity/wait-what/SKILL.md)** — Fire this the moment a message doesn't land. The agent re-pitches it with the context you're missing, in plain English, using your `CONTEXT.md` vocabulary.
+
+**Model-invoked**
+
+- **[grilling](./skills/productivity/grilling/SKILL.md)** — Interview the user relentlessly about a plan, decision, or idea until every branch of the design tree is resolved. The reusable interview primitive behind `grill-me`, `grill-with-docs`, `triage`, `wayfinder` and `improve-codebase-architecture`.
+- **[writing-for-agents](./skills/productivity/writing-for-agents/SKILL.md)** — Writing documents for agents: skills, AGENTS.md/CLAUDE.md, and any doc an agent reaches by a pointer.

@@ -153,7 +153,7 @@ func (s *signallingProvider) Chat(ctx context.Context, req providers.ChatRequest
 // TestMaybeSummarize_MaxTokensDynamic verifies that maybeSummarize passes
 // max_tokens == dynamicSummaryMax(estimatedInputTokens) to the provider.
 func TestMaybeSummarize_MaxTokensDynamic(t *testing.T) {
-	const contextWindow = 10000
+	const contextWindow = 40000
 
 	// Build history large enough to exceed the compaction threshold.
 	// threshold = contextWindow * DefaultHistoryShare = 10000 * 0.85 = 8500.
@@ -179,6 +179,10 @@ func TestMaybeSummarize_MaxTokensDynamic(t *testing.T) {
 		history:          history,
 		lastPromptTokens: 0, // no calibration → falls back to EstimateTokens
 		lastMsgCount:     0,
+		session: &store.SessionData{
+			ContextMessages: append([]providers.Message(nil), history...),
+			ContextWindow:   contextWindow,
+		},
 	}
 
 	loop := &Loop{
@@ -217,14 +221,63 @@ func TestMaybeSummarize_MaxTokensDynamic(t *testing.T) {
 		t.Fatalf("Options[\"max_tokens\"] type = %T, want int", maxTokensRaw)
 	}
 
-	// Compute expected using the same formula the implementation uses.
-	// keepLast=4, history has 10 messages → toSummarize = history[:6].
-	// tokenCounter nil → rune/3 fallback on the fixture content.
-	toSummarize := history[:len(history)-4]
-	expectedIn := loop.estimateSummaryInputTokens(toSummarize)
+	expectedIn := loop.countCompactionPromptTokens(req.Messages[0].Content)
 	wantMax := dynamicSummaryMax(expectedIn)
 	if maxTokens != wantMax {
 		t.Errorf("max_tokens = %d, want %d (dynamicSummaryMax(%d))", maxTokens, wantMax, expectedIn)
+	}
+}
+
+func TestMaybeSummarize_TrimsCompactionRequestToFitContextWindow(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sp := &signallingProvider{
+		capturingProvider: capturingProvider{response: "compaction summary"},
+		done:              done,
+	}
+
+	longContent := makeLongString(12000)
+	history := make([]providers.Message, 8)
+	for i := range history {
+		if i%2 == 0 {
+			history[i] = providers.Message{Role: "user", Content: longContent}
+		} else {
+			history[i] = providers.Message{Role: "assistant", Content: longContent}
+		}
+	}
+
+	sessions := &nopSessionStore{
+		history: history,
+		session: &store.SessionData{
+			ContextMessages: append([]providers.Message(nil), history...),
+			ContextWindow:   40_000,
+		},
+	}
+
+	loop := &Loop{
+		provider:      sp,
+		model:         "claude-3-5-sonnet",
+		contextWindow: 40_000,
+		sessions:      sessions,
+		hasMemory:     false,
+	}
+
+	loop.maybeSummarize(context.Background(), "test-session-key")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for maybeSummarize to call provider.Chat")
+	}
+
+	if len(sp.captured) == 0 {
+		t.Fatal("provider.Chat was not called")
+	}
+
+	req := sp.captured[0]
+	inputTokens := loop.countCompactionPromptTokens(req.Messages[0].Content)
+	maxTokens, _ := req.Options["max_tokens"].(int)
+	if got := inputTokens + maxTokens + compactionRequestSafetyBufferTokens; got > 40_000 {
+		t.Fatalf("compaction request budget = %d, want <= 40000", got)
 	}
 }
 
@@ -257,12 +310,16 @@ func TestMaybeSummarize_KeepsToolChainAtomic(t *testing.T) {
 		history:          history,
 		lastPromptTokens: 0,
 		lastMsgCount:     0,
+		session: &store.SessionData{
+			ContextMessages: append([]providers.Message(nil), history...),
+			ContextWindow:   10_000,
+		},
 	}
 
 	loop := &Loop{
 		provider:      sp,
 		model:         "claude-3-5-sonnet",
-		contextWindow: 1000,
+		contextWindow: 10_000,
 		sessions:      sessions,
 		hasMemory:     false,
 	}

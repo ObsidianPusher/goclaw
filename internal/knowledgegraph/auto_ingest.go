@@ -11,6 +11,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -105,6 +106,7 @@ func (a *UnifiedKGIngest) RunWithExtractor(ctx context.Context, req UnifiedKGIng
 	if req.AgentID == "" || strings.TrimSpace(req.Text) == "" || provider == nil || model == "" {
 		return 0, 0, 0, 0, nil
 	}
+	ctx = retrypolicy.WithBackgroundRetry(ctx, a.systemConfigs, "")
 
 	extractor := NewExtractor(provider, model, minConfidence)
 	result, err := extractor.Extract(ctx, req.Text)

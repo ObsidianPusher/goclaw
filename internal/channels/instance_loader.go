@@ -15,6 +15,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -39,6 +40,7 @@ type InstanceLoader struct {
 	agentStore        store.AgentStore
 	providerReg       *providers.Registry
 	pendingCompactCfg *config.PendingCompactionConfig
+	systemConfigs     store.SystemConfigStore
 	factories         map[string]ChannelFactory
 	manager           *Manager
 	msgBus            *bus.MessageBus
@@ -76,6 +78,10 @@ func (l *InstanceLoader) SetProviderRegistry(reg *providers.Registry) {
 // Must be called before LoadAll/Reload.
 func (l *InstanceLoader) SetPendingCompactionConfig(cfg *config.PendingCompactionConfig) {
 	l.pendingCompactCfg = cfg
+}
+
+func (l *InstanceLoader) SetSystemConfigs(sc store.SystemConfigStore) {
+	l.systemConfigs = sc
 }
 
 // RegisterFactory registers a factory for a channel type (e.g., "telegram", "discord").
@@ -317,6 +323,7 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 				cc.KeepRecent = l.pendingCompactCfg.KeepRecent
 				cc.MaxTokens = l.pendingCompactCfg.MaxTokens
 			}
+			cc.RetryCount = retrypolicy.LoadBackgroundRetryCount(tctx, l.systemConfigs)
 			pc.SetPendingCompaction(cc)
 			slog.Debug("pending compaction configured", "channel", inst.Name, "provider", p.Name(), "model", model,
 				"threshold", cc.Threshold, "keep_recent", cc.KeepRecent, "max_tokens", cc.MaxTokens)

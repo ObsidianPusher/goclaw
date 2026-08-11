@@ -274,34 +274,49 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 			}
 		}
 
-		var prompt strings.Builder
-		prompt.WriteString(compactionSummaryPrompt)
-		if len(mediaKinds) > 0 {
-			// Deduplicate and count media types for a compact note.
-			counts := make(map[string]int)
-			for _, k := range mediaKinds {
-				counts[k]++
-			}
-			prompt.WriteString("Note: user shared media files (")
-			first := true
-			for k, n := range counts {
-				if !first {
-					prompt.WriteString(", ")
+		buildPrompt := func(toSummarize []providers.Message) string {
+			var prompt strings.Builder
+			prompt.WriteString(compactionSummaryPrompt)
+			if len(mediaKinds) > 0 {
+				// Deduplicate and count media types for a compact note.
+				counts := make(map[string]int)
+				for _, k := range mediaKinds {
+					counts[k]++
 				}
-				prompt.WriteString(fmt.Sprintf("%d %s(s)", n, k))
-				first = false
+				prompt.WriteString("Note: user shared media files (")
+				first := true
+				for k, n := range counts {
+					if !first {
+						prompt.WriteString(", ")
+					}
+					prompt.WriteString(fmt.Sprintf("%d %s(s)", n, k))
+					first = false
+				}
+				prompt.WriteString(") which are no longer in context. Mention briefly if relevant.\n\n")
 			}
-			prompt.WriteString(") which are no longer in context. Mention briefly if relevant.\n\n")
+			if summary != "" {
+				prompt.WriteString("Existing context: " + summary + "\n\n")
+			}
+			prompt.WriteString(renderMessagesForCompaction(toSummarize))
+			return prompt.String()
 		}
-		if summary != "" {
-			prompt.WriteString("Existing context: " + summary + "\n\n")
-		}
-		prompt.WriteString(renderMessagesForCompaction(toSummarize))
 
-		inTokens := l.estimateSummaryInputTokens(toSummarize)
+		adjustedSplitIdx, prompt, inTokens, ok := l.fitCompactionRequest(history, splitIdx, buildPrompt)
+		if !ok {
+			slog.Warn("summarization skipped: compaction request would exceed model context",
+				"session", sessionKey,
+				"original_split_idx", splitIdx,
+				"context_window", l.resolveCompactionContextWindow(),
+			)
+			return
+		}
+
+		toSummarize = history[:adjustedSplitIdx]
+		kept = append([]providers.Message(nil), history[adjustedSplitIdx:]...)
+
 		slog.Info("compact_budget", "agent", l.id, "in_tokens", inTokens, "out_tokens", dynamicSummaryMax(inTokens))
 		resp, err := l.provider.Chat(sctx, providers.ChatRequest{
-			Messages: []providers.Message{{Role: "user", Content: prompt.String()}},
+			Messages: []providers.Message{{Role: "user", Content: prompt}},
 			Model:    l.model,
 			Options:  map[string]any{"max_tokens": dynamicSummaryMax(inTokens), "temperature": 0.3},
 		})

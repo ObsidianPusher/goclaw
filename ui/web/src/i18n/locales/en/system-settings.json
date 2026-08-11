@@ -30,6 +30,14 @@
     "intentClassifyHint": "Classify user intent before routing to the agent.",
     "intentClassifyInfo": "Messages are classified to optimize agent routing and behavior."
   },
+  "retry": {
+    "title": "Request Retries",
+    "description": "Configure backend retry counts separately for conversation requests and system background jobs.",
+    "dialogRetryCount": "Conversation Retry Count",
+    "dialogRetryCountHint": "Automatic retry count when agent conversation requests fail or return no reply. Default 5. Set 0 to disable.",
+    "backgroundRetryCount": "Background Retry Count",
+    "backgroundRetryCountHint": "Automatic retry count for background jobs such as knowledge-graph extraction, pending-message compaction, vault enrichment, and session consolidation. Default 5. Set 0 to disable."
+  },
   "kg": {
     "title": "Knowledge Graph",
     "description": "Configure knowledge-graph auto-extraction behavior. The extraction model comes from the shared system LLM above.",

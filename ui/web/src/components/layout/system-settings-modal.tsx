@@ -58,6 +58,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
   const [toolStatus, setToolStatus] = useState(true);
   const [blockReply, setBlockReply] = useState(false);
   const [intentClassify, setIntentClassify] = useState(true);
+  const [dialogRetryCount, setDialogRetryCount] = useState("5");
+  const [backgroundRetryCount, setBackgroundRetryCount] = useState("5");
   const [backupOutputDir, setBackupOutputDir] = useState("");
   const [backupIntervalMinutes, setBackupIntervalMinutes] = useState("");
 
@@ -92,6 +94,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       toolStatus: parseBool(configs["gateway.tool_status"], true),
       blockReply: parseBool(configs["gateway.block_reply"], false),
       intentClassify: parseBool(configs["gateway.intent_classify"], true),
+      dialogRetryCount: configs["request.dialog_retry_count"] ?? "5",
+      backgroundRetryCount: configs["request.background_retry_count"] ?? "5",
       backupOutputDir: configs["backup.output_dir"] ?? "",
       backupIntervalMinutes: configs["backup.interval_minutes"] ?? "",
       llmProvider: sharedProvider,
@@ -127,6 +131,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
     setToolStatus(s.toolStatus);
     setBlockReply(s.blockReply);
     setIntentClassify(s.intentClassify);
+    setDialogRetryCount(s.dialogRetryCount);
+    setBackgroundRetryCount(s.backgroundRetryCount);
     setBackupOutputDir(s.backupOutputDir);
     setBackupIntervalMinutes(s.backupIntervalMinutes);
     setLlmProvider(s.llmProvider);
@@ -162,6 +168,8 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       if (toolStatus !== init.toolStatus) updates["gateway.tool_status"] = String(toolStatus);
       if (blockReply !== init.blockReply) updates["gateway.block_reply"] = String(blockReply);
       if (intentClassify !== init.intentClassify) updates["gateway.intent_classify"] = String(intentClassify);
+      if (dialogRetryCount !== init.dialogRetryCount) updates["request.dialog_retry_count"] = dialogRetryCount;
+      if (backgroundRetryCount !== init.backgroundRetryCount) updates["request.background_retry_count"] = backgroundRetryCount;
       if (backupOutputDir !== init.backupOutputDir) updates["backup.output_dir"] = backupOutputDir;
       if (backupIntervalMinutes !== init.backupIntervalMinutes) updates["backup.interval_minutes"] = backupIntervalMinutes;
       if (llmProvider !== init.llmProvider) updates["llm.provider"] = llmProvider;
@@ -334,6 +342,46 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
             </Card>
 
             <FeatureSwitchGroup title={t("ux.title")} description={t("ux.description")} items={uxItems} />
+
+            <Card className="border-cyan-200 dark:border-cyan-800">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Network className="h-4 w-4 text-cyan-500" />
+                  {t("retry.title")}
+                </CardTitle>
+                <CardDescription>{t("retry.description")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-0">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dialogRetryCount" className="text-xs">{t("retry.dialogRetryCount")}</Label>
+                  <Input
+                    id="dialogRetryCount"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={dialogRetryCount}
+                    onChange={(e) => setDialogRetryCount(e.target.value)}
+                    placeholder="5"
+                    className="max-w-[180px] text-base md:text-sm"
+                  />
+                  <p className="text-xs text-muted-foreground">{t("retry.dialogRetryCountHint")}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="backgroundRetryCount" className="text-xs">{t("retry.backgroundRetryCount")}</Label>
+                  <Input
+                    id="backgroundRetryCount"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={backgroundRetryCount}
+                    onChange={(e) => setBackgroundRetryCount(e.target.value)}
+                    placeholder="5"
+                    className="max-w-[180px] text-base md:text-sm"
+                  />
+                  <p className="text-xs text-muted-foreground">{t("retry.backgroundRetryCountHint")}</p>
+                </div>
+              </CardContent>
+            </Card>
 
             <Card className="border-amber-200 dark:border-amber-800">
               <CardHeader>

@@ -494,6 +494,7 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 			BuiltinToolSettings:   builtinSettings,
 			TenantToolSettings:    tenantToolSettings,
 			TenantAllowedPaths:    tenantAllowedPaths,
+			SystemConfigs:         deps.SystemConfigs,
 			DisabledTools:         disabledTools,
 			ReasoningConfig:       store.ResolveEffectiveReasoningConfig(providerReasoningDefaults, ag.ParseReasoningConfig()),
 			PromptMode:            PromptMode(ag.ParsePromptMode()),

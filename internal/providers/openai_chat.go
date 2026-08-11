@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 )
@@ -66,156 +65,140 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 	stripThinking, _ := req.Options[OptStripThinking].(bool)
 	body := p.buildRequestBody(model, req, true)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
-
-	// Retry only the connection phase; once streaming starts, no retry.
-	respBody, err := RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
-		return p.doRequest(ctx, body)
-	})
-
-	// Auto-clamp max_tokens and retry once if the model rejects the value
-	if err != nil {
-		if clamped := clampMaxTokensFromError(err, body); clamped {
-			slog.Info("max_tokens clamped, retrying stream", "model", model, "limit", clampedLimit(body))
-			respBody, err = RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
-				return p.doRequest(ctx, body)
-			})
+	streamFn := func() (*ChatResponse, error) {
+		respBody, err := p.doRequest(ctx, body)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	// Wrap respBody so ctx cancellation closes the socket, unblocking bufio.Scanner.
-	cb := NewCtxBody(ctx, respBody)
-	defer cb.Close()
+		cb := NewCtxBody(ctx, respBody)
+		defer cb.Close()
 
-	result := &ChatResponse{FinishReason: "stop"}
-	accumulators := make(map[int]*toolCallAccumulator)
-	sawEvent := false
+		result := &ChatResponse{FinishReason: "stop"}
+		accumulators := make(map[int]*toolCallAccumulator)
+		sawEvent := false
 
-	sse := NewSSEScanner(cb)
-	for sse.Next() {
-		sawEvent = true
-		data := sse.Data()
+		sse := NewSSEScanner(cb)
+		for sse.Next() {
+			sawEvent = true
+			data := sse.Data()
 
-		var chunk openAIStreamChunk
-		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			continue
-		}
-
-		// Usage chunk often has empty choices — extract usage before skipping.
-		// When stream_options.include_usage is true, the final chunk contains
-		// usage data but choices is typically an empty array.
-		if chunk.Usage != nil {
-			result.Usage = &Usage{
-				PromptTokens:     chunk.Usage.PromptTokens,
-				CompletionTokens: chunk.Usage.CompletionTokens,
-				TotalTokens:      chunk.Usage.TotalTokens,
-			}
-			if chunk.Usage.PromptTokensDetails != nil {
-				result.Usage.CacheReadTokens = chunk.Usage.PromptTokensDetails.CachedTokens
-			}
-			if chunk.Usage.CompletionTokensDetails != nil && chunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
-				result.Usage.ThinkingTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
-			}
-		}
-
-		if len(chunk.Choices) == 0 {
-			continue
-		}
-
-		delta := chunk.Choices[0].Delta
-		reasoning := delta.ReasoningContent
-		if reasoning == "" {
-			reasoning = delta.Reasoning
-		}
-		if reasoning != "" && !stripThinking {
-			result.Thinking += reasoning
-			if onChunk != nil {
-				onChunk(StreamChunk{Thinking: reasoning})
-			}
-		}
-		if delta.Content != "" {
-			result.Content += delta.Content
-			if onChunk != nil {
-				onChunk(StreamChunk{Content: delta.Content})
-			}
-		}
-
-		// Accumulate images from delta.images[].
-		// Each chunk may carry one or more image parts; we collect all into result.Images.
-		// Malformed data URLs are skipped with a warning — they don't abort the stream.
-		for _, img := range delta.Images {
-			mimeType, b64Data, err := parseDataURL(img.ImageURL.URL)
-			if err != nil {
-				slog.Warn("openai_stream: skipping malformed image data URL",
-					"type", img.Type, "url_len", len(img.ImageURL.URL), "error", err)
+			var chunk openAIStreamChunk
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 				continue
 			}
-			result.Images = append(result.Images, ImageContent{
-				MimeType: mimeType,
-				Data:     b64Data,
-			})
-		}
 
-		// Accumulate streamed tool calls
-		for _, tc := range delta.ToolCalls {
-			acc, ok := accumulators[tc.Index]
-			if !ok {
-				acc = &toolCallAccumulator{
-					ToolCall: ToolCall{ID: tc.ID, Name: strings.TrimSpace(tc.Function.Name)},
+			if chunk.Usage != nil {
+				result.Usage = &Usage{
+					PromptTokens:     chunk.Usage.PromptTokens,
+					CompletionTokens: chunk.Usage.CompletionTokens,
+					TotalTokens:      chunk.Usage.TotalTokens,
 				}
-				accumulators[tc.Index] = acc
+				if chunk.Usage.PromptTokensDetails != nil {
+					result.Usage.CacheReadTokens = chunk.Usage.PromptTokensDetails.CachedTokens
+				}
+				if chunk.Usage.CompletionTokensDetails != nil && chunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
+					result.Usage.ThinkingTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
+				}
 			}
-			if tc.Function.Name != "" {
-				acc.Name = strings.TrimSpace(tc.Function.Name)
+
+			if len(chunk.Choices) == 0 {
+				continue
 			}
-			acc.rawArgs += tc.Function.Arguments
-			if tc.Function.ThoughtSignature != "" {
-				acc.thoughtSig = tc.Function.ThoughtSignature
+
+			delta := chunk.Choices[0].Delta
+			reasoning := delta.ReasoningContent
+			if reasoning == "" {
+				reasoning = delta.Reasoning
+			}
+			if reasoning != "" && !stripThinking {
+				result.Thinking += reasoning
+				if onChunk != nil {
+					onChunk(StreamChunk{Thinking: reasoning})
+				}
+			}
+			if delta.Content != "" {
+				result.Content += delta.Content
+				if onChunk != nil {
+					onChunk(StreamChunk{Content: delta.Content})
+				}
+			}
+
+			for _, img := range delta.Images {
+				mimeType, b64Data, err := parseDataURL(img.ImageURL.URL)
+				if err != nil {
+					slog.Warn("openai_stream: skipping malformed image data URL",
+						"type", img.Type, "url_len", len(img.ImageURL.URL), "error", err)
+					continue
+				}
+				result.Images = append(result.Images, ImageContent{
+					MimeType: mimeType,
+					Data:     b64Data,
+				})
+			}
+
+			for _, tc := range delta.ToolCalls {
+				acc, ok := accumulators[tc.Index]
+				if !ok {
+					acc = &toolCallAccumulator{
+						ToolCall: ToolCall{ID: tc.ID, Name: strings.TrimSpace(tc.Function.Name)},
+					}
+					accumulators[tc.Index] = acc
+				}
+				if tc.Function.Name != "" {
+					acc.Name = strings.TrimSpace(tc.Function.Name)
+				}
+				acc.rawArgs += tc.Function.Arguments
+				if tc.Function.ThoughtSignature != "" {
+					acc.thoughtSig = tc.Function.ThoughtSignature
+				}
+			}
+
+			if chunk.Choices[0].FinishReason != "" {
+				result.FinishReason = chunk.Choices[0].FinishReason
 			}
 		}
 
-		if chunk.Choices[0].FinishReason != "" {
-			result.FinishReason = chunk.Choices[0].FinishReason
+		if err := sse.Err(); err != nil {
+			if !sawEvent {
+				return nil, MarkRetryable(fmt.Errorf("%s: stream read error before first event: %w", p.name, err))
+			}
+			return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
+		}
+		if !sawEvent {
+			return nil, MarkRetryable(fmt.Errorf("%s: stream returned no SSE events; check api_base and upstream API compatibility", p.name))
 		}
 
-	}
-
-	// Check for scanner errors (timeout, connection reset, etc.)
-	if err := sse.Err(); err != nil {
-		return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
-	}
-	if !sawEvent {
-		return nil, fmt.Errorf("%s: stream returned no SSE events; check api_base and upstream API compatibility", p.name)
-	}
-
-	// Parse accumulated tool call arguments
-	for i := 0; i < len(accumulators); i++ {
-		acc := accumulators[i]
-		args := make(map[string]any)
-		if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
-			slog.Warn("openai_stream: failed to parse tool call arguments",
-				"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
-			acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+		for i := 0; i < len(accumulators); i++ {
+			acc := accumulators[i]
+			args := make(map[string]any)
+			if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
+				slog.Warn("openai_stream: failed to parse tool call arguments",
+					"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
+				acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+			}
+			acc.Arguments = args
+			if acc.thoughtSig != "" {
+				acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
+			}
+			result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
 		}
-		acc.Arguments = args
-		if acc.thoughtSig != "" {
-			acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
+
+		if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
+			result.FinishReason = "tool_calls"
 		}
-		result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
+
+		if onChunk != nil {
+			onChunk(StreamChunk{Done: true})
+		}
+		return result, nil
 	}
 
-	// Only override finish_reason when stream wasn't truncated.
-	// Preserve "length" so agent loop can detect truncation and retry.
-	if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
-		result.FinishReason = "tool_calls"
+	resp, err := RetryDo(ctx, p.retryConfig, streamFn)
+	if err != nil && clampMaxTokensFromError(err, body) {
+		slog.Info("max_tokens clamped, retrying stream", "model", model, "limit", clampedLimit(body))
+		resp, err = RetryDo(ctx, p.retryConfig, streamFn)
 	}
-
-	if onChunk != nil {
-		onChunk(StreamChunk{Done: true})
-	}
-
-	return result, nil
+	return resp, err
 }
 
 const maxToolCallIDLen = 40

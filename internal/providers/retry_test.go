@@ -245,6 +245,23 @@ func TestRetryDo_NonRetryableError_NoRetry(t *testing.T) {
 	}
 }
 
+func TestRetryDo_UsesContextRetryCountOverride(t *testing.T) {
+	cfg := RetryConfig{Attempts: 1, MinDelay: time.Millisecond, MaxDelay: time.Millisecond}
+	var calls int32
+	_, err := RetryDo(WithRetryCount(context.Background(), 2), cfg, func() (string, error) {
+		if atomic.AddInt32(&calls, 1) < 3 {
+			return "", &HTTPError{Status: 503, Body: "busy"}
+		}
+		return "ok", nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+}
+
 func TestRetryDo_MaxAttemptsExhausted(t *testing.T) {
 	cfg := RetryConfig{Attempts: 3, MinDelay: time.Millisecond, MaxDelay: 10 * time.Millisecond}
 	var calls int

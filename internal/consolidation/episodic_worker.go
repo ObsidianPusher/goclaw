@@ -10,17 +10,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
-	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
 // episodicWorker handles session.completed events → creates episodic summaries.
 type episodicWorker struct {
 	store         store.EpisodicStore
-	sessions      store.SessionCoreStore      // for reading session messages during summarization
-	systemConfigs store.SystemConfigStore     // per-tenant provider config
-	registry      *providers.Registry         // provider resolution
+	sessions      store.SessionCoreStore  // for reading session messages during summarization
+	systemConfigs store.SystemConfigStore // per-tenant provider config
+	registry      *providers.Registry     // provider resolution
 	eventBus      eventbus.DomainEventBus
 	alertDeps     bgalert.AlertDeps
 }
@@ -167,6 +168,11 @@ func (w *episodicWorker) summarizeFromMessages(ctx context.Context, provider pro
 
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if tid := store.TenantIDFromContext(ctx); tid != uuid.Nil {
+		sctx = retrypolicy.WithBackgroundRetry(sctx, w.systemConfigs, tid.String())
+	} else {
+		sctx = retrypolicy.WithBackgroundRetry(sctx, w.systemConfigs, "")
+	}
 
 	resp, err := provider.Chat(sctx, providers.ChatRequest{
 		Messages: []providers.Message{

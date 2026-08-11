@@ -30,6 +30,14 @@
     "intentClassifyHint": "在路由到Agent之前分类用户意图。",
     "intentClassifyInfo": "消息被分类以优化Agent路由和行为。"
   },
+  "retry": {
+    "title": "请求重试",
+    "description": "分别控制对话链路和系统后台任务的后端请求重试次数。",
+    "dialogRetryCount": "对话重试次数",
+    "dialogRetryCountHint": "Agent 对话链路请求失败或无回复时的自动重试次数，默认 5，0 表示关闭。",
+    "backgroundRetryCount": "后台重试次数",
+    "backgroundRetryCountHint": "知识图谱提取、待处理消息压缩、Vault 增强、会话整合等后台任务的自动重试次数，默认 5，0 表示关闭。"
+  },
   "kg": {
     "title": "知识图谱",
     "description": "配置知识图谱自动提取行为；提取所用模型来自上方共享系统级 LLM 配置。",

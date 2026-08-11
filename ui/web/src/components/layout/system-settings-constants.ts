@@ -21,6 +21,8 @@ export interface InitState {
   toolStatus: boolean;
   blockReply: boolean;
   intentClassify: boolean;
+  dialogRetryCount: string;
+  backgroundRetryCount: string;
   backupOutputDir: string;
   backupIntervalMinutes: string;
   llmProvider: string;
@@ -37,6 +39,7 @@ export interface InitState {
 
 export const DEFAULTS: InitState = {
   toolStatus: true, blockReply: false, intentClassify: true,
+  dialogRetryCount: "5", backgroundRetryCount: "5",
   backupOutputDir: "", backupIntervalMinutes: "",
   llmProvider: "", llmModel: "",
   compThreshold: "", compKeepRecent: "", compMaxTokens: "",

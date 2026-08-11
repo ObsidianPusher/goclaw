@@ -26,12 +26,41 @@ type RetryConfig struct {
 type RetryHookFunc func(attempt, maxAttempts int, err error)
 
 type retryHookKey struct{}
+type retryCountKey struct{}
+type explicitRetryableError struct{ err error }
 
 // WithRetryHook injects a retry notification callback into the context.
 // RetryDo will call this hook before each retry attempt.
 func WithRetryHook(ctx context.Context, fn RetryHookFunc) context.Context {
 	return context.WithValue(ctx, retryHookKey{}, fn)
 }
+
+// WithRetryCount overrides retry count for the current request context.
+// The value is the number of retries after the initial attempt; 0 disables retries.
+func WithRetryCount(ctx context.Context, retryCount int) context.Context {
+	if retryCount < 0 {
+		retryCount = 0
+	}
+	return context.WithValue(ctx, retryCountKey{}, retryCount)
+}
+
+// RetryCountFromContext returns the contextual retry count override.
+func RetryCountFromContext(ctx context.Context) (int, bool) {
+	v, ok := ctx.Value(retryCountKey{}).(int)
+	return v, ok
+}
+
+// MarkRetryable wraps an error so RetryDo will retry it even if it does not
+// match the built-in HTTP/network heuristics.
+func MarkRetryable(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &explicitRetryableError{err: err}
+}
+
+func (e *explicitRetryableError) Error() string { return e.err.Error() }
+func (e *explicitRetryableError) Unwrap() error { return e.err }
 
 // retryHookFromContext returns the retry hook from context, or nil.
 func retryHookFromContext(ctx context.Context) RetryHookFunc {
@@ -77,6 +106,11 @@ func IsRetryableError(err error) bool {
 		return false
 	}
 
+	var forced *explicitRetryableError
+	if errors.As(err, &forced) {
+		return true
+	}
+
 	// Check for network errors
 	var netErr net.Error
 	if errors.As(err, &netErr) {
@@ -97,6 +131,9 @@ func IsRetryableError(err error) bool {
 
 // RetryDo executes fn with retry logic using exponential backoff and jitter.
 func RetryDo[T any](ctx context.Context, cfg RetryConfig, fn func() (T, error)) (T, error) {
+	if retryCount, ok := RetryCountFromContext(ctx); ok {
+		cfg.Attempts = retryCount + 1
+	}
 	if cfg.Attempts <= 0 {
 		cfg.Attempts = 1
 	}

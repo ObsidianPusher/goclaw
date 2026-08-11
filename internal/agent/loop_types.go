@@ -184,6 +184,9 @@ type Loop struct {
 	// Filesystem tools (read_file, write_file, edit, list_files) check these at execution time.
 	tenantAllowedPaths []string
 
+	// Tenant-scoped system settings used for runtime retry policy and similar overlays.
+	systemConfigs store.SystemConfigStore
+
 	// Per-tenant disabled tools (tool name → true means excluded from LLM)
 	disabledTools map[string]bool
 
@@ -375,6 +378,9 @@ type LoopConfig struct {
 	// Tenant-specific allowed paths beyond workspace (from system_configs['allowed_paths']).
 	TenantAllowedPaths []string
 
+	// Tenant-scoped system settings used for runtime retry policy and similar overlays.
+	SystemConfigs store.SystemConfigStore
+
 	// Per-tenant disabled tools (tool name → true means excluded)
 	DisabledTools map[string]bool
 
@@ -539,6 +545,7 @@ func NewLoop(cfg LoopConfig) *Loop {
 		builtinToolSettings:   cfg.BuiltinToolSettings,
 		tenantToolSettings:    cfg.TenantToolSettings,
 		tenantAllowedPaths:    cfg.TenantAllowedPaths,
+		systemConfigs:         cfg.SystemConfigs,
 		disabledTools:         cfg.DisabledTools,
 		reasoningConfig:       cfg.ReasoningConfig,
 		promptMode:            cfg.PromptMode,

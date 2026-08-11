@@ -8,6 +8,8 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
+const compactionRequestSafetyBufferTokens = 512
+
 // compactionSummaryPrompt is the structured summarization instruction used by both
 // mid-loop compaction and background summarization. Matching OpenClaw TS compaction.ts
 // MERGE_SUMMARIES_INSTRUCTIONS + IDENTIFIER_PRESERVATION_INSTRUCTIONS.
@@ -53,18 +55,33 @@ func (l *Loop) compactMessagesInPlace(ctx context.Context, messages []providers.
 		return nil
 	}
 
+	adjustedSplitIdx, prompt, inTokens, ok := l.fitCompactionRequest(
+		messages,
+		splitIdx,
+		func(toSummarize []providers.Message) string {
+			return compactionSummaryPrompt + renderMessagesForCompaction(toSummarize)
+		},
+	)
+	if !ok {
+		slog.Warn("mid_loop_compaction_skipped_oversized",
+			"agent", l.id,
+			"original_split_idx", splitIdx,
+			"context_window", l.resolveCompactionContextWindow(),
+		)
+		return nil
+	}
+
 	// Build summary input (same pattern as maybeSummarize in loop_history.go).
-	toSummarize := messages[:splitIdx]
+	toSummarize := messages[:adjustedSplitIdx]
 
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	inTokens := l.estimateSummaryInputTokens(toSummarize)
 	slog.Info("compact_budget", "agent", l.id, "in_tokens", inTokens, "out_tokens", dynamicSummaryMax(inTokens))
 	resp, err := l.provider.Chat(sctx, providers.ChatRequest{
 		Messages: []providers.Message{{
 			Role:    "user",
-			Content: compactionSummaryPrompt + renderMessagesForCompaction(toSummarize),
+			Content: prompt,
 		}},
 		Model:   l.model,
 		Options: map[string]any{"max_tokens": dynamicSummaryMax(inTokens), "temperature": 0.3},
@@ -93,12 +110,12 @@ func (l *Loop) compactMessagesInPlace(ctx context.Context, messages []providers.
 	}
 	result := make([]providers.Message, 0, 1+keepCount)
 	result = append(result, summary)
-	result = append(result, messages[splitIdx:]...)
+	result = append(result, messages[adjustedSplitIdx:]...)
 
 	slog.Info("mid_loop_compacted",
 		"agent", l.id,
 		"original_msgs", len(messages),
-		"summarized", splitIdx,
+		"summarized", adjustedSplitIdx,
 		"kept", len(result))
 
 	return result
@@ -127,4 +144,81 @@ func (l *Loop) estimateSummaryInputTokens(messages []providers.Message) int {
 		total += len([]rune(m.Content)) / 3
 	}
 	return total
+}
+
+func (l *Loop) countCompactionPromptTokens(prompt string) int {
+	if l.tokenCounter != nil {
+		return l.tokenCounter.CountMessages(l.model, []providers.Message{{Role: "user", Content: prompt}})
+	}
+	return len([]rune(prompt)) / 3
+}
+
+func (l *Loop) resolveCompactionContextWindow() int {
+	contextWindow := l.contextWindow
+	if l.modelRegistry == nil || l.model == "" || l.provider == nil {
+		return contextWindow
+	}
+	spec := l.modelRegistry.Resolve(l.provider.Name(), l.model)
+	if spec == nil || spec.ContextWindow <= 0 {
+		return contextWindow
+	}
+	if contextWindow > 0 {
+		return min(contextWindow, spec.ContextWindow)
+	}
+	return spec.ContextWindow
+}
+
+func compactionSplitCandidates(msgs []providers.Message, initialSplitIdx int) []int {
+	if len(msgs) == 0 || initialSplitIdx <= 0 {
+		return nil
+	}
+	blocks := buildHistoryBlocks(msgs)
+	if len(blocks) == 0 {
+		return []int{initialSplitIdx}
+	}
+	candidates := make([]int, 0, len(blocks))
+	seen := make(map[int]struct{}, len(blocks))
+	if initialSplitIdx > 0 {
+		candidates = append(candidates, initialSplitIdx)
+		seen[initialSplitIdx] = struct{}{}
+	}
+	for i := len(blocks) - 1; i >= 0; i-- {
+		start := blocks[i].Start
+		if start <= 0 || start >= initialSplitIdx {
+			continue
+		}
+		if _, ok := seen[start]; ok {
+			continue
+		}
+		candidates = append(candidates, start)
+		seen[start] = struct{}{}
+	}
+	return candidates
+}
+
+func (l *Loop) fitCompactionRequest(
+	msgs []providers.Message,
+	initialSplitIdx int,
+	buildPrompt func(toSummarize []providers.Message) string,
+) (splitIdx int, prompt string, inputTokens int, ok bool) {
+	if initialSplitIdx <= 0 || initialSplitIdx >= len(msgs) || buildPrompt == nil {
+		return 0, "", 0, false
+	}
+	contextWindow := l.resolveCompactionContextWindow()
+	candidates := compactionSplitCandidates(msgs, initialSplitIdx)
+	if len(candidates) == 0 {
+		return 0, "", 0, false
+	}
+	for _, candidate := range candidates {
+		toSummarize := msgs[:candidate]
+		prompt = buildPrompt(toSummarize)
+		inputTokens = l.countCompactionPromptTokens(prompt)
+		if contextWindow <= 0 {
+			return candidate, prompt, inputTokens, true
+		}
+		if inputTokens+dynamicSummaryMax(inputTokens)+compactionRequestSafetyBufferTokens <= contextWindow {
+			return candidate, prompt, inputTokens, true
+		}
+	}
+	return 0, "", 0, false
 }

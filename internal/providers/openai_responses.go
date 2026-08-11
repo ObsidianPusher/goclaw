@@ -82,93 +82,98 @@ func (p *OpenAIResponsesProvider) ChatStream(ctx context.Context, req ChatReques
 	tmp := &CodexProvider{name: p.name, apiBase: p.apiBase, defaultModel: p.defaultModel}
 	body := p.buildRequestBody(req, true)
 
-	resp, err := RetryDo(ctx, p.retryConfig, func() (*http.Response, error) {
-		return p.doRequest(ctx, body)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	stripThinking, _ := req.Options[OptStripThinking].(bool)
-	if !strings.Contains(contentType, "text/event-stream") {
-		defer resp.Body.Close()
-		result, err := parseOpenAIResponsesJSON(resp.Body)
+	streamFn := func() (*ChatResponse, error) {
+		resp, err := p.doRequest(ctx, body)
 		if err != nil {
-			return nil, fmt.Errorf("%s: responses stream returned no SSE events and the body was not valid JSON; check api_base and wire_api", p.name)
+			return nil, err
 		}
-		if stripThinking {
-			result.Thinking = ""
+
+		contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+		if !strings.Contains(contentType, "text/event-stream") {
+			defer resp.Body.Close()
+			result, err := parseOpenAIResponsesJSON(resp.Body)
+			if err != nil {
+				return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events and the body was not valid JSON; check api_base and wire_api", p.name))
+			}
+			if stripThinking {
+				result.Thinking = ""
+			}
+			emitOpenAIResponsesChunks(result, onChunk, stripThinking)
+			return result, nil
 		}
-		emitOpenAIResponsesChunks(result, onChunk, stripThinking)
+
+		cb := NewCtxBody(ctx, resp.Body)
+		defer cb.Close()
+		var raw bytes.Buffer
+		reader := io.TeeReader(cb, &raw)
+
+		result := &ChatResponse{FinishReason: "stop"}
+		toolCalls := make(map[string]*codexToolCallAcc)
+		streamState := newCodexMessageStreamState()
+		imageState := newCodexImageState()
+		sawEvent := false
+
+		sse := NewSSEScanner(reader)
+		for sse.Next() {
+			sawEvent = true
+			data := sse.Data()
+
+			var event codexSSEEvent
+			if err := json.Unmarshal([]byte(data), &event); err != nil {
+				continue
+			}
+			if err := tmp.processSSEEvent(&event, result, toolCalls, streamState, imageState, onChunk, stripThinking); err != nil {
+				return nil, err
+			}
+		}
+		if err := sse.Err(); err != nil {
+			if !sawEvent {
+				return nil, MarkRetryable(fmt.Errorf("%s: stream read error before first event: %w", p.name, err))
+			}
+			return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
+		}
+		if !sawEvent {
+			if raw.Len() > 0 {
+				fallback, err := parseOpenAIResponsesJSON(bytes.NewReader(raw.Bytes()))
+				if err == nil {
+					if stripThinking {
+						fallback.Thinking = ""
+					}
+					emitOpenAIResponsesChunks(fallback, onChunk, stripThinking)
+					return fallback, nil
+				}
+			}
+			return nil, MarkRetryable(fmt.Errorf("%s: responses stream returned no SSE events; check api_base and wire_api", p.name))
+		}
+
+		imageState.appendToResponse(result)
+		for _, acc := range toolCalls {
+			if acc.name == "" {
+				continue
+			}
+			args := make(map[string]any)
+			var parseErr string
+			if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
+				parseErr = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+			}
+			result.ToolCalls = append(result.ToolCalls, ToolCall{
+				ID:         acc.callID,
+				Name:       acc.name,
+				Arguments:  args,
+				ParseError: parseErr,
+			})
+		}
+		if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
+			result.FinishReason = "tool_calls"
+		}
+		if onChunk != nil {
+			onChunk(StreamChunk{Done: true})
+		}
 		return result, nil
 	}
 
-	cb := NewCtxBody(ctx, resp.Body)
-	defer cb.Close()
-	var raw bytes.Buffer
-	reader := io.TeeReader(cb, &raw)
-
-	result := &ChatResponse{FinishReason: "stop"}
-	toolCalls := make(map[string]*codexToolCallAcc)
-	streamState := newCodexMessageStreamState()
-	imageState := newCodexImageState()
-	sawEvent := false
-
-	sse := NewSSEScanner(reader)
-	for sse.Next() {
-		sawEvent = true
-		data := sse.Data()
-
-		var event codexSSEEvent
-		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			continue
-		}
-		if err := tmp.processSSEEvent(&event, result, toolCalls, streamState, imageState, onChunk, stripThinking); err != nil {
-			return nil, err
-		}
-	}
-	if err := sse.Err(); err != nil {
-		return nil, fmt.Errorf("%s: stream read error: %w", p.name, err)
-	}
-	if !sawEvent {
-		if raw.Len() > 0 {
-			fallback, err := parseOpenAIResponsesJSON(bytes.NewReader(raw.Bytes()))
-			if err == nil {
-				if stripThinking {
-					fallback.Thinking = ""
-				}
-				emitOpenAIResponsesChunks(fallback, onChunk, stripThinking)
-				return fallback, nil
-			}
-		}
-		return nil, fmt.Errorf("%s: responses stream returned no SSE events; check api_base and wire_api", p.name)
-	}
-
-	imageState.appendToResponse(result)
-	for _, acc := range toolCalls {
-		if acc.name == "" {
-			continue
-		}
-		args := make(map[string]any)
-		var parseErr string
-		if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
-			parseErr = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
-		}
-		result.ToolCalls = append(result.ToolCalls, ToolCall{
-			ID:         acc.callID,
-			Name:       acc.name,
-			Arguments:  args,
-			ParseError: parseErr,
-		})
-	}
-	if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
-		result.FinishReason = "tool_calls"
-	}
-	if onChunk != nil {
-		onChunk(StreamChunk{Done: true})
-	}
-	return result, nil
+	return RetryDo(ctx, p.retryConfig, streamFn)
 }
 
 func (p *OpenAIResponsesProvider) buildRequestBody(req ChatRequest, stream bool) map[string]any {
