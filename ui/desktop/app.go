@@ -76,28 +76,40 @@ func (a *App) startup(ctx context.Context) {
 	// Start gateway in background.
 	a.startGateway()
 
-	a.waitForGateway()
-
-	// Check for updates after gateway is ready, then every 6 hours.
-	go a.updateLoop()
+	// Do not block Wails startup on gateway readiness. The frontend already
+	// polls readiness and shows a splash screen; blocking here makes desktop
+	// startup feel hung whenever the embedded gateway is slow or fails to bind.
+	go a.awaitGatewayReady()
 }
 
-// waitForGateway polls the health endpoint until the gateway is ready or times out.
-func (a *App) waitForGateway() {
+// awaitGatewayReady waits in the background for the embedded gateway and only
+// then starts update checks. Startup must stay non-blocking.
+func (a *App) awaitGatewayReady() {
 	url := fmt.Sprintf("http://127.0.0.1:%d/health", a.gatewayPort)
 	for i := 0; i < 30; i++ {
+		select {
+		case <-a.ctx.Done():
+			return
+		default:
+		}
+
 		resp, err := http.Get(url)
 		if err == nil && resp.StatusCode == 200 {
 			resp.Body.Close()
 			slog.Info("gateway ready", "port", a.gatewayPort)
+			go a.updateLoop()
 			return
 		}
 		if resp != nil {
 			resp.Body.Close()
 		}
-		time.Sleep(500 * time.Millisecond)
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
-	slog.Info("gateway not responding after 15s")
+	slog.Warn("gateway not responding after 15s")
 }
 
 // shutdown is called by Wails when the application is closing.

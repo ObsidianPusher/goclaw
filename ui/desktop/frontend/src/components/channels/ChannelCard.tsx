@@ -12,6 +12,7 @@ interface ChannelCardProps {
   agentName: string;
   onToggleEnabled: (enabled: boolean) => void;
   onClick: () => void;
+  onDelete?: () => void;
 }
 
 function TelegramIcon() {
@@ -30,12 +31,25 @@ function DiscordIcon() {
   );
 }
 
+function TrashIcon() {
+  return (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M19 6l-1 14H6L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  );
+}
+
 export function ChannelCard({
   instance,
   status,
   agentName,
   onToggleEnabled,
   onClick,
+  onDelete,
 }: ChannelCardProps) {
   const { t } = useTranslation("channels");
   const isTelegram = instance.channel_type === "telegram";
@@ -82,8 +96,17 @@ export function ChannelCard({
           )}
         </div>
 
-        {/* Enable toggle */}
-        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div className="shrink-0 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {onDelete && (
+            <button
+              type="button"
+              aria-label={t("delete.confirmLabel")}
+              onClick={onDelete}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-error/10 hover:text-error"
+            >
+              <TrashIcon />
+            </button>
+          )}
           <Switch
             checked={instance.enabled}
             onCheckedChange={onToggleEnabled}

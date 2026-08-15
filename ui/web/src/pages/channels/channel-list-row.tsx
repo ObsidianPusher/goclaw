@@ -136,7 +136,7 @@ export function ChannelListRow({
               <QrCode className="h-3.5 w-3.5" />
             </Button>
           )}
-          {onDelete && !instance.is_default && (
+          {onDelete && (
             <Button
               variant="ghost"
               size="xs"

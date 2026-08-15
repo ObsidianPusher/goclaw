@@ -1,6 +1,9 @@
 # Test artifacts
 tests/integration/testdata/
 
+# Node modules (root and UI subdirectories)
+node_modules/
+
 # Binary
 openclaw-go
 pkg-helper
@@ -52,6 +55,9 @@ goclaw-lite-*.zip
 .mcp.json
 tmp
 .claude/
+.agents/
+.tmp-cache/
+skills-lock.json
 
 deploy-*.sh
 

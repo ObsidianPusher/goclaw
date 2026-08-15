@@ -92,6 +92,7 @@ export function ChannelList() {
               agentName={agentNameMap.get(inst.agent_id) ?? inst.agent_id.slice(0, 8)}
               onToggleEnabled={(enabled) => updateInstance(inst.id, { enabled })}
               onClick={() => setDetailId(inst.id)}
+              onDelete={() => setDeleteTarget(inst)}
             />
           ))}
         </div>

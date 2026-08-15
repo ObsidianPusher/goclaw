@@ -8,6 +8,7 @@ export interface ChannelInstanceData {
   credentials: Record<string, string>;
   config: Record<string, unknown>;
   enabled: boolean;
+  is_default?: boolean;
   created_by: string;
   created_at: string;
   updated_at: string;

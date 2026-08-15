@@ -218,14 +218,8 @@ func (m *ChannelInstancesMethods) handleDelete(ctx context.Context, client *gate
 		return
 	}
 
-	// Look up instance to check if it's a default (seeded) instance.
-	inst, err := m.store.Get(ctx, id)
-	if err != nil {
+	if _, err := m.store.Get(ctx, id); err != nil {
 		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInstanceNotFound)))
-		return
-	}
-	if store.IsDefaultChannelInstance(inst.Name) {
-		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgCannotDeleteDefaultInst)))
 		return
 	}
 

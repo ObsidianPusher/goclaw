@@ -250,14 +250,8 @@ func (h *ChannelInstancesHandler) handleDelete(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Look up instance to check if it's a default (seeded) instance.
-	inst, err := h.store.Get(r.Context(), id)
-	if err != nil {
+	if _, err := h.store.Get(r.Context(), id); err != nil {
 		writeError(w, http.StatusNotFound, protocol.ErrNotFound, i18n.T(locale, i18n.MsgInstanceNotFound))
-		return
-	}
-	if store.IsDefaultChannelInstance(inst.Name) {
-		writeError(w, http.StatusForbidden, protocol.ErrUnauthorized, i18n.T(locale, i18n.MsgCannotDeleteDefaultInst))
 		return
 	}
 

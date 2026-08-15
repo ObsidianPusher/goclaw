@@ -177,7 +177,7 @@ export function ChannelsPage() {
                   agentName={getAgentName(inst.agent_id)}
                   onClick={() => navigate(`/channels/${inst.id}`)}
                   onAuth={channelsWithAuth.has(inst.channel_type) ? () => setQrTarget(inst) : undefined}
-                  onDelete={!inst.is_default ? () => setDeleteTarget(inst) : undefined}
+                  onDelete={() => setDeleteTarget(inst)}
                 />
               ))}
             </div>
