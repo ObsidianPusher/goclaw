@@ -7,6 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Methods, PROTOCOL_VERSION } from "@/api/protocol";
 import { generateId } from "@/lib/utils";
 import { pairingFormSchema, type PairingFormData } from "@/schemas/login.schema";
+import { HttpClient } from "@/api/http-client";
+import { ApiError } from "@/api/errors";
 
 type PairingStatus = "idle" | "connecting" | "pending" | "approved";
 
@@ -21,8 +23,9 @@ export function PairingForm({ onApproved }: PairingFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<PairingStatus>("idle");
 
-  const wsRef = useRef<WebSocket | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transportIdRef = useRef(generateId());
+  const httpRef = useRef(new HttpClient("", () => "", () => "", () => ""));
 
   const { register, handleSubmit, watch } = useForm<PairingFormData>({
     resolver: zodResolver(pairingFormSchema),
@@ -34,7 +37,6 @@ export function PairingForm({ onApproved }: PairingFormProps) {
   useEffect(() => {
     return () => {
       if (pollRef.current) clearTimeout(pollRef.current);
-      if (wsRef.current) wsRef.current.close();
     };
   }, []);
 
@@ -42,53 +44,30 @@ export function PairingForm({ onApproved }: PairingFormProps) {
     (sid: string) => {
       setStatus("approved");
       if (pollRef.current) clearTimeout(pollRef.current);
-      if (wsRef.current) wsRef.current.close();
       onApproved(sid, userId.trim());
     },
     [userId, onApproved],
   );
 
-  const onValid = (data: PairingFormData) => {
+  const requestRPC = useCallback(
+    async <T,>(method: string, params?: Record<string, unknown>): Promise<T> => {
+      return httpRef.current.postWithHeaders<T>(
+        "/v1/rpc",
+        { method, params },
+        { "X-GoClaw-Transport-Id": transportIdRef.current },
+      );
+    },
+    [],
+  );
+
+  const onValid = async (data: PairingFormData) => {
     setError(null);
     setStatus("connecting");
-
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl =
-      import.meta.env.VITE_WS_URL || `${proto}//${window.location.host}/ws`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      const id = generateId();
-      ws.send(
-        JSON.stringify({
-          type: "req",
-          id,
-          method: Methods.CONNECT,
-          params: {
-            user_id: data.userId.trim(),
-            protocolVersion: PROTOCOL_VERSION,
-          },
-        }),
-      );
-    };
-
-    ws.onmessage = (event) => {
-      let frame: {
-        type: string;
-        id?: string;
-        ok?: boolean;
-        payload?: Record<string, unknown>;
-      };
-      try {
-        frame = JSON.parse(event.data as string);
-      } catch {
-        return;
-      }
-
-      if (frame.type !== "res" || !frame.ok || !frame.payload) return;
-
-      const payload = frame.payload;
+    try {
+      const payload = await requestRPC<Record<string, unknown>>(Methods.CONNECT, {
+        user_id: data.userId.trim(),
+        protocolVersion: PROTOCOL_VERSION,
+      });
 
       if (
         payload.status === "pending_pairing" &&
@@ -99,41 +78,45 @@ export function PairingForm({ onApproved }: PairingFormProps) {
         const sid = payload.sender_id as string;
         senderIDRef.current = sid;
         setStatus("pending");
-        startPolling(ws, sid);
+        startPolling(sid);
         return;
       }
 
       if (payload.status === "approved" && senderIDRef.current) {
         handleApproved(senderIDRef.current);
+        return;
       }
-    };
 
-    ws.onclose = () => {
-      if (status === "pending") {
+      setError(t("pairing.errorCannotConnect"));
+      setStatus("idle");
+    } catch (error) {
+      setError(error instanceof ApiError ? error.message : t("pairing.errorCannotConnect"));
+      setStatus("idle");
+    }
+  };
+
+  function startPolling(sid: string) {
+    const poll = async () => {
+      try {
+        const payload = await requestRPC<Record<string, unknown>>(Methods.BROWSER_PAIRING_STATUS, {
+          sender_id: sid,
+        });
+        if (payload.status === "approved") {
+          handleApproved(sid);
+          return;
+        }
+        if (payload.status === "expired") {
+          setError(t("pairing.errorConnectionLost"));
+          setStatus("idle");
+          setCode(null);
+          return;
+        }
+      } catch {
         setError(t("pairing.errorConnectionLost"));
         setStatus("idle");
         setCode(null);
-      } else if (status === "connecting") {
-        setError(t("pairing.errorCannotConnect"));
-        setStatus("idle");
+        return;
       }
-    };
-
-    ws.onerror = () => {};
-  };
-
-  function startPolling(ws: WebSocket, sid: string) {
-    const poll = () => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      const id = generateId();
-      ws.send(
-        JSON.stringify({
-          type: "req",
-          id,
-          method: Methods.BROWSER_PAIRING_STATUS,
-          params: { sender_id: sid },
-        }),
-      );
       pollRef.current = setTimeout(poll, 3000);
     };
     pollRef.current = setTimeout(poll, 3000);
@@ -141,7 +124,6 @@ export function PairingForm({ onApproved }: PairingFormProps) {
 
   function handleCancel() {
     if (pollRef.current) clearTimeout(pollRef.current);
-    if (wsRef.current) wsRef.current.close();
     setCode(null);
     senderIDRef.current = null;
     setStatus("idle");

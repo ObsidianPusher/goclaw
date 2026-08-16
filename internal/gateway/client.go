@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,16 +43,20 @@ type Client struct {
 	tenantID   uuid.UUID // resolved tenant; always concrete after connect
 	tenantName string    // resolved tenant display name (set during connect)
 	tenantSlug string    // resolved tenant URL slug (set during connect)
+
+	httpMu        sync.Mutex
+	httpResponses map[string]chan *protocol.ResponseFrame
 }
 
 func NewClient(conn *websocket.Conn, server *Server, remoteIP string) *Client {
 	return &Client{
-		id:          uuid.NewString(),
-		conn:        conn,
-		server:      server,
-		send:        make(chan []byte, 256),
-		connectedAt: time.Now(),
-		remoteAddr:  remoteIP,
+		id:            uuid.NewString(),
+		conn:          conn,
+		server:        server,
+		send:          make(chan []byte, 256),
+		connectedAt:   time.Now(),
+		remoteAddr:    remoteIP,
+		httpResponses: make(map[string]chan *protocol.ResponseFrame),
 	}
 }
 
@@ -155,6 +160,9 @@ func (c *Client) handleFrame(ctx context.Context, data []byte) {
 
 // SendResponse sends a response frame to this client.
 func (c *Client) SendResponse(resp *protocol.ResponseFrame) {
+	if c.deliverHTTPResponse(resp) {
+		return
+	}
 	data, err := json.Marshal(resp)
 	if err != nil {
 		slog.Error("marshal response failed", "error", err)
@@ -170,6 +178,40 @@ func (c *Client) SendResponse(resp *protocol.ResponseFrame) {
 	default:
 		slog.Warn("client send buffer full, dropping message", "client", c.id)
 	}
+}
+
+func (c *Client) BeginHTTPResponse(id string) <-chan *protocol.ResponseFrame {
+	ch := make(chan *protocol.ResponseFrame, 1)
+	c.httpMu.Lock()
+	if c.httpResponses == nil {
+		c.httpResponses = make(map[string]chan *protocol.ResponseFrame)
+	}
+	c.httpResponses[id] = ch
+	c.httpMu.Unlock()
+	return ch
+}
+
+func (c *Client) EndHTTPResponse(id string) {
+	c.httpMu.Lock()
+	delete(c.httpResponses, id)
+	c.httpMu.Unlock()
+}
+
+func (c *Client) deliverHTTPResponse(resp *protocol.ResponseFrame) bool {
+	if resp == nil || resp.ID == "" {
+		return false
+	}
+	c.httpMu.Lock()
+	ch, ok := c.httpResponses[resp.ID]
+	c.httpMu.Unlock()
+	if !ok {
+		return false
+	}
+	select {
+	case ch <- resp:
+	default:
+	}
+	return true
 }
 
 // SendEvent sends an event frame to this client.

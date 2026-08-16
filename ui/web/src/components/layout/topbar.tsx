@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from "react";
 import { Moon, Sun, PanelLeftClose, PanelLeftOpen, Menu, LogOut, Globe, Clock, Building2, ChevronDown, Check, User, KeyRound, Info, Settings2 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -10,10 +11,14 @@ import { useEmbeddingStatus } from "@/hooks/use-embedding-status";
 import { ROUTES, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, TIMEZONE_OPTIONS, LOCAL_STORAGE_KEYS, type Language } from "@/lib/constants";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover } from "radix-ui";
-import { useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { AboutDialog } from "./about-dialog";
-import { SystemSettingsModal } from "./system-settings-modal";
+
+const AboutDialog = lazy(() =>
+  import("./about-dialog").then((m) => ({ default: m.AboutDialog })),
+);
+const SystemSettingsModal = lazy(() =>
+  import("./system-settings-modal").then((m) => ({ default: m.SystemSettingsModal })),
+);
 
 interface TopbarProps {
   settingsOpen: boolean;
@@ -117,7 +122,11 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
         <UserMenu />
       </div>
 
-      <SystemSettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SystemSettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+        </Suspense>
+      )}
     </header>
   );
 }
@@ -254,7 +263,11 @@ function UserMenu() {
       onConfirm={() => { setShowLogoutConfirm(false); logout(); }}
     />
 
-    <AboutDialog open={showAbout} onOpenChange={setShowAbout} />
+    {showAbout && (
+      <Suspense fallback={null}>
+        <AboutDialog open={showAbout} onOpenChange={setShowAbout} />
+      </Suspense>
+    )}
     </>
   );
 }

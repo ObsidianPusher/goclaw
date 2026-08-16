@@ -20,6 +20,20 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
   const senderID = useAuthStore((s) => s.senderID);
 
   const wsRef = useRef<WsClient | null>(null);
+  const http = useMemo(() => {
+    const client = new HttpClient(
+      "",
+      () => useAuthStore.getState().token,
+      () => useAuthStore.getState().userId,
+      () => useAuthStore.getState().senderID,
+    );
+    client.onAuthFailure = () => {
+      const state = useAuthStore.getState();
+      if (state.senderID && !state.token) return;
+      state.logout();
+    };
+    return client;
+  }, []);
 
   // Create WsClient once - survives StrictMode remounts
   if (!wsRef.current) {
@@ -84,6 +98,7 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
           store.setTenantSelected(false);
         }
       },
+      http,
     );
     wsRef.current.onAuthFailure = () => {
       // Don't logout if authenticated via browser pairing (no token)
@@ -93,22 +108,6 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
     };
   }
   const ws = wsRef.current;
-
-  const http = useMemo(() => {
-    const client = new HttpClient(
-      "",
-      () => useAuthStore.getState().token,
-      () => useAuthStore.getState().userId,
-      () => useAuthStore.getState().senderID,
-    );
-    client.onAuthFailure = () => {
-      // Don't logout if authenticated via browser pairing (no token)
-      const state = useAuthStore.getState();
-      if (state.senderID && !state.token) return;
-      state.logout();
-    };
-    return client;
-  }, []);
 
   // Auto-connect when credentials are available (token or sender_id), disconnect when not.
   useEffect(() => {

@@ -142,6 +142,8 @@ func (s *Server) BuildMux() *http.ServeMux {
 
 	// WebSocket endpoint
 	mux.HandleFunc("/ws", s.handleWebSocket)
+	mux.HandleFunc("POST /v1/rpc", s.handleHTTPRPC)
+	mux.HandleFunc("GET /v1/events/stream", s.handleHTTPEventStream)
 
 	// HTTP API endpoints
 	mux.HandleFunc("/health", s.handleHealth)
@@ -630,7 +632,11 @@ func (s *Server) DisconnectByPairing(senderID, channel string) {
 
 	for _, c := range targets {
 		slog.Info("disconnecting revoked paired device", "client", c.id, "sender_id", senderID, "channel", channel)
-		c.conn.Close()
+		if c.conn != nil {
+			c.conn.Close()
+		} else {
+			c.Close()
+		}
 	}
 }
 
@@ -670,6 +676,8 @@ func (s *Server) SetLogTee(lt *LogTee) {
 func StartTestServer(s *Server, ctx context.Context) (addr string, start func()) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", s.handleWebSocket)
+	mux.HandleFunc("POST /v1/rpc", s.handleHTTPRPC)
+	mux.HandleFunc("GET /v1/events/stream", s.handleHTTPEventStream)
 	mux.HandleFunc("/health", s.handleHealth)
 
 	isManaged := s.agentStore != nil

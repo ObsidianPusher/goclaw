@@ -16,8 +16,13 @@ export class HttpClient {
   }
 
   async post<T>(path: string, body?: unknown): Promise<T> {
+    return this.postWithHeaders<T>(path, body);
+  }
+
+  async postWithHeaders<T>(path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
     return this.request<T>(this.buildUrl(path), {
       method: "POST",
+      headers: extraHeaders,
       body: body ? JSON.stringify(body) : undefined,
     });
   }
@@ -52,10 +57,10 @@ export class HttpClient {
   }
 
   /** Fetch a streaming response (SSE). Returns the raw Response for manual reading. */
-  async streamFetch(path: string, signal?: AbortSignal): Promise<Response> {
+  async streamFetch(path: string, signal?: AbortSignal, extraHeaders?: Record<string, string>): Promise<Response> {
     const res = await fetch(this.buildUrl(path), {
       method: "GET",
-      headers: this.authHeaders(),
+      headers: { ...this.authHeaders(), ...(extraHeaders ?? {}) },
       signal,
     });
     if (!res.ok) throw new ApiError("HTTP_ERROR", res.statusText);
@@ -120,6 +125,8 @@ export class HttpClient {
     // Tenant scope: narrow cross-tenant admin to a specific tenant
     const tenantScope = localStorage.getItem("goclaw:tenant_id");
     if (tenantScope) h["X-GoClaw-Tenant-Id"] = tenantScope;
+    const language = localStorage.getItem("goclaw:language");
+    if (language) h["Accept-Language"] = language;
     return h;
   }
 

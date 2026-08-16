@@ -9,7 +9,8 @@ WORKDIR /app
 
 # Cache dependencies
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=goclaw-web-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
 
 # Copy source and build
 COPY . .

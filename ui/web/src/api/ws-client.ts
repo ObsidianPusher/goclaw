@@ -1,7 +1,8 @@
 import { generateId } from "@/lib/utils";
-import type { ErrorShape, EventFrame, ResponseFrame } from "./protocol";
+import type { EventFrame, ResponseFrame } from "./protocol";
 import { PROTOCOL_VERSION } from "./protocol";
 import { ApiError } from "./errors";
+import type { HttpClient } from "./http-client";
 
 type EventListener = (payload: unknown) => void;
 
@@ -13,8 +14,11 @@ interface PendingRequest {
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
+const EVENT_STREAM_PATH = "/v1/events/stream";
+const RPC_PATH = "/v1/rpc";
+const TRANSPORT_HEADER = "X-GoClaw-Transport-Id";
+
 export class WsClient {
-  private ws: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
   private eventListeners = new Map<string, Set<EventListener>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -23,18 +27,15 @@ export class WsClient {
   private intentionalClose = false;
   private pairingInProgress = false;
   private connectGeneration = 0;
+  private eventAbortController: AbortController | null = null;
+  private readonly transportId = generateId();
 
-  /** Server-assigned role from connect response. */
   role: "owner" | "admin" | "operator" | "viewer" | "" = "";
-
-  /** Tenant fields from connect response. */
   tenantId = "";
   tenantName = "";
   tenantSlug = "";
   isOwner = false;
-  /** Server-derived: caller qualifies for master-only actions (owner OR on master tenant). Advisory UI hint only — backend still enforces. */
   isMasterScope = false;
-  /** Server edition, drives UI feature gating. */
   edition: "standard" | "lite" = "standard";
   serverVersion = "";
 
@@ -43,54 +44,25 @@ export class WsClient {
   private readonly defaultTimeout = 30_000;
 
   onAuthFailure: (() => void) | null = null;
-
   onPairingRequired: ((code: string, senderID: string) => void) | null = null;
 
   constructor(
-    private url: string,
+    _url: string,
     private getToken: () => string,
     private getUserId: () => string,
     private getSenderID: () => string,
     private onStateChange: (state: ConnectionState) => void,
+    private http: HttpClient,
   ) {}
 
   connect(): void {
-    if (this.ws) return;
+    if (this.eventAbortController) return;
 
     this.intentionalClose = false;
     this.onStateChange("connecting");
-
-    const wsUrl = this.buildWsUrl();
-    const socket = new WebSocket(wsUrl);
     const generation = ++this.connectGeneration;
-    this.ws = socket;
 
-    socket.onopen = () => {
-      if (this.ws !== socket) return;
-      this.reconnectAttempts = 0;
-      this.authenticate(generation);
-    };
-
-    socket.onmessage = (event) => {
-      this.handleMessage(event.data as string);
-    };
-
-    socket.onclose = () => {
-      if (this.ws !== socket) return;
-
-      this.ws = null;
-      this.authenticated = false;
-      this.onStateChange("disconnected");
-      this.rejectAllPending("Connection closed");
-
-      if (!this.intentionalClose) {
-        this.scheduleReconnect();
-      }
-    };
-
-    socket.onerror = () => {
-      // onclose will fire after onerror
-    };
+    this.authenticate(generation);
   }
 
   disconnect(): void {
@@ -100,10 +72,9 @@ export class WsClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.ws) {
-      const socket = this.ws;
-      this.ws = null;
-      socket.close();
+    if (this.eventAbortController) {
+      this.eventAbortController.abort();
+      this.eventAbortController = null;
     }
     this.authenticated = false;
     this.rejectAllPending("Disconnected");
@@ -111,12 +82,9 @@ export class WsClient {
   }
 
   get isConnected(): boolean {
-    return this.authenticated && this.ws?.readyState === WebSocket.OPEN;
+    return this.authenticated && this.eventAbortController !== null;
   }
 
-  /**
-   * Reset the timeout for a pending RPC call (e.g. when stream events arrive).
-   */
   resetTimeout(requestId: string, timeoutMs: number): void {
     const pending = this.pending.get(requestId);
     if (!pending) return;
@@ -127,22 +95,13 @@ export class WsClient {
     }, timeoutMs);
   }
 
-  /**
-   * Send an RPC call and wait for the response.
-   * Returns { promise, requestId } so callers can reset the timeout on activity.
-   */
   callWithId<T = unknown>(
     method: string,
     params?: Record<string, unknown>,
     timeoutMs?: number,
   ): { promise: Promise<T>; requestId: string } {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new ApiError("UNAVAILABLE", "WebSocket not connected");
-    }
-
     const id = generateId();
     const timeout = timeoutMs ?? this.defaultTimeout;
-
     const promise = new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -150,22 +109,31 @@ export class WsClient {
       }, timeout);
 
       this.pending.set(id, {
-        resolve: resolve as (p: unknown) => void,
+        resolve: resolve as (payload: unknown) => void,
         reject,
         timeout: timer,
       });
 
-      this.ws!.send(
-        JSON.stringify({ type: "req", id, method, params }),
-      );
+      this.invoke<T>(method, params)
+        .then((payload) => {
+          const pending = this.pending.get(id);
+          if (!pending) return;
+          this.pending.delete(id);
+          clearTimeout(pending.timeout);
+          pending.resolve(payload);
+        })
+        .catch((error) => {
+          const pending = this.pending.get(id);
+          if (!pending) return;
+          this.pending.delete(id);
+          clearTimeout(pending.timeout);
+          pending.reject(error as ApiError);
+        });
     });
 
     return { promise, requestId: id };
   }
 
-  /**
-   * Send an RPC call and wait for the response.
-   */
   async call<T = unknown>(
     method: string,
     params?: Record<string, unknown>,
@@ -174,9 +142,6 @@ export class WsClient {
     return this.callWithId<T>(method, params, timeoutMs).promise;
   }
 
-  /**
-   * Subscribe to a WebSocket event. Returns an unsubscribe function.
-   */
   on(event: string, listener: EventListener): () => void {
     let listeners = this.eventListeners.get(event);
     if (!listeners) {
@@ -193,18 +158,9 @@ export class WsClient {
     };
   }
 
-  private buildWsUrl(): string {
-    if (this.url.startsWith("ws://") || this.url.startsWith("wss://")) {
-      return this.url;
-    }
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.host;
-    return `${proto}//${host}${this.url}`;
-  }
-
   private async authenticate(generation: number): Promise<void> {
     try {
-      const res = await this.call<{
+      const res = await this.invoke<{
         role?: string;
         status?: string;
         pairing_code?: string;
@@ -227,21 +183,17 @@ export class WsClient {
       });
       if (this.connectGeneration !== generation) return;
 
-      // Browser pairing: server requires approval
       if (res?.status === "pending_pairing" && res.pairing_code && res.sender_id) {
         if (!this.pairingInProgress) {
           this.pairingInProgress = true;
           this.onPairingRequired?.(res.pairing_code, res.sender_id);
         }
-        // Keep connection alive for polling browser.pairing.status
         return;
       }
       this.pairingInProgress = false;
 
-      // Server accepted connection but assigned viewer role → token is invalid
       if (this.getToken() && res?.role === "viewer") {
         this.intentionalClose = true;
-        this.ws?.close();
         this.onAuthFailure?.();
         return;
       }
@@ -256,56 +208,106 @@ export class WsClient {
       this.edition = res?.edition ?? "standard";
       this.serverVersion = res?.server?.version ?? "";
       this.onStateChange("connected");
+      this.startEventStream(generation);
     } catch (e) {
       if (this.connectGeneration === generation) {
-        // Tenant access revoked → force logout instead of reconnect
         if (e instanceof ApiError && e.code === "TENANT_ACCESS_REVOKED") {
           this.intentionalClose = true;
-          this.ws?.close();
           this.onAuthFailure?.();
           return;
         }
-        this.intentionalClose = true;
-        this.ws?.close();
+        this.onStateChange("disconnected");
+        this.scheduleReconnect();
       }
     }
   }
 
-  private handleMessage(data: string): void {
-    let frame: { type: string };
+  private async invoke<T>(method: string, params?: Record<string, unknown>): Promise<T> {
     try {
-      frame = JSON.parse(data);
-    } catch {
-      return;
-    }
-
-    if (frame.type === "res") {
-      this.handleResponse(frame as ResponseFrame);
-    } else if (frame.type === "event") {
-      this.handleEvent(frame as EventFrame);
-    }
-  }
-
-  private handleResponse(frame: ResponseFrame): void {
-    const pending = this.pending.get(frame.id);
-    if (!pending) return;
-
-    this.pending.delete(frame.id);
-    clearTimeout(pending.timeout);
-
-    if (frame.ok) {
-      pending.resolve(frame.payload);
-    } else {
-      const err = frame.error as ErrorShape;
-      // Only force logout on tenant revocation (session-level invalidation).
-      // UNAUTHORIZED from a method call means "insufficient permission for this action",
-      // not "session expired" — let the caller handle it via the rejected promise.
-      if (err.code === "TENANT_ACCESS_REVOKED") {
+      return await this.http.postWithHeaders<T>(
+        RPC_PATH,
+        { method, params },
+        { [TRANSPORT_HEADER]: this.transportId },
+      );
+    } catch (error) {
+      const apiError = error instanceof ApiError
+        ? error
+        : new ApiError("NETWORK_ERROR", "Cannot connect to server. Check if the gateway is running.");
+      if (apiError.code === "TENANT_ACCESS_REVOKED") {
         this.onAuthFailure?.();
       }
-      pending.reject(
-        new ApiError(err.code, err.message, err.details, err.retryable),
-      );
+      throw apiError;
+    }
+  }
+
+  private startEventStream(generation: number): void {
+    if (this.eventAbortController) {
+      this.eventAbortController.abort();
+    }
+    const controller = new AbortController();
+    this.eventAbortController = controller;
+
+    this.http.streamFetch(
+      EVENT_STREAM_PATH,
+      controller.signal,
+      { [TRANSPORT_HEADER]: this.transportId },
+    )
+      .then(async (response) => {
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new ApiError("UNAVAILABLE", "Event stream is unavailable");
+        }
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const rawEvent = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            this.handleSSEChunk(rawEvent);
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        if (generation !== this.connectGeneration) return;
+        if (error instanceof ApiError && error.code === "TENANT_ACCESS_REVOKED") {
+          this.intentionalClose = true;
+          this.onAuthFailure?.();
+          return;
+        }
+        this.authenticated = false;
+        this.eventAbortController = null;
+        this.onStateChange("disconnected");
+        if (!this.intentionalClose) {
+          this.scheduleReconnect();
+        }
+      });
+  }
+
+  private handleSSEChunk(chunk: string): void {
+    const lines = chunk
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter((line) => line.length > 0 && !line.startsWith(":"));
+    if (lines.length === 0) return;
+
+    const dataLine = lines.find((line) => line.startsWith("data:"));
+    if (!dataLine) return;
+
+    try {
+      const frame = JSON.parse(dataLine.slice(5).trim()) as EventFrame | ResponseFrame;
+      if (frame.type === "event") {
+        this.handleEvent(frame as EventFrame);
+      }
+    } catch {
+      // Ignore malformed keepalive chunks.
     }
   }
 
@@ -316,7 +318,7 @@ export class WsClient {
         try {
           fn(frame.payload);
         } catch {
-          // Don't let one listener crash others
+          // Keep other listeners alive.
         }
       }
     }
@@ -327,7 +329,7 @@ export class WsClient {
         try {
           fn({ event: frame.event, payload: frame.payload });
         } catch {
-          // ignore
+          // Keep other listeners alive.
         }
       }
     }
@@ -342,7 +344,7 @@ export class WsClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer) return;
+    if (this.reconnectTimer || this.intentionalClose) return;
 
     this.reconnectAttempts++;
     const delay = Math.min(

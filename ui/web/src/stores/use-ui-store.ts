@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import i18n from "@/i18n";
+import i18n, { changeAppLanguage } from "@/i18n";
 import { type Language } from "@/lib/constants";
 
 export type Theme = "light" | "dark" | "system";
@@ -40,7 +40,7 @@ export const useUiStore = create<UiState>()(
       },
 
       setLanguage: (language) => {
-        i18n.changeLanguage(language);
+        void changeAppLanguage(language);
         set({ language });
       },
 
