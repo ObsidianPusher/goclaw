@@ -46,10 +46,11 @@ func (h *ChatCompletionsHandler) SetRateLimiter(fn func(string) bool) {
 }
 
 type chatCompletionsRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
-	User     string        `json:"user,omitempty"`
+	Model      string        `json:"model"`
+	SessionKey string        `json:"session_key,omitempty"`
+	Messages   []chatMessage `json:"messages"`
+	Stream     bool          `json:"stream"`
+	User       string        `json:"user,omitempty"`
 }
 
 func resolveOpenAIUserID(reqUser string) string {
@@ -166,12 +167,16 @@ func (h *ChatCompletionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	}
 
 	runID := uuid.NewString()
-	// Include userID in session key for multi-tenant isolation
-	sessionSuffix := "http-" + runID[:8]
-	if userID != "" {
-		sessionSuffix = "http-" + userID + "-" + runID[:8]
+	sessionKey := req.SessionKey
+	if sessionKey == "" {
+		// Include userID in session key for multi-tenant isolation when the caller
+		// does not explicitly request a reusable session.
+		sessionSuffix := "http-" + runID[:8]
+		if userID != "" {
+			sessionSuffix = "http-" + userID + "-" + runID[:8]
+		}
+		sessionKey = sessions.SessionKey(agentID, sessionSuffix)
 	}
-	sessionKey := sessions.SessionKey(agentID, sessionSuffix)
 
 	slog.Info("chat completions request", "agent", agentID, "stream", req.Stream, "user", userID)
 
@@ -222,7 +227,7 @@ func (h *ChatCompletionsHandler) handleNonStream(w http.ResponseWriter, r *http.
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(resp)
 }
 
@@ -234,7 +239,7 @@ func (h *ChatCompletionsHandler) handleStream(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)

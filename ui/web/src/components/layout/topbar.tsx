@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from "react";
 import { Moon, Sun, PanelLeftClose, PanelLeftOpen, Menu, LogOut, Globe, Clock, Building2, ChevronDown, Check, User, KeyRound, Info, Settings2 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -5,15 +6,18 @@ import { useUiStore } from "@/stores/use-ui-store";
 import { useAuthStore } from "@/stores/use-auth-store";
 import { useTenants } from "@/hooks/use-tenants";
 import { useIsTablet } from "@/hooks/use-media-query";
-import { useProviders } from "@/pages/providers/hooks/use-providers";
 
 import { ROUTES, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, TIMEZONE_OPTIONS, LOCAL_STORAGE_KEYS, type Language } from "@/lib/constants";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover } from "radix-ui";
-import { useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { AboutDialog } from "./about-dialog";
-import { SystemSettingsModal } from "./system-settings-modal";
+
+const AboutDialog = lazy(() =>
+  import("./about-dialog").then((m) => ({ default: m.AboutDialog })),
+);
+const SystemSettingsModal = lazy(() =>
+  import("./system-settings-modal").then((m) => ({ default: m.SystemSettingsModal })),
+);
 
 interface TopbarProps {
   settingsOpen: boolean;
@@ -33,11 +37,10 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
   const setMobileSidebarOpen = useUiStore((s) => s.setMobileSidebarOpen);
   const isMobile = useIsTablet();
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const { providers, loading: providersLoading } = useProviders();
   const setSettingsOpen = onSettingsOpenChange;
   const role = useAuthStore((s) => s.role);
-  const isAdmin = role === "admin" || role === "owner";
-  const hasConfiguredProviders = providers.length > 0;
+  const token = useAuthStore((s) => s.token);
+  const isAdmin = role === "admin" || role === "owner" || (!!token && role === "");
 
   const handleSidebarToggle = isMobile
     ? () => setMobileSidebarOpen(true)
@@ -95,19 +98,10 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
         {isAdmin && (
           <button
             onClick={() => setSettingsOpen(true)}
-            className="relative cursor-pointer rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            className="cursor-pointer rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
             title={t("systemSettings")}
           >
             <Settings2 className="h-4 w-4" />
-            <span
-              className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ${
-                providersLoading
-                  ? "bg-muted-foreground/40"
-                  : hasConfiguredProviders
-                    ? "bg-emerald-500"
-                    : "bg-amber-500"
-              }`}
-            />
           </button>
         )}
 
@@ -122,7 +116,11 @@ export function Topbar({ settingsOpen, onSettingsOpenChange }: TopbarProps) {
         <UserMenu />
       </div>
 
-      <SystemSettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SystemSettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+        </Suspense>
+      )}
     </header>
   );
 }
@@ -259,7 +257,11 @@ function UserMenu() {
       onConfirm={() => { setShowLogoutConfirm(false); logout(); }}
     />
 
-    <AboutDialog open={showAbout} onOpenChange={setShowAbout} />
+    {showAbout && (
+      <Suspense fallback={null}>
+        <AboutDialog open={showAbout} onOpenChange={setShowAbout} />
+      </Suspense>
+    )}
     </>
   );
 }
