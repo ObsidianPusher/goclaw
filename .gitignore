@@ -29,10 +29,14 @@ prompt.md
 ui/web/node_modules/
 ui/web/dist/
 ui/web/.vite/
+ui/web/.cache/
 *.tsbuildinfo
 
 # Root node_modules (workspace)
 node_modules/
+
+# Large binary packages
+pkg/*.tar.gz
 
 # UI Desktop (Wails + React)
 ui/desktop/frontend/node_modules/
