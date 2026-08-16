@@ -31,6 +31,9 @@ ui/web/dist/
 ui/web/.vite/
 *.tsbuildinfo
 
+# Root node_modules (workspace)
+node_modules/
+
 # UI Desktop (Wails + React)
 ui/desktop/frontend/node_modules/
 ui/desktop/frontend/dist/*.js
@@ -91,3 +94,11 @@ compose.d/*
 *.test
 goclaw-patched-linux-amd64
 ui/web/nginx.staging.conf
+
+# Build artifacts
+dist/
+internal/webui/dist/
+
+# Temporary cache
+.agents/
+.tmp-cache/

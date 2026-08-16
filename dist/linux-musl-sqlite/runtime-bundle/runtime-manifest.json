@@ -1,1 +1,0 @@
-{"schema":"goclaw.runtime.bundle/v1","bundle_version":"v1","platform":"linux-musl-arm64","runtimes":[{"name":"python3","version":"3.10.20","entry":"core/python/bin/python3"},{"name":"pip3","version":"3.10.20","entry":"bin/pip3"}],"required_files":["core/python/bin/python3"]}

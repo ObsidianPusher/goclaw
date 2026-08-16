@@ -1,6 +1,6 @@
 # GoClaw Gateway
 
-PostgreSQL multi-tenant AI agent gateway with WebSocket RPC + HTTP API.
+SQLite-based AI agent gateway with WebSocket RPC + HTTP API.
 
 ## Language
 
@@ -8,11 +8,9 @@ Always respond in the same language as the user's prompt. If the user writes in 
 
 ## Tech Stack
 
-**Backend:** Go 1.26, Cobra CLI, gorilla/websocket, pgx/v5 (database/sql, no ORM), golang-migrate, go-rod/rod, telego (Telegram)
+**Backend:** Go 1.26, Cobra CLI, gorilla/websocket, modernc.org/sqlite (database/sql, no ORM), go-rod/rod, telego (Telegram)
 **Web UI:** React 19, Vite 6, TypeScript, Tailwind CSS 4, Radix UI, Zustand, React Router 7. Located in `ui/web/`. **Use `pnpm` (not npm).**
-**Desktop UI:** React 19, Vite 6, TypeScript, Tailwind CSS 4, Zustand, Framer Motion. Located in `ui/desktop/frontend/`. **Use `pnpm`.**
-**Desktop App:** Wails v2 (`//go:build sqliteonly`). Located in `ui/desktop/`. Embeds gateway + React frontend in single binary.
-**Database:** PostgreSQL 18 with pgvector (standard). SQLite via `modernc.org/sqlite` (desktop/lite). Raw SQL with `$1, $2` (PG) or `?` (SQLite) positional params. Nullable columns: `*string`, `*time.Time`, etc.
+**Database:** SQLite via `modernc.org/sqlite`. Raw SQL with `?` positional params. Nullable columns: `*string`, `*time.Time`, etc.
 
 ## Project Structure
 
@@ -29,7 +27,7 @@ internal/
 ├── consolidation/            Memory consolidation workers (episodic, semantic, dreaming) (v3)
 ├── crypto/                   AES-256-GCM encryption for API keys
 ├── cron/                     Cron scheduling (at/every/cron expr)
-├── edition/                  Edition system (Lite, Standard) with feature gating
+├── edition/                  Edition system with feature gating
 ├── eventbus/                 Domain event bus with worker pool, dedup, retry (v3)
 ├── gateway/                  WS + HTTP server, client, method router
 │   └── methods/              RPC handlers (chat, agents, sessions, config, skills, cron, pairing)
@@ -50,29 +48,26 @@ internal/
 ├── scheduler/                Lane-based concurrency (main/subagent/cron)
 ├── sessions/                 Session management
 ├── skills/                   SKILL.md loader + BM25 search
-├── store/                    Store interfaces + implementations (PostgreSQL, SQLite)
+├── store/                    Store interfaces + SQLite implementation
 │   ├── base/                 Shared store abstractions: Dialect interface, helpers (NilStr, BuildMapUpdate, BuildScopeClause)
-│   ├── pg/                   PostgreSQL implementations (database/sql + pgx/v5)
 │   └── sqlitestore/          SQLite implementations (modernc.org/sqlite)
 ├── tasks/                    Task management
 ├── tokencount/               tiktoken BPE token counting
 ├── tools/                    Tool registry, filesystem, exec, web, memory, subagent, MCP bridge, delegate
 ├── tracing/                  LLM call tracing + optional OTel export (build-tag gated)
 ├── tts/                      Text-to-Speech (OpenAI, ElevenLabs, Edge, MiniMax)
-├── updater/                  Desktop auto-update checker (Lite edition)
+├── updater/                  Auto-update checker
 ├── upgrade/                  Database schema version tracking
 ├── vault/                    Knowledge Vault with wikilinks, hybrid search, FS sync
 ├── workspace/                WorkspaceContext resolver for 6 scenarios
 pkg/protocol/                 Wire types (frames, methods, errors, events)
 pkg/browser/                  Browser automation (Rod + CDP)
-migrations/                   PostgreSQL migration files
 ui/web/                       React SPA (pnpm, Vite, Tailwind, Radix UI)
-ui/desktop/                   Wails v2 desktop app (React frontend + embedded gateway)
 ```
 
 ## Key Patterns
 
-- **Store layer:** Interface-based (`store.SessionStore`, `store.AgentStore`, etc.) with shared Dialect pattern in `store/base/`. PostgreSQL (`pg/`) and SQLite (`sqlitestore/`) implementations use `database/sql` + `pgx/v5/stdlib` + sqlx, raw SQL, `BuildMapUpdate()` and `BuildScopeClause()` helpers
+- **Store layer:** Interface-based (`store.SessionStore`, `store.AgentStore`, etc.) with shared Dialect pattern in `store/base/`. SQLite implementation (`sqlitestore/`) uses `database/sql` + `modernc.org/sqlite`, raw SQL with `?` positional params, `BuildMapUpdate()` and `BuildScopeClause()` helpers
 - **Agent types:** `open` (per-user context, 7 files) vs `predefined` (shared context + USER.md per-user)
 - **Agent identity:** Dual-identity pattern (agent_key vs UUID) applies to agents, teams, tenants. Rule: UUID for DB/FK/events, agent_key for logs/paths/UI. See `docs/agent-identity-conventions.md`
 - **Context files:** `agent_context_files` (agent-level) + `user_context_files` (per-user), routed via `ContextFileInterceptor`
@@ -96,10 +91,6 @@ ui/desktop/                   Wails v2 desktop app (React frontend + embedded ga
 ```bash
 go build -o goclaw . && ./goclaw onboard && source .env.local && ./goclaw
 ./goclaw migrate up                 # DB migrations
-# Integration tests (requires pgvector pg18 on port 5433)
-docker run -d --name pgtest -p 5433:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=goclaw_test pgvector/pgvector:pg18
-TEST_DATABASE_URL="postgres://postgres:test@localhost:5433/goclaw_test?sslmode=disable" \
-  go test -v -tags integration ./tests/integration/
 
 # Layered tests
 make test-invariants  # P0 - tenant isolation (blocking)
@@ -108,12 +99,6 @@ make test-scenarios   # P2 - user journeys (requires server)
 make test-critical    # P0 + P1 (pre-merge)
 
 cd ui/web && pnpm install && pnpm dev   # Web dashboard (dev)
-
-# Desktop (Wails + SQLite)
-cd ui/desktop && wails dev -tags sqliteonly  # Dev mode with hot reload (direct)
-make desktop-dev                             # Same as above via Makefile
-make desktop-build VERSION=0.1.0             # Build .app (macOS) or .exe (Windows)
-make desktop-dmg VERSION=0.1.0               # Create .dmg installer (macOS only)
 ```
 
 ## CI/CD & Releases
@@ -125,7 +110,6 @@ make desktop-dmg VERSION=0.1.0               # Create .dmg installer (macOS only
 | `ci.yaml` | push main, PR→main/dev | Go build+test+vet, Web build |
 | `release.yaml` | tag `v[0-9]+.[0-9]+.[0-9]+` | Binaries + Docker (4 variants + web) + Discord |
 | `release-beta.yaml` | tag `v*-beta*` / `v*-rc*` | Beta binaries + Docker + GitHub prerelease |
-| `release-desktop.yaml` | tag `lite-v*` | Desktop app (macOS+Windows), auto prerelease for `-beta`/`-rc` tags |
 
 ### Creating Releases
 
@@ -136,14 +120,7 @@ git tag v3.0.0 && git push origin v3.0.0
 
 **Beta release** (from dev):
 ```bash
-git tag v2.67.0-beta.1 && git push origin v2.67.0-beta.1   # standard beta
-git tag lite-v1.2.0-beta.1 && git push origin lite-v1.2.0-beta.1  # lite beta
-```
-
-**Desktop release:**
-```bash
-git tag lite-v1.1.0 && git push origin lite-v1.1.0   # stable
-git tag lite-v1.1.0-beta.1 && git push origin lite-v1.1.0-beta.1  # beta (prerelease)
+git tag v2.67.0-beta.1 && git push origin v2.67.0-beta.1
 ```
 
 ### Docker Images
@@ -163,26 +140,7 @@ Published to GHCR (`ghcr.io/nextlevelbuilder/goclaw`) and Docker Hub (`digitop/g
 
 - `release.yaml`: tag-triggered (`v[0-9]+.[0-9]+.[0-9]+`) — clean semver only, no beta/rc
 - `release-beta.yaml`: tag-triggered (`v*-beta*`, `v*-rc*`) — never matches clean semver
-- `release-desktop.yaml`: tag-triggered (`lite-v*`) — `lite-` prefix prevents overlap
 - No workflow triggers overlap — each tag pattern is distinct. Merging to `main` only triggers CI, not release
-
-## Desktop Edition (Lite)
-
-- **Build tag:** `//go:build sqliteonly` — desktop binary includes only SQLite, no PostgreSQL
-- **Edition system:** `internal/edition/edition.go` — `Lite` preset auto-selected for SQLite backend. Check `edition.Current()` for feature limits
-- **Entry point:** `ui/desktop/main.go` + `ui/desktop/app.go` — Wails bindings, embedded gateway
-- **Secrets:** OS keyring (`go-keyring`) with file fallback at `~/.goclaw/secrets/`
-- **Data dir:** `~/.goclaw/data/` (SQLite DB, configs)
-- **Workspace:** `~/.goclaw/workspace/` (agent files, team workspace)
-- **Port:** 18790 (localhost only), configurable via `GOCLAW_PORT`
-- **WS params:** All WS method params use **camelCase** (`teamId`, `taskId`, `sessionKey`) — match Go struct `json:"..."` tags
-- **Version:** `cmd.Version` set via `-ldflags` at build time. Frontend calls `wails.getVersion()`
-- **Auto-update:** `internal/updater/updater.go` checks GitHub Releases for `lite-v*` tags. Frontend `UpdateBanner` shows notification
-- **Releases:** Tag `lite-v*` triggers `.github/workflows/release-desktop.yaml` → builds macOS (arm64+amd64) + Windows → GitHub Release
-- **Install scripts:** `scripts/install-lite.sh` (macOS), `scripts/install-lite.ps1` (Windows PowerShell)
-- **Lite limits:** 5 agents, 1 team, 5 members, 50 sessions. No channels, heartbeat, file storage UI, skill self-manage, KG, RBAC, multi-tenant
-- **Tool gating:** `TeamActionPolicy` in `internal/tools/team_action_policy.go` — lite blocks comment/review/approve/reject/attach/ask_user. `skill_manage`/`publish_skill` not registered in lite
-- **File serving:** 2-layer path isolation in `internal/http/files.go` — workspace boundary (all editions) + tenant scope (standard only with RBAC)
 
 ## Plan Verification Rules
 
@@ -203,7 +161,6 @@ Apply before finalizing any multi-phase plan. Trust-but-verify between scout →
 8. **Grep delete scope deep** — `grep -rn '<symbol>' .` whole repo. Stubs often have refs in catalogs/routing/switch cases. Enumerate ALL sites in todo.
 9. **Signature-change callers enumeration** — grep + list all callers explicitly. "Update all callers" insufficient.
 10. **Alias/shim coverage** — enumerate ALL exported symbols via `go doc <pkg>`. Add compile-time signature guards.
-11. **Scout desktop and web separately** — `ui/desktop/frontend/` ≠ `ui/web/`. Different structure, i18n namespaces, test framework presence.
 
 ### Phasing & ordering (when)
 
@@ -239,9 +196,9 @@ Go conventions to follow:
 - Use `switch/case` instead of `if/else if` chains on the same variable
 - Use `append(dst, src...)` instead of loop-based append
 - Always handle errors; don't ignore return values
-- **Migrations (dual-DB):** PostgreSQL and SQLite have **separate migration systems**. When adding schema changes: (1) PG: add SQL in `migrations/` + bump `RequiredSchemaVersion` in `internal/upgrade/version.go`. (2) SQLite: update `internal/store/sqlitestore/schema.sql` (full schema for fresh DBs) + add incremental patch in `schema.go` `migrations` map + bump `SchemaVersion` constant. **Always update both** — missing SQLite migrations cause desktop edition to crash on startup
+- **Migrations:** SQLite-only system. When adding schema changes: update `internal/store/sqlitestore/schema.sql` (full schema for fresh DBs) + add incremental patch in `schema.go` `migrations` map + bump `SchemaVersion` constant. Also update `RequiredSchemaVersion` in `internal/upgrade/version.go` to match.
 - **i18n strings:** When adding user-facing error messages, add key to `internal/i18n/keys.go` and translations to `catalog_en.go`, `catalog_zh.go`. For UI strings, add to locale JSON files in `ui/web/src/i18n/locales/{en,zh}/`
-- **SQL safety:** When implementing or modifying SQL store code (`store/pg/*.go`), always verify: (1) All user inputs use parameterized queries (`$1, $2, ...`), never string concatenation — prevents SQL injection. (2) Queries are optimized — no N+1 queries, no unnecessary full table scans. (3) WHERE clauses, JOINs, and ORDER BY columns use existing indices — check migration files for available indexes
+- **SQL safety:** When implementing or modifying SQL store code (`store/sqlitestore/*.go`), always verify: (1) All user inputs use parameterized queries (`?`), never string concatenation — prevents SQL injection. (2) Queries are optimized — no N+1 queries, no unnecessary full table scans. (3) WHERE clauses, JOINs, and ORDER BY columns use existing indices — check schema.sql for available indexes
 - **DB query reuse:** Before adding a new DB query for key entities (teams, agents, sessions, users), check if the same data is already fetched earlier in the current flow/pipeline. Prefer passing resolved data through context, event payloads, or function params rather than re-querying. Duplicate queries waste DB resources and add latency
 - **Solution design:** When designing a fix or feature, identify the root cause first — don't just patch symptoms. Think through production scenarios (high concurrency, multi-tenant isolation, failure cascades, long-running sessions) to ensure the solution holds up. Prefer explicit configuration over runtime heuristics. Prefer the simplest solution that addresses the root cause directly
 - **Tenant-scope guards on admin writes:** `RoleAdmin` is not a tenant check. Writes to **global** tables (no `tenant_id` column — e.g. `builtin_tools`, disk config, package mgmt) must gate with `http.requireMasterScope` / WS `requireMasterScope(requireOwner(...))`. Writes to **tenant-scoped** tables must gate with `http.requireTenantAdmin` + SQL `WHERE tenant_id = $N`. Shared predicate: `store.IsMasterScope(ctx)`. See `CONTRIBUTING.md` → "Tenant-scope guards" for the full decision table and anti-patterns.
