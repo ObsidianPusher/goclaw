@@ -16,12 +16,11 @@ function makeAgent(): AgentData {
     agent_type: "predefined",
     is_default: false,
     status: "active",
-    context_pruning: { mode: "off" },
   };
 }
 
 describe("buildAdvancedUpdatePayload", () => {
-  it("does not persist per-agent compaction or pruning overrides", () => {
+  it("builds update payload with reasoning config", () => {
     const updates = buildAdvancedUpdatePayload({
       agent: makeAgent(),
       currentProvider: undefined,
@@ -37,7 +36,6 @@ describe("buildAdvancedUpdatePayload", () => {
       wsSharing: {},
     });
 
-    expect(updates.compaction_config).toBeNull();
-    expect(updates.context_pruning).toBeNull();
+    expect(updates.reasoning_config).toEqual({ override_mode: "inherit" });
   });
 });

@@ -2,16 +2,12 @@ export interface InitState {
   toolStatus: boolean;
   blockReply: boolean;
   intentClassify: boolean;
-  compProvider: string;
-  compModel: string;
   compThreshold: string;
   compKeepRecent: string;
   compMaxTokens: string;
-  kgProvider: string;
-  kgModel: string;
   kgMinConfidence: string;
-  bgProvider: string;
-  bgModel: string;
+  systemProvider: string;
+  systemModel: string;
   sessionContext: SessionContextSettingsState;
 }
 
@@ -36,10 +32,9 @@ export interface SessionContextSettingsState {
 
 export const DEFAULTS: InitState = {
   toolStatus: true, blockReply: false, intentClassify: true,
-  compProvider: "", compModel: "",
   compThreshold: "", compKeepRecent: "", compMaxTokens: "",
-  kgProvider: "", kgModel: "", kgMinConfidence: "0.75",
-  bgProvider: "", bgModel: "",
+  kgMinConfidence: "0.75",
+  systemProvider: "", systemModel: "",
   sessionContext: {
     compactionMaxHistorySharePct: "85",
     compactionReserveTokensFloor: "20000",

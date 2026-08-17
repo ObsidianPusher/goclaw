@@ -26,8 +26,7 @@ func NewSQLiteAgentStore(db *sql.DB) *SQLiteAgentStore {
 // agentSelectCols is the column list for all agent SELECT queries.
 const agentSelectCols = `id, agent_key, display_name, frontmatter, owner_id, provider, model,
 	 context_window, max_tool_iterations, workspace, restrict_to_workspace,
-	 tools_config, sandbox_config, subagents_config, memory_config,
-	 compaction_config, context_pruning, other_config,
+	 tools_config, sandbox_config, subagents_config, memory_config, other_config,
 	 emoji, agent_description, thinking_level, max_tokens,
 	 self_evolve, skill_evolve, skill_nudge_interval,
 	 reasoning_config, workspace_sharing, chatgpt_oauth_routing,
@@ -48,21 +47,19 @@ func (s *SQLiteAgentStore) Create(ctx context.Context, agent *store.AgentData) e
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO agents (id, agent_key, display_name, frontmatter, owner_id, provider, model,
 		 context_window, max_tool_iterations, workspace, restrict_to_workspace,
-		 tools_config, sandbox_config, subagents_config, memory_config,
-		 compaction_config, context_pruning, other_config,
+		 tools_config, sandbox_config, subagents_config, memory_config, other_config,
 		 emoji, agent_description, thinking_level, max_tokens,
 		 self_evolve, skill_evolve, skill_nudge_interval,
 		 reasoning_config, workspace_sharing, chatgpt_oauth_routing,
 		 shell_deny_groups, kg_dedup_config,
 		 agent_type, is_default, status, budget_monthly_cents, created_at, updated_at, tenant_id)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		agent.ID, agent.AgentKey,
 		agent.DisplayName,
 		sql.NullString{String: agent.Frontmatter, Valid: agent.Frontmatter != ""},
 		agent.OwnerID, agent.Provider, agent.Model,
 		agent.ContextWindow, agent.MaxToolIterations, agent.Workspace, agent.RestrictToWorkspace,
-		jsonOrEmpty(agent.ToolsConfig), jsonOrNull(agent.SandboxConfig), jsonOrNull(agent.SubagentsConfig), jsonOrNull(agent.MemoryConfig),
-		jsonOrNull(agent.CompactionConfig), jsonOrNull(agent.ContextPruning), jsonOrEmpty(agent.OtherConfig),
+		jsonOrEmpty(agent.ToolsConfig), jsonOrNull(agent.SandboxConfig), jsonOrNull(agent.SubagentsConfig), jsonOrNull(agent.MemoryConfig), jsonOrEmpty(agent.OtherConfig),
 		agent.Emoji, agent.AgentDescription, agent.ThinkingLevel, agent.MaxTokens,
 		agent.SelfEvolve, agent.SkillEvolve, agent.SkillNudgeInterval,
 		jsonOrEmpty(agent.ReasoningConfig), jsonOrEmpty(agent.WorkspaceSharing), jsonOrEmpty(agent.ChatGPTOAuthRouting),
@@ -321,13 +318,13 @@ type agentRowScanner interface {
 func scanAgentRow(row agentRowScanner) (*store.AgentData, error) {
 	var d store.AgentData
 	var frontmatter sql.NullString
-	var toolsCfg, sandboxCfg, subagentsCfg, memoryCfg, compactionCfg, pruningCfg, otherCfg *[]byte
+	var toolsCfg, sandboxCfg, subagentsCfg, memoryCfg, otherCfg *[]byte
 	var reasoningCfg, wsCfg, oauthCfg, shellCfg, kgCfg *[]byte
 	createdAt, updatedAt := scanTimePair()
 	err := row.Scan(
 		&d.ID, &d.AgentKey, &d.DisplayName, &frontmatter, &d.OwnerID, &d.Provider, &d.Model,
 		&d.ContextWindow, &d.MaxToolIterations, &d.Workspace, &d.RestrictToWorkspace,
-		&toolsCfg, &sandboxCfg, &subagentsCfg, &memoryCfg, &compactionCfg, &pruningCfg, &otherCfg,
+		&toolsCfg, &sandboxCfg, &subagentsCfg, &memoryCfg, &otherCfg,
 		&d.Emoji, &d.AgentDescription, &d.ThinkingLevel, &d.MaxTokens,
 		&d.SelfEvolve, &d.SkillEvolve, &d.SkillNudgeInterval,
 		&reasoningCfg, &wsCfg, &oauthCfg, &shellCfg, &kgCfg,
@@ -353,12 +350,6 @@ func scanAgentRow(row agentRowScanner) (*store.AgentData, error) {
 	}
 	if memoryCfg != nil {
 		d.MemoryConfig = *memoryCfg
-	}
-	if compactionCfg != nil {
-		d.CompactionConfig = *compactionCfg
-	}
-	if pruningCfg != nil {
-		d.ContextPruning = *pruningCfg
 	}
 	if otherCfg != nil {
 		d.OtherConfig = *otherCfg

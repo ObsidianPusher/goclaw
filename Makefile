@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --abbrev=0 --match "v[0-9]*" 2>/dev/null 
 LDFLAGS  = -s -w -X github.com/nextlevelbuilder/goclaw/cmd.Version=$(VERSION)
 BINARY   = goclaw
 
-.PHONY: build build-full build-tui build-linux-musl-sqlite build-linux-musl-arm64 package-linux-musl-sqlite package-linux-musl-arm64 test-sqliteonly run clean version up up-build down logs reset test vet check-web dev migrate setup ci desktop-dev desktop-build desktop-dmg test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
+.PHONY: build build-full build-tui build-linux-musl-sqlite build-linux-musl-arm64 package-linux-musl-sqlite package-linux-musl-arm64 test-sqliteonly run clean version test vet check-web dev migrate setup ci test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
 
 # Build backend only (API-only, no embedded web UI)
 build:
@@ -38,60 +38,6 @@ clean:
 
 version:
 	@echo $(VERSION)
-
-# ── Docker Compose ──
-# Default: backend (with embedded web UI) + Postgres. No separate nginx needed.
-# Add WITH_WEB_NGINX=1 for separate nginx on :3000 (custom SSL, reverse proxy).
-COMPOSE_BASE = docker compose -f docker-compose.yml -f docker-compose.postgres.yml
-ifdef WITH_WEB_NGINX
-COMPOSE_BASE += -f docker-compose.selfservice.yml
-export ENABLE_EMBEDUI=false
-endif
-COMPOSE_EXTRA =
-ifdef WITH_BROWSER
-COMPOSE_EXTRA += -f docker-compose.browser.yml
-endif
-ifdef WITH_OTEL
-COMPOSE_EXTRA += -f docker-compose.otel.yml
-endif
-ifdef WITH_SANDBOX
-COMPOSE_EXTRA += -f docker-compose.sandbox.yml
-endif
-ifdef WITH_TAILSCALE
-COMPOSE_EXTRA += -f docker-compose.tailscale.yml
-endif
-ifdef WITH_REDIS
-COMPOSE_EXTRA += -f docker-compose.redis.yml
-endif
-ifdef WITH_CLAUDE_CLI
-COMPOSE_EXTRA += -f docker-compose.claude-cli.yml
-endif
-COMPOSE = $(COMPOSE_BASE) $(COMPOSE_EXTRA)
-UPGRADE = docker compose -f docker-compose.yml -f docker-compose.postgres.yml -f docker-compose.upgrade.yml
-
-version-file:
-	@echo $(VERSION) > VERSION
-
-# Pull latest published image (if changed) and start. Use for deploy/update flows.
-up: version-file
-	GOCLAW_VERSION=$(VERSION) $(COMPOSE) up -d --pull always
-	$(UPGRADE) run --rm upgrade
-
-# Build image from local source (with pulled base layers), then start. Use for dev changes.
-up-build: version-file
-	GOCLAW_VERSION=$(VERSION) $(COMPOSE) build --pull
-	GOCLAW_VERSION=$(VERSION) $(COMPOSE) up -d
-	$(UPGRADE) run --rm upgrade
-
-down:
-	$(COMPOSE) down
-
-logs:
-	$(COMPOSE) logs -f goclaw
-
-reset: version-file
-	$(COMPOSE) down -v
-	GOCLAW_VERSION=$(VERSION) $(COMPOSE) up -d --pull always
 
 test:
 	go test -race -timeout=5m ./...
@@ -152,22 +98,3 @@ setup:
 	cd ui/web && pnpm install --frozen-lockfile
 
 ci: build test vet check-web
-
-# ── Desktop (Wails + SQLite) ──
-
-desktop-dev:
-	cd ui/desktop && wails dev -tags sqliteonly
-
-desktop-build:
-	cd ui/desktop && wails build -tags sqliteonly -ldflags="-s -w -X github.com/nextlevelbuilder/goclaw/cmd.Version=$(VERSION)"
-
-desktop-dmg: desktop-build
-	@echo "Creating DMG..."
-	rm -rf /tmp/goclaw-dmg-staging
-	mkdir -p /tmp/goclaw-dmg-staging
-	cp -R ui/desktop/build/bin/goclaw-lite.app /tmp/goclaw-dmg-staging/
-	ln -s /Applications /tmp/goclaw-dmg-staging/Applications
-	hdiutil create -volname "GoClaw Lite $(VERSION)" -srcfolder /tmp/goclaw-dmg-staging \
-		-ov -format UDZO "goclaw-lite-$(VERSION)-darwin-$$(uname -m | sed 's/x86_64/amd64/').dmg"
-	rm -rf /tmp/goclaw-dmg-staging
-	@echo "DMG created: goclaw-lite-$(VERSION)-darwin-$$(uname -m | sed 's/x86_64/amd64/').dmg"

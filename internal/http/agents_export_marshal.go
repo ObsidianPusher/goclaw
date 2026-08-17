@@ -141,8 +141,6 @@ func marshalAgentConfig(ag *store.AgentData) ([]byte, error) {
 		SandboxConfig:       ag.SandboxConfig,
 		SubagentsConfig:     ag.SubagentsConfig,
 		MemoryConfig:        ag.MemoryConfig,
-		CompactionConfig:    ag.CompactionConfig,
-		ContextPruning:      ag.ContextPruning,
 		OtherConfig:         ag.OtherConfig,
 		Emoji:               ag.Emoji,
 		AgentDescription:    ag.AgentDescription,

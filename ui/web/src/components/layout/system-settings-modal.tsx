@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Settings2, Loader2, Save, Info, ExternalLink, Network, Cog } from "lucide-react";
+import { Settings2, Loader2, Save, Info, ExternalLink, Network } from "lucide-react";
 import { Link } from "react-router";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { FeatureSwitchGroup } from "@/components/shared/feature-switch-group";
 import type { FeatureSwitchItem } from "@/components/shared/feature-switch-group";
-import { ProviderModelSelect } from "@/components/shared/provider-model-select";
 import { useHttp } from "@/hooks/use-ws";
 import { toast } from "@/stores/use-toast-store";
 import { DEFAULTS, parseBool, type InitState } from "./system-settings-constants";
 import { SystemSettingsCompactionCard } from "./system-settings-compaction-card";
+import { SystemSettingsSessionContextCard } from "./system-settings-session-context-card";
+import { buildSessionContextSystemConfigUpdates, shareToPercentString } from "./system-settings-session-context-utils";
+import { SystemSettingsLlmCard } from "./system-settings-llm-card";
 import { Eye, MessageSquareText, Brain } from "lucide-react";
 
 interface SystemSettingsModalProps {
@@ -35,41 +37,60 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
   const [intentClassify, setIntentClassify] = useState(true);
 
   // Compaction
-  const [compProvider, setCompProvider] = useState("");
-  const [compModel, setCompModel] = useState("");
   const [compThreshold, setCompThreshold] = useState("");
   const [compKeepRecent, setCompKeepRecent] = useState("");
   const [compMaxTokens, setCompMaxTokens] = useState("");
 
   // Knowledge Graph
-  const [kgProvider, setKgProvider] = useState("");
-  const [kgModel, setKgModel] = useState("");
   const [kgMinConfidence, setKgMinConfidence] = useState("0.75");
 
-  // Background Workers
-  const [bgProvider, setBgProvider] = useState("");
-  const [bgModel, setBgModel] = useState("");
+  // System LLM (unified)
+  const [systemProvider, setSystemProvider] = useState("");
+  const [systemModel, setSystemModel] = useState("");
+
+  // Session Context
+  const [sessionContext, setSessionContext] = useState(DEFAULTS.sessionContext);
 
   const applyConfigs = useCallback((
     configs: Record<string, string>,
     kgSettings?: { extraction_provider?: string; extraction_model?: string; min_confidence?: number },
   ) => {
+    // Use system.provider/model if available, otherwise fall back to individual configs for backward compat
+    const sysProvider = configs["system.provider"] ?? configs["background.provider"] ?? configs["compaction.provider"] ?? kgSettings?.extraction_provider ?? "";
+    const sysModel = configs["system.model"] ?? configs["background.model"] ?? configs["compaction.model"] ?? kgSettings?.extraction_model ?? "";
+
     const s: InitState = {
       toolStatus: parseBool(configs["gateway.tool_status"], true), blockReply: parseBool(configs["gateway.block_reply"], false),
       intentClassify: parseBool(configs["gateway.intent_classify"], true),
-      compProvider: configs["compaction.provider"] ?? "", compModel: configs["compaction.model"] ?? "",
       compThreshold: configs["compaction.threshold"] ?? "", compKeepRecent: configs["compaction.keep_recent"] ?? "",
       compMaxTokens: configs["compaction.max_tokens"] ?? "",
-      kgProvider: kgSettings?.extraction_provider ?? "", kgModel: kgSettings?.extraction_model ?? "",
       kgMinConfidence: String(kgSettings?.min_confidence ?? 0.75),
-      bgProvider: configs["background.provider"] ?? "", bgModel: configs["background.model"] ?? "",
-      sessionContext: DEFAULTS.sessionContext,
+      systemProvider: sysProvider, systemModel: sysModel,
+      sessionContext: {
+        compactionMaxHistorySharePct: shareToPercentString(configs["agent.compaction.max_history_share"]),
+        compactionReserveTokensFloor: configs["agent.compaction.reserve_tokens_floor"] ?? "",
+        compactionKeepLastMessages: configs["agent.compaction.keep_last_messages"] ?? "",
+        compactionMemoryFlushEnabled: parseBool(configs["agent.compaction.memory_flush_enabled"], false),
+        compactionMemoryFlushSoftThresholdTokens: configs["agent.compaction.memory_flush_soft_threshold_tokens"] ?? "",
+        pruningEnabled: configs["agent.context_pruning.mode"] === "cache-ttl",
+        pruningTtl: configs["agent.context_pruning.ttl"] ?? "",
+        pruningKeepLastAssistants: configs["agent.context_pruning.keep_last_assistants"] ?? "",
+        pruningSoftTrimRatioPct: shareToPercentString(configs["agent.context_pruning.soft_trim_ratio"]),
+        pruningHardClearRatioPct: shareToPercentString(configs["agent.context_pruning.hard_clear_ratio"]),
+        pruningMinPrunableToolChars: configs["agent.context_pruning.min_prunable_tool_chars"] ?? "",
+        pruningSoftTrimMaxChars: configs["agent.context_pruning.soft_trim_max_chars"] ?? "",
+        pruningSoftTrimHeadChars: configs["agent.context_pruning.soft_trim_head_chars"] ?? "",
+        pruningSoftTrimTailChars: configs["agent.context_pruning.soft_trim_tail_chars"] ?? "",
+        pruningHardClearEnabled: parseBool(configs["agent.context_pruning.hard_clear_enabled"], false),
+        pruningHardClearPlaceholder: configs["agent.context_pruning.hard_clear_placeholder"] ?? "",
+      },
     };
     setInit(s);
     setToolStatus(s.toolStatus); setBlockReply(s.blockReply); setIntentClassify(s.intentClassify);
-    setCompProvider(s.compProvider); setCompModel(s.compModel); setCompThreshold(s.compThreshold); setCompKeepRecent(s.compKeepRecent); setCompMaxTokens(s.compMaxTokens);
-    setKgProvider(s.kgProvider); setKgModel(s.kgModel); setKgMinConfidence(s.kgMinConfidence);
-    setBgProvider(s.bgProvider); setBgModel(s.bgModel);
+    setCompThreshold(s.compThreshold); setCompKeepRecent(s.compKeepRecent); setCompMaxTokens(s.compMaxTokens);
+    setKgMinConfidence(s.kgMinConfidence);
+    setSystemProvider(s.systemProvider); setSystemModel(s.systemModel);
+    setSessionContext(s.sessionContext);
   }, []);
 
   useEffect(() => {
@@ -93,18 +114,31 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       if (toolStatus !== init.toolStatus) updates["gateway.tool_status"] = String(toolStatus);
       if (blockReply !== init.blockReply) updates["gateway.block_reply"] = String(blockReply);
       if (intentClassify !== init.intentClassify) updates["gateway.intent_classify"] = String(intentClassify);
-      if (compProvider !== init.compProvider) updates["compaction.provider"] = compProvider;
-      if (compModel !== init.compModel) updates["compaction.model"] = compModel;
       if (compThreshold !== init.compThreshold) updates["compaction.threshold"] = compThreshold;
       if (compKeepRecent !== init.compKeepRecent) updates["compaction.keep_recent"] = compKeepRecent;
       if (compMaxTokens !== init.compMaxTokens) updates["compaction.max_tokens"] = compMaxTokens;
-      if (bgProvider !== init.bgProvider) updates["background.provider"] = bgProvider;
-      if (bgModel !== init.bgModel) updates["background.model"] = bgModel;
+
+      // System LLM (unified provider/model)
+      if (systemProvider !== init.systemProvider) {
+        updates["system.provider"] = systemProvider;
+        updates["background.provider"] = systemProvider;
+        updates["compaction.provider"] = systemProvider;
+      }
+      if (systemModel !== init.systemModel) {
+        updates["system.model"] = systemModel;
+        updates["background.model"] = systemModel;
+        updates["compaction.model"] = systemModel;
+      }
+
+      // Session Context updates
+      const sessionContextUpdates = buildSessionContextSystemConfigUpdates(sessionContext, init.sessionContext);
+      Object.assign(updates, sessionContextUpdates);
+
       for (const [key, value] of Object.entries(updates)) await http.put(`/v1/system-configs/${key}`, { value });
-      const kgChanged = kgProvider !== init.kgProvider || kgModel !== init.kgModel || kgMinConfidence !== init.kgMinConfidence;
+      const kgChanged = systemProvider !== init.systemProvider || systemModel !== init.systemModel || kgMinConfidence !== init.kgMinConfidence;
       if (kgChanged) {
         await http.put("/v1/tools/builtin/knowledge_graph_search", {
-          settings: { extraction_provider: kgProvider, extraction_model: kgModel, min_confidence: Number(kgMinConfidence) || 0.75, extract_on_memory_write: !!(kgProvider && kgModel) },
+          settings: { extraction_provider: systemProvider, extraction_model: systemModel, min_confidence: Number(kgMinConfidence) || 0.75, extract_on_memory_write: !!(systemProvider && systemModel) },
         });
       }
       toast.success(t("saved")); onOpenChange(false);
@@ -131,6 +165,14 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
           <div className="flex flex-1 items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         ) : (
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto -mx-4 px-4 sm:-mx-6 sm:px-6">
+            {/* System LLM */}
+            <SystemSettingsLlmCard
+              provider={systemProvider}
+              setProvider={setSystemProvider}
+              model={systemModel}
+              setModel={setSystemModel}
+            />
+
             {/* Knowledge Graph */}
             <Card className="border-violet-200 dark:border-violet-800">
               <CardHeader>
@@ -138,7 +180,6 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
                 <CardDescription>{t("kg.description")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 pt-0">
-                <ProviderModelSelect provider={kgProvider} onProviderChange={(v) => { setKgProvider(v); setKgModel(""); }} model={kgModel} onModelChange={setKgModel} allowEmpty providerLabel={t("kg.provider")} modelLabel={t("kg.model")} providerTip={t("kg.providerTip")} modelTip={t("kg.modelTip")} providerPlaceholder={t("kg.providerPlaceholder")} modelPlaceholder={t("kg.modelPlaceholder")} />
                 <div className="space-y-1.5">
                   <Label htmlFor="kgMinConf" className="text-xs">{t("kg.minConfidence")}</Label>
                   <Input id="kgMinConf" type="number" min={0} max={1} step={0.05} placeholder="0.75" value={kgMinConfidence} onChange={(e) => setKgMinConfidence(e.target.value)} className="max-w-[120px] text-base md:text-sm" />
@@ -150,28 +191,17 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
               </CardContent>
             </Card>
 
-            {/* Background Workers */}
-            <Card className="border-slate-200 dark:border-slate-700">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base"><Cog className="h-4 w-4 text-slate-500" />{t("bg.title")}</CardTitle>
-                <CardDescription>{t("bg.description")}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4 pt-0">
-                <ProviderModelSelect provider={bgProvider} onProviderChange={(v) => { setBgProvider(v); setBgModel(""); }} model={bgModel} onModelChange={setBgModel} allowEmpty providerLabel={t("bg.provider")} modelLabel={t("bg.model")} providerTip={t("bg.providerTip")} modelTip={t("bg.modelTip")} providerPlaceholder={t("bg.providerPlaceholder")} modelPlaceholder={t("bg.modelPlaceholder")} />
-                <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950/30 dark:text-slate-300">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{t("bg.info")}</span>
-                </div>
-              </CardContent>
-            </Card>
-
             <FeatureSwitchGroup title={t("ux.title")} description={t("ux.description")} items={uxItems} />
 
             <SystemSettingsCompactionCard
-              compProvider={compProvider} setCompProvider={setCompProvider}
-              compModel={compModel} setCompModel={setCompModel}
               compThreshold={compThreshold} setCompThreshold={setCompThreshold}
               compKeepRecent={compKeepRecent} setCompKeepRecent={setCompKeepRecent}
               compMaxTokens={compMaxTokens} setCompMaxTokens={setCompMaxTokens}
+            />
+
+            <SystemSettingsSessionContextCard
+              value={sessionContext}
+              onChange={setSessionContext}
             />
           </div>
         )}

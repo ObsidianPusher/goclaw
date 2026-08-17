@@ -134,8 +134,6 @@ CREATE TABLE IF NOT EXISTS agents (
     sandbox_config        TEXT,
     subagents_config      TEXT,
     memory_config         TEXT,
-    compaction_config     TEXT,
-    context_pruning       TEXT,
     other_config          TEXT NOT NULL DEFAULT '{}',
     emoji                 TEXT NOT NULL DEFAULT '',
     agent_description     TEXT NOT NULL DEFAULT '',

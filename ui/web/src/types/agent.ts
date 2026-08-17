@@ -164,8 +164,6 @@ export interface AgentData {
   sandbox_config?: SandboxConfig | null;
   subagents_config?: SubagentsConfig | null;
   memory_config?: MemoryConfig | null;
-  compaction_config?: CompactionConfig | null;
-  context_pruning?: ContextPruningConfig | null;
   // Extensibility bag for future/unknown fields
   other_config?: Record<string, unknown> | null;
   budget_monthly_cents?: number | null;

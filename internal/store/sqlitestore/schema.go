@@ -18,7 +18,7 @@ var schemaSQL string
 
 // SchemaVersion is the current SQLite schema version.
 // Bump this when adding new migration steps below.
-const SchemaVersion = 33
+const SchemaVersion = 34
 
 const bootstrapSystemUserID = "system"
 
@@ -693,6 +693,11 @@ CREATE INDEX IF NOT EXISTS idx_tta_task ON team_task_attachments(task_id);
 CREATE INDEX IF NOT EXISTS idx_tta_team ON team_task_attachments(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_task_attachments_tenant ON team_task_attachments(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tenant_id, base_name);`,
+
+	// Version 33 → 34: Remove per-agent compaction_config and context_pruning columns.
+	// All agents now use global system config (agent.compaction.*, agent.context_pruning.*).
+	33: `ALTER TABLE agents DROP COLUMN compaction_config;
+ALTER TABLE agents DROP COLUMN context_pruning;`,
 }
 
 // addHooksTables is the SQLite incremental migration for schema v19 → v20.

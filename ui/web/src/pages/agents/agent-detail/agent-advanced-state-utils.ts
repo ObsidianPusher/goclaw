@@ -125,8 +125,6 @@ export function buildAdvancedUpdatePayload(
     !currentProvider || providersLoading || providerModelsLoading;
 
   const updates: Record<string, unknown> = {
-    compaction_config: null,
-    context_pruning: null,
     ...routingPayload,
   };
 

@@ -359,14 +359,10 @@ func (h *AgentsHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	req.RestrictToWorkspace = true
 
-	// Default: enable compaction and memory for new agents
-	if len(req.CompactionConfig) == 0 {
-		req.CompactionConfig = json.RawMessage(`{}`)
-	}
+	// Default: enable memory for new agents
 	if len(req.MemoryConfig) == 0 {
 		req.MemoryConfig = json.RawMessage(`{"enabled":true}`)
 	}
-	req.ContextPruning = config.NormalizeContextPruningJSON(req.ContextPruning)
 
 	// Check if predefined agent has a description for LLM summoning
 	description := req.AgentDescription
@@ -497,11 +493,6 @@ func (h *AgentsHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if raw, ok := allowed["memory_config"]; ok {
 		if normalized, err := marshalJSONRaw(raw); err == nil {
 			allowed["memory_config"] = config.NormalizeMemoryConfigJSON(normalized)
-		}
-	}
-	if raw, ok := allowed["context_pruning"]; ok {
-		if normalized, err := marshalJSONRaw(raw); err == nil {
-			allowed["context_pruning"] = config.NormalizeContextPruningJSON(normalized)
 		}
 	}
 

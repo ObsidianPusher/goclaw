@@ -66,8 +66,6 @@ type AgentData struct {
 	SandboxConfig    json.RawMessage `json:"sandbox_config,omitempty" db:"sandbox_config"`
 	SubagentsConfig  json.RawMessage `json:"subagents_config,omitempty" db:"subagents_config"`
 	MemoryConfig     json.RawMessage `json:"memory_config,omitempty" db:"memory_config"`
-	CompactionConfig json.RawMessage `json:"compaction_config,omitempty" db:"compaction_config"`
-	ContextPruning   json.RawMessage `json:"context_pruning,omitempty" db:"context_pruning"`
 	OtherConfig      json.RawMessage `json:"other_config,omitempty" db:"other_config"` // extensibility bag for future fields
 
 	// Promoted from other_config (migration 000037 v3)
@@ -121,23 +119,6 @@ func (a *AgentData) ParseSubagentsConfig() *config.SubagentsConfig {
 		return nil
 	}
 	return &c
-}
-
-// ParseCompactionConfig returns per-agent compaction config, or nil if not configured.
-func (a *AgentData) ParseCompactionConfig() *config.CompactionConfig {
-	if len(a.CompactionConfig) == 0 {
-		return nil
-	}
-	var c config.CompactionConfig
-	if json.Unmarshal(a.CompactionConfig, &c) != nil {
-		return nil
-	}
-	return &c
-}
-
-// ParseContextPruning returns per-agent context pruning config, or nil if not configured.
-func (a *AgentData) ParseContextPruning() *config.ContextPruningConfig {
-	return config.ParseContextPruningJSON(a.ContextPruning)
 }
 
 // ParseSandboxConfig returns per-agent sandbox config, or nil if not configured.
