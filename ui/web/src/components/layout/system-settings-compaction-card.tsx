@@ -5,6 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 interface SystemSettingsCompactionCardProps {
+  compProvider: string;
+  setCompProvider: (v: string) => void;
+  compModel: string;
+  setCompModel: (v: string) => void;
   compThreshold: string;
   setCompThreshold: (v: string) => void;
   compKeepRecent: string;
@@ -14,6 +18,8 @@ interface SystemSettingsCompactionCardProps {
 }
 
 export function SystemSettingsCompactionCard({
+  compProvider, setCompProvider,
+  compModel, setCompModel,
   compThreshold, setCompThreshold,
   compKeepRecent, setCompKeepRecent,
   compMaxTokens, setCompMaxTokens,
@@ -27,6 +33,28 @@ export function SystemSettingsCompactionCard({
         <CardDescription>{t("compaction.description")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-0 pt-0">
+        <div className="flex items-start justify-between gap-4 border-b py-4">
+          <div className="flex items-start gap-3">
+            <Archive className="mt-0.5 h-4 w-4 shrink-0 text-purple-500" />
+            <div className="space-y-0.5">
+              <Label className="text-sm font-medium">{t("compaction.provider")}</Label>
+              <p className="text-xs text-muted-foreground">{t("compaction.providerHint")}</p>
+            </div>
+          </div>
+          <Input type="text" value={compProvider} onChange={(e) => setCompProvider(e.target.value)} placeholder="anthropic" className="w-32 shrink-0 text-base md:text-sm" />
+        </div>
+
+        <div className="flex items-start justify-between gap-4 border-b py-4">
+          <div className="flex items-start gap-3">
+            <Archive className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
+            <div className="space-y-0.5">
+              <Label className="text-sm font-medium">{t("compaction.model")}</Label>
+              <p className="text-xs text-muted-foreground">{t("compaction.modelHint")}</p>
+            </div>
+          </div>
+          <Input type="text" value={compModel} onChange={(e) => setCompModel(e.target.value)} placeholder="claude-3-haiku-20240307" className="w-48 shrink-0 text-base md:text-sm" />
+        </div>
+
         <div className="flex items-start justify-between gap-4 border-b py-4">
           <div className="flex items-start gap-3">
             <Archive className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />
