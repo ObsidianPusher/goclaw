@@ -291,7 +291,6 @@ echo "==> 清理之前的构建产物"
 rm -rf "${OUT_DIR}"/*
 rm -rf "${WEB_DIST_DIR}"
 rm -rf "${ROOT_DIR}/ui/web/dist"
-rm -rf "${ROOT_DIR}/ui/web/node_modules"
 find "${ROOT_DIR}/ui/web" -name "*.tsbuildinfo" -delete 2>/dev/null || true
 
 if [[ "${SKIP_WEB}" -ne 1 ]]; then
