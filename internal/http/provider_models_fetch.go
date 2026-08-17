@@ -41,40 +41,44 @@ func doProviderModelsRequest(ctx context.Context, req *http.Request, target any)
 	}
 	defer resp.Body.Close()
 
-	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
-		return fmt.Errorf("failed to decode provider response: %w", err)
+	// Read body first to provide better error messages
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024)) // 10MB limit
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	if err := json.Unmarshal(body, target); err != nil {
+		// Check if response looks like HTML (common for error pages)
+		bodyStr := string(body)
+		if len(bodyStr) > 0 && (bodyStr[0] == '<' || strings.HasPrefix(bodyStr, "<!DOCTYPE")) {
+			return fmt.Errorf("received HTML response instead of JSON (likely an error page), status: %d", resp.StatusCode)
+		}
+		return fmt.Errorf("failed to decode provider response: %w (body preview: %s)", err, truncateString(bodyStr, 200))
 	}
 	return nil
 }
 
+func truncateString(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
+}
+
 // fetchAnthropicModels calls the Anthropic models API.
+// Note: Anthropic does not provide a public /v1/models endpoint,
+// so we return a hardcoded list of known models.
 func fetchAnthropicModels(ctx context.Context, apiKey, apiBase string) ([]ModelInfo, error) {
-	base := strings.TrimRight(apiBase, "/")
-	if base == "" {
-		base = "https://api.anthropic.com/v1"
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", base+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("x-api-key", apiKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	var result struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-		} `json:"data"`
-	}
-	if err := doProviderModelsRequest(ctx, req, &result); err != nil {
-		return nil, fmt.Errorf("anthropic API request failed: %w", err)
-	}
-
-	models := make([]ModelInfo, 0, len(result.Data))
-	for _, m := range result.Data {
-		models = append(models, ModelInfo{ID: m.ID, Name: m.DisplayName})
-	}
-	return models, nil
+	// Anthropic doesn't support listing models via API
+	// Return a curated list of current Claude models
+	return []ModelInfo{
+		{ID: "claude-3-5-sonnet-20241022", Name: "Claude 3.5 Sonnet"},
+		{ID: "claude-3-5-sonnet-20240620", Name: "Claude 3.5 Sonnet (June)"},
+		{ID: "claude-3-5-haiku-20241022", Name: "Claude 3.5 Haiku"},
+		{ID: "claude-3-opus-20240229", Name: "Claude 3 Opus"},
+		{ID: "claude-3-sonnet-20240229", Name: "Claude 3 Sonnet"},
+		{ID: "claude-3-haiku-20240307", Name: "Claude 3 Haiku"},
+	}, nil
 }
 
 // fetchGeminiModels calls the Google Gemini models API.
