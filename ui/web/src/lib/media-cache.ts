@@ -47,7 +47,19 @@ export async function getOrFetchUrl(signedUrl: string): Promise<string> {
 
   const promise = (async () => {
     try {
-      const res = await fetch(signedUrl);
+      // Include auth token if URL doesn't have ?ft= token
+      // Backend accepts either ?ft= (signed file token) or Bearer header
+      const headers: HeadersInit = {};
+      if (!signedUrl.includes("ft=")) {
+        // Lazy-import to avoid circular dependency
+        const { useAuthStore } = await import("@/stores/use-auth-store");
+        const token = useAuthStore.getState().token;
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        }
+      }
+
+      const res = await fetch(signedUrl, { headers });
       if (!res.ok) return signedUrl;
       const blob = await res.blob();
       const objectUrl = URL.createObjectURL(blob);
