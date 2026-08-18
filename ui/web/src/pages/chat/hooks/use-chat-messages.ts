@@ -330,6 +330,8 @@ export function useChatMessages(sessionKey: string, agentId: string) {
       return;
     }
 
+    // Clear skipNextHistory when switching sessions to prevent message loss
+    skipNextHistoryRef.current = false;
     setSessionStream(sessionKey, null);
     setSessionThinking(sessionKey, null);
     setSessionRunning(sessionKey, false);
@@ -763,8 +765,14 @@ export function useChatMessages(sessionKey: string, agentId: string) {
 
   const isBusy = isRunning;
 
+  // Expose method to reset skipNextHistory flag on error recovery
+  const resetSkipHistory = useCallback(() => {
+    skipNextHistoryRef.current = false;
+  }, []);
+
   return {
     messages, streamText, thinkingText, toolStream, isRunning, isBusy,
     loading, activity, blockReplies, sessionUsage, expectRun, cancelExpectedRun, loadHistory, addLocalMessage, removeLocalMessage, deleteMessageThread,
+    resetSkipHistory,
   };
 }

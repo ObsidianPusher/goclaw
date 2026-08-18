@@ -94,6 +94,7 @@ export function ChatPage() {
     addLocalMessage,
     removeLocalMessage,
     deleteMessageThread,
+    resetSkipHistory,
   } = useChatMessages(sessionKey, agentId);
   const sessionStates = useChatMessagesStore((s) => s.sessions);
 
@@ -176,6 +177,7 @@ export function ChatPage() {
         toast.info(t("followUpQueuedTitle"), t("followUpQueuedDescription"));
       }
     }, [cancelExpectedRun, t]),
+    onResetSkipHistory: resetSkipHistory,
   });
 
   const activeSessionLocked = !!sessionKey && !!sessionStates[sessionKey]?.isRunning;

@@ -6,6 +6,7 @@ func DefaultAdapterRegistry() *AdapterRegistry {
 	r := NewAdapterRegistry()
 	r.Register("anthropic", NewAnthropicAdapter)
 	r.Register("openai", NewOpenAIAdapter)
+	r.Register("deepseek", NewDeepSeekAdapter)
 	r.Register("dashscope", NewDashScopeAdapter)
 	r.Register("codex", NewCodexAdapter)
 	return r

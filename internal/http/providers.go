@@ -232,6 +232,16 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) {
 		}
 		h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(p.Name, p.APIKey, base, store.NovitaDefaultModel).
 			WithProviderType(store.ProviderNovita))
+	case store.ProviderDeepSeek:
+		base := apiBase
+		if base == "" {
+			base = "https://api.deepseek.com/v1"
+		}
+		dsProv := providers.NewDeepSeekProvider(p.Name, p.APIKey, base, "deepseek-chat")
+		if h.modelReg != nil {
+			dsProv = dsProv.WithRegistry(h.modelReg)
+		}
+		h.providerReg.RegisterForTenant(p.TenantID, dsProv)
 	default:
 		if p.ProviderType == store.ProviderOpenAICompat {
 			h.providerReg.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, apiBase, "gpt-4o"))

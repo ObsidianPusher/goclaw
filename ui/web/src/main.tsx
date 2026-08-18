@@ -8,6 +8,13 @@ import "./index.css";
 const LOADER_MIN_MS = 800;
 const loaderStart = performance.now();
 
+// Disable Edge WebView2 lazy loading at runtime
+if (typeof (window as any).msWriteProfilerMark === "function") {
+  document.querySelectorAll("img").forEach((img) => {
+    img.loading = "eager";
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

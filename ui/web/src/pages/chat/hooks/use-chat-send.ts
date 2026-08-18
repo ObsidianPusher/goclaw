@@ -12,6 +12,7 @@ interface UseChatSendOptions {
   onMessageRemoved: (messageId: string, sessionKey?: string) => void;
   onExpectRun: (requestId?: string, sessionKey?: string) => void;
   onNoRunStarted?: (requestId?: string, reason?: "injected" | "error") => void;
+  onResetSkipHistory?: () => void;
 }
 
 interface MediaUploadResponse {
@@ -45,6 +46,7 @@ export function useChatSend({
   onMessageRemoved,
   onExpectRun,
   onNoRunStarted,
+  onResetSkipHistory,
 }: UseChatSendOptions) {
   const { t } = useTranslation("chat");
   const ws = useWs();
@@ -143,6 +145,8 @@ export function useChatSend({
       } catch (err) {
         onNoRunStarted?.(pendingRequestId, "error");
         onMessageRemoved(optimisticMessageId, sessionKey);
+        // Reset skipNextHistory flag to prevent message loss on error
+        onResetSkipHistory?.();
         setError(err instanceof Error ? err.message : "Failed to send message");
       } finally {
         optimisticMediaItems?.forEach((item) => {

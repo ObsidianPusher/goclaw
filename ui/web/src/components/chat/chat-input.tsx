@@ -1,7 +1,6 @@
 import { useState, useRef, useCallback, useLayoutEffect, useEffect, useMemo, type KeyboardEvent, type ClipboardEvent, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Send, Square, Paperclip, X, Mic, ImageIcon, FileText, Music, Film, FileCode2, File as FileIcon } from "lucide-react";
-import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
+import { Send, Square, Paperclip, X, ImageIcon, FileText, Music, Film, FileCode2, File as FileIcon } from "lucide-react";
 import { useIsTablet } from "@/hooks/use-media-query";
 import { formatSize, mediaKindFromMime } from "@/lib/file-helpers";
 
@@ -67,7 +66,6 @@ export function ChatInput({
   const filesRef = useRef(files);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const voiceRecorder = useVoiceRecorder();
   const composingRef = useRef(false);
   const imagePreviews = useMemo(() => files.map((af) => (
     isImage(af.file) ? URL.createObjectURL(af.file) : null
@@ -90,28 +88,6 @@ export function ChatInput({
     setValue(draftMessage);
     onDraftConsumed?.();
   }, [draftMessage, onDraftConsumed]);
-
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  const handleVoiceToggle = useCallback(async () => {
-    if (voiceRecorder.isRecording) {
-      const blob = await voiceRecorder.stopRecording();
-      if (blob) {
-        const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
-        onFilesChange([...filesRef.current, { file }]);
-      }
-    } else {
-      await voiceRecorder.startRecording();
-    }
-  }, [voiceRecorder, onFilesChange]);
-
-  const handleCancelRecording = useCallback(() => {
-    voiceRecorder.cancelRecording();
-  }, [voiceRecorder]);
 
   const handleSend = useCallback(() => {
     const currentFiles = filesRef.current;
@@ -259,94 +235,41 @@ export function ChatInput({
               htmlFor="chat-attach-input"
               className={[
                 "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                disabled || isBusy || voiceRecorder.isRecording ? "pointer-events-none cursor-not-allowed opacity-40" : "cursor-pointer",
+                disabled || isBusy ? "pointer-events-none cursor-not-allowed opacity-40" : "cursor-pointer",
               ].join(" ")}
               title={t("attachFile")}
             >
               <Paperclip className="h-4.5 w-4.5" />
             </label>
 
-            {/* Voice record button - hidden when recording */}
-            {!voiceRecorder.isRecording && (
-              <button
-                type="button"
-                onClick={handleVoiceToggle}
-                disabled={disabled || isBusy}
-                title={t("recordVoice")}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Mic className="h-4.5 w-4.5" />
-              </button>
-            )}
+            {/* Textarea */}
+            <textarea
+              ref={textareaRef}
+              value={value}
+              onChange={(e) => {
+                setValue(e.target.value);
+                onDraftChange?.(e.target.value);
+              }}
+              onKeyDown={handleKeyDown}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                // Wait until the composition is fully committed before allowing Enter to send.
+                composingRef.current = false;
+              }}
+              onInput={handleInput}
+              onPaste={handlePaste}
+              onDrop={handleDrop}
+              placeholder={placeholder}
+              disabled={disabled}
+              rows={1}
+              className="min-h-12 min-w-0 w-full max-h-[200px] flex-1 resize-none rounded-2xl bg-muted/32 px-3 py-3 text-[15px] leading-6 placeholder:text-muted-foreground focus:outline-none disabled:opacity-50 md:min-h-11 lg:px-4"
+            />
 
-            {/* Textarea or Recording indicator */}
-              {voiceRecorder.isRecording ? (
-              <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl bg-muted/45 px-3 py-3">
-                {/* Waveform animation */}
-                <div className="flex items-center gap-0.5">
-                  {[...Array(5)].map((_, i) => (
-                    <span
-                      key={i}
-                      className="w-1 rounded-full bg-destructive animate-pulse"
-                      style={{
-                        height: `${12 + Math.sin(i * 0.8) * 8}px`,
-                        animationDelay: `${i * 0.1}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-                <span className="text-sm font-medium tabular-nums">
-                  {formatDuration(voiceRecorder.duration)}
-                </span>
-              </div>
-              ) : (
-              <textarea
-                ref={textareaRef}
-                value={value}
-                onChange={(e) => {
-                  setValue(e.target.value);
-                  onDraftChange?.(e.target.value);
-                }}
-                onKeyDown={handleKeyDown}
-                onCompositionStart={() => {
-                  composingRef.current = true;
-                }}
-                onCompositionEnd={() => {
-                  // Wait until the composition is fully committed before allowing Enter to send.
-                  composingRef.current = false;
-                }}
-                onInput={handleInput}
-                onPaste={handlePaste}
-                onDrop={handleDrop}
-                placeholder={placeholder}
-                disabled={disabled}
-                rows={1}
-                className="min-h-12 min-w-0 w-full max-h-[200px] flex-1 resize-none rounded-2xl bg-muted/32 px-3 py-3 text-[15px] leading-6 placeholder:text-muted-foreground focus:outline-none disabled:opacity-50 md:min-h-11 lg:px-4"
-              />
-            )}
-
-            {/* Send / Stop / Recording buttons */}
+            {/* Send / Stop buttons */}
             <div className="flex shrink-0 items-center gap-1">
-              {voiceRecorder.isRecording ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleCancelRecording}
-                    title={t("cancelRecording")}
-                    className="flex h-11 w-11 items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleVoiceToggle}
-                    title={t("stopRecording")}
-                    className="flex h-11 w-11 items-center justify-center rounded-2xl bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90"
-                  >
-                    <Square className="h-3.5 w-3.5" />
-                  </button>
-                </>
-              ) : isBusy ? (
+              {isBusy ? (
                 <>
                   <button
                     type="button"
