@@ -117,7 +117,9 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 		if !p.Enabled {
 			continue
 		}
-		if p.ProviderType != store.ProviderAnthropicNative && p.ProviderType != store.ProviderOpenAICompat {
+		if p.ProviderType != store.ProviderAnthropicNative &&
+			p.ProviderType != store.ProviderOpenAICompat &&
+			p.ProviderType != store.ProviderDeepSeek {
 			slog.Info("skipped unsupported provider from DB", "name", p.Name, "type", p.ProviderType)
 			continue
 		}
@@ -137,6 +139,8 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 				providers.WithAnthropicName(p.Name),
 				providers.WithAnthropicBaseURL(p.APIBase),
 				providers.WithAnthropicRegistry(modelReg)))
+		case store.ProviderDeepSeek:
+			registry.RegisterForTenant(p.TenantID, providers.NewDeepSeekProvider(p.Name, p.APIKey, p.APIBase, "").WithRegistry(modelReg))
 		default:
 			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, p.APIBase, "gpt-4o"))
 		}
