@@ -12,17 +12,18 @@ type deepseekResponse struct {
 }
 
 type deepseekChoice struct {
-	Index        int              `json:"index"`
-	Message      deepseekMessage  `json:"message"`
-	FinishReason string           `json:"finish_reason"`
-	Logprobs     any              `json:"logprobs,omitempty"`
+	Index        int             `json:"index"`
+	Message      deepseekMessage `json:"message"`
+	FinishReason string          `json:"finish_reason"`
+	Logprobs     any             `json:"logprobs,omitempty"`
 }
 
 type deepseekMessage struct {
-	Role            string              `json:"role"`
-	Content         string              `json:"content"`
+	Role             string             `json:"role"`
+	Content          string             `json:"content"`
 	ReasoningContent string             `json:"reasoning_content,omitempty"` // DeepSeek thinking
-	ToolCalls       []deepseekToolCall  `json:"tool_calls,omitempty"`
+	Reasoning        string             `json:"reasoning,omitempty"`         // OpenAI-compatible alias
+	ToolCalls        []deepseekToolCall `json:"tool_calls,omitempty"`
 }
 
 type deepseekToolCall struct {
@@ -37,11 +38,11 @@ type deepseekToolFunction struct {
 }
 
 type deepseekUsage struct {
-	PromptTokens            int `json:"prompt_tokens"`
-	CompletionTokens        int `json:"completion_tokens"`
-	TotalTokens             int `json:"total_tokens"`
-	PromptCacheHitTokens    int `json:"prompt_cache_hit_tokens,omitempty"`
-	PromptCacheMissTokens   int `json:"prompt_cache_miss_tokens,omitempty"`
+	PromptTokens          int `json:"prompt_tokens"`
+	CompletionTokens      int `json:"completion_tokens"`
+	TotalTokens           int `json:"total_tokens"`
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
 }
 
 // SSE streaming types
@@ -56,24 +57,25 @@ type deepseekStreamChunk struct {
 }
 
 type deepseekStreamChoice struct {
-	Index        int                    `json:"index"`
-	Delta        deepseekStreamDelta    `json:"delta"`
-	FinishReason string                 `json:"finish_reason,omitempty"`
-	Logprobs     any                    `json:"logprobs,omitempty"`
+	Index        int                 `json:"index"`
+	Delta        deepseekStreamDelta `json:"delta"`
+	FinishReason string              `json:"finish_reason,omitempty"`
+	Logprobs     any                 `json:"logprobs,omitempty"`
 }
 
 type deepseekStreamDelta struct {
-	Role             string                     `json:"role,omitempty"`
-	Content          string                     `json:"content,omitempty"`
-	ReasoningContent string                     `json:"reasoning_content,omitempty"` // DeepSeek thinking
-	ToolCalls        []deepseekStreamToolCall   `json:"tool_calls,omitempty"`
+	Role             string                   `json:"role,omitempty"`
+	Content          string                   `json:"content,omitempty"`
+	ReasoningContent string                   `json:"reasoning_content,omitempty"` // DeepSeek thinking
+	Reasoning        string                   `json:"reasoning,omitempty"`         // OpenAI-compatible alias
+	ToolCalls        []deepseekStreamToolCall `json:"tool_calls,omitempty"`
 }
 
 type deepseekStreamToolCall struct {
-	Index    int                      `json:"index"`
-	ID       string                   `json:"id,omitempty"`
-	Type     string                   `json:"type,omitempty"` // "function"
-	Function deepseekStreamToolFunc   `json:"function"`
+	Index    int                    `json:"index"`
+	ID       string                 `json:"id,omitempty"`
+	Type     string                 `json:"type,omitempty"` // "function"
+	Function deepseekStreamToolFunc `json:"function"`
 }
 
 type deepseekStreamToolFunc struct {

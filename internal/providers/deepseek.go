@@ -161,11 +161,16 @@ func (p *DeepSeekProvider) ChatStream(ctx context.Context, req ChatRequest, onCh
 			}
 			choice := chunk.Choices[0]
 
-			// DeepSeek thinking content
-			if rc := choice.Delta.ReasoningContent; rc != "" {
-				result.Thinking += rc
+			// reasoning_content is canonical. Some OpenAI-compatible DeepSeek
+			// gateways return the equivalent reasoning alias instead.
+			reasoning := choice.Delta.ReasoningContent
+			if reasoning == "" {
+				reasoning = choice.Delta.Reasoning
+			}
+			if reasoning != "" {
+				result.Thinking += reasoning
 				if !stripThinking {
-					onChunk(StreamChunk{Thinking: rc})
+					onChunk(StreamChunk{Thinking: reasoning})
 				}
 			}
 
@@ -356,6 +361,9 @@ func (p *DeepSeekProvider) parseResponse(resp *deepseekResponse) *ChatResponse {
 		Content:      choice.Message.Content,
 		Thinking:     choice.Message.ReasoningContent,
 		FinishReason: choice.FinishReason,
+	}
+	if result.Thinking == "" {
+		result.Thinking = choice.Message.Reasoning
 	}
 
 	if resp.Usage != nil {
