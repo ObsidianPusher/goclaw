@@ -13,7 +13,6 @@ export interface VerifyResult {
 export function useProviderVerify() {
   const http = useHttp();
   const verifyGuard = useRequestGuard();
-  const embeddingGuard = useRequestGuard();
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<VerifyResult | null>(null);
 
@@ -51,46 +50,5 @@ export function useProviderVerify() {
 
   const reset = useCallback(() => setResult(null), []);
 
-  // Verify embedding model
-  const [embVerifying, setEmbVerifying] = useState(false);
-  const [embResult, setEmbResult] = useState<VerifyResult | null>(null);
-
-  const verifyEmbedding = useCallback(
-    async (providerId: string, model?: string, dimensions?: number) => {
-      const requestId = embeddingGuard.begin();
-      setEmbVerifying(true);
-      setEmbResult(null);
-      try {
-        const body: Record<string, unknown> = {};
-        if (model) body.model = model;
-        if (dimensions && dimensions > 0) body.dimensions = dimensions;
-        const res = await http.post<VerifyResult>(
-          `/v1/providers/${providerId}/verify-embedding`,
-          body,
-        );
-        if (embeddingGuard.isCurrent(requestId)) {
-          setEmbResult(res);
-        }
-        return res;
-      } catch (err) {
-        const r: VerifyResult = {
-          valid: false,
-          error: userFriendlyError(err),
-        };
-        if (embeddingGuard.isCurrent(requestId)) {
-          setEmbResult(r);
-        }
-        return r;
-      } finally {
-        if (embeddingGuard.isCurrent(requestId)) {
-          setEmbVerifying(false);
-        }
-      }
-    },
-    [embeddingGuard, http],
-  );
-
-  const resetEmb = useCallback(() => setEmbResult(null), []);
-
-  return { verify, verifying, result, reset, verifyEmbedding, embVerifying, embResult, resetEmb };
+  return { verify, verifying, result, reset };
 }

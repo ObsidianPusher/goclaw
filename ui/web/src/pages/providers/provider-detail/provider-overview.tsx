@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { getProviderTypeInfo } from "@/constants/providers";
 import { toast } from "@/stores/use-toast-store";
 import { useProviderModels } from "../hooks/use-provider-models";
-import { useProviderVerify } from "../hooks/use-provider-verify";
 import { ProviderReasoningSection } from "./provider-reasoning-section";
 import { ProviderEmbeddingSection } from "./provider-embedding-section";
 import {
@@ -172,11 +171,6 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
     setReasoningPreviewModel(reasoningCapableModels[0]?.id ?? "");
   }, [reasoningCapableModels, reasoningPreviewModel]);
 
-  const { verifyEmbedding, embVerifying, embResult, resetEmb } = useProviderVerify();
-  useEffect(() => {
-    resetEmb();
-  }, [embModel, resetEmb]);
-
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -335,9 +329,6 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
           setEmbModel={setEmbModel}
           embApiBase={embApiBase}
           setEmbApiBase={setEmbApiBase}
-          onVerify={() => verifyEmbedding(provider.id, embModel.trim() || undefined, undefined)}
-          verifying={embVerifying}
-          verifyResult={embResult}
         />
       ) : null}
 

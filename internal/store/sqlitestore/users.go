@@ -62,7 +62,7 @@ func (s *SQLiteUserStore) GetUserByUserID(ctx context.Context, userID string) (*
 }
 
 func (s *SQLiteUserStore) ListUsers(ctx context.Context, search string, limit, offset int) ([]store.UserData, error) {
-	q := `SELECT ` + userSelectCols + ` FROM users WHERE 1=1`
+	q := `SELECT ` + userSelectCols + ` FROM users WHERE deleted_at IS NULL`
 	args := make([]any, 0, 3)
 	if search != "" {
 		like := "%" + escapeLike(strings.ToLower(search)) + "%"

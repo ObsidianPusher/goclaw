@@ -60,9 +60,11 @@ func (s *SQLiteActivityStore) List(ctx context.Context, opts store.ActivityListO
 	for rows.Next() {
 		var a store.ActivityLog
 		var createdAt sqliteTime
-		if err := rows.Scan(&a.ID, &a.ActorType, &a.ActorID, &a.Action, &a.EntityType, &a.EntityID, &a.Details, &a.IPAddress, &createdAt); err != nil {
+		var details string
+		if err := rows.Scan(&a.ID, &a.ActorType, &a.ActorID, &a.Action, &a.EntityType, &a.EntityID, &details, &a.IPAddress, &createdAt); err != nil {
 			return nil, err
 		}
+		a.Details = []byte(details)
 		a.CreatedAt = createdAt.Time
 		result = append(result, a)
 	}

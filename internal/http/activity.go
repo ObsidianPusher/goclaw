@@ -1,6 +1,7 @@
 package http
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -68,6 +69,7 @@ func (h *ActivityHandler) handleList(w http.ResponseWriter, r *http.Request) {
 
 	logs, err := h.activity.List(r.Context(), opts)
 	if err != nil {
+		slog.Error("activity.list", "error", err, "limit", opts.Limit, "offset", opts.Offset)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}

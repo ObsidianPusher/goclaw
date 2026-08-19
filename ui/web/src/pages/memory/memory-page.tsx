@@ -4,7 +4,6 @@ import { Plus, RefreshCw, Search, Database } from "lucide-react";
 import { useUiStore } from "@/stores/use-ui-store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageShell } from "@/components/shared/page-shell";
@@ -18,7 +17,6 @@ import { MemorySearchDialog } from "./documents/memory-search-dialog";
 import { MemoryDocumentsTable } from "./documents/memory-documents-table";
 import { useMinLoading } from "@/hooks/use-min-loading";
 import { useDeferredLoading } from "@/hooks/use-deferred-loading";
-import { useEmbeddingStatus } from "@/hooks/use-embedding-status";
 import { EpisodicTab } from "./episodic/episodic-tab";
 import type { MemoryDocument } from "@/types/memory";
 
@@ -33,9 +31,7 @@ interface MemoryPageProps {
 export function MemoryPage({ embedded = false }: MemoryPageProps) {
   const { t } = useTranslation("memory");
   const { t: tc } = useTranslation("common");
-  const { t: to } = useTranslation("overview");
   const { agents } = useAgents();
-  const { status: embStatus } = useEmbeddingStatus();
   const [agentId, setAgentId] = useState("");
   const [userIdFilter, setUserIdFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -123,16 +119,7 @@ export function MemoryPage({ embedded = false }: MemoryPageProps) {
     <>
       <PageHeader
         title={t("title")}
-        description={
-          <span className="flex items-center gap-2 flex-wrap">
-            {t("description")}
-            {embStatus && (
-              <Badge variant={embStatus.configured ? "outline" : "secondary"} className="text-xs font-normal">
-                {embStatus.configured ? `${to("embedding.title")}: ${embStatus.model}` : `${to("embedding.title")}: ${to("embedding.notConfigured")}`}
-              </Badge>
-            )}
-          </span>
-        }
+        description={t("description")}
         actions={
           <div className="flex gap-2">
             {agentId && (

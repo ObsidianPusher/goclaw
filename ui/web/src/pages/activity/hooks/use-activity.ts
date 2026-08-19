@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useHttp } from "@/hooks/use-ws";
 
 export interface ActivityLog {
@@ -56,10 +56,5 @@ export function useActivity() {
     },
     [http],
   );
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
   return { logs, total, loading, load };
 }

@@ -1,10 +1,8 @@
 import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Network } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useAgents } from "@/pages/agents/hooks/use-agents";
-import { useEmbeddingStatus } from "@/hooks/use-embedding-status";
 import { useContactResolver } from "@/hooks/use-contact-resolver";
 import { formatUserLabel } from "@/lib/format-user-label";
 import { useKGStats } from "@/pages/memory/hooks/use-knowledge-graph";
@@ -16,9 +14,7 @@ interface KnowledgeGraphPageProps {
 
 export function KnowledgeGraphPage({ embedded = false }: KnowledgeGraphPageProps) {
   const { t } = useTranslation("memory");
-  const { t: to } = useTranslation("overview");
   const { agents } = useAgents();
-  const { status: embStatus } = useEmbeddingStatus();
   const [agentId, setAgentId] = useState("");
   const [userIdFilter, setUserIdFilter] = useState("");
 
@@ -40,14 +36,7 @@ export function KnowledgeGraphPage({ embedded = false }: KnowledgeGraphPageProps
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <h1 className="text-lg font-semibold">{t("kg.pageTitle")}</h1>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-            {t("kg.pageDescription")}
-            {embStatus && (
-              <Badge variant={embStatus.configured ? "outline" : "secondary"} className="text-xs font-normal">
-                {embStatus.configured ? `${to("embedding.title")}: ${embStatus.model}` : `${to("embedding.title")}: ${to("embedding.notConfigured")}`}
-              </Badge>
-            )}
-          </p>
+          <p className="text-xs text-muted-foreground">{t("kg.pageDescription")}</p>
         </div>
         <select
           id="kg-agent"

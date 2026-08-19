@@ -1,11 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { Loader2, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
-
-import type { VerifyResult } from "../hooks/use-provider-verify";
 
 interface ProviderEmbeddingSectionProps {
   disabled?: boolean;
@@ -15,9 +11,6 @@ interface ProviderEmbeddingSectionProps {
   setEmbModel: (v: string) => void;
   embApiBase: string;
   setEmbApiBase: (v: string) => void;
-  onVerify: () => void;
-  verifying: boolean;
-  verifyResult: VerifyResult | null;
 }
 
 export function ProviderEmbeddingSection({
@@ -28,9 +21,6 @@ export function ProviderEmbeddingSection({
   setEmbModel,
   embApiBase,
   setEmbApiBase,
-  onVerify,
-  verifying,
-  verifyResult,
 }: ProviderEmbeddingSectionProps) {
   const { t } = useTranslation("providers");
 
@@ -87,48 +77,6 @@ export function ProviderEmbeddingSection({
               className="text-base md:text-sm"
             />
             <p className="text-xs text-muted-foreground">{t("embedding.apiBaseHint")}</p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={verifying}
-              onClick={onVerify}
-            >
-              {verifying ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-              {t("embedding.verify")}
-            </Button>
-            {verifyResult ? (
-              <span
-                className={`flex items-center gap-1 text-xs ${
-                  verifyResult.valid
-                    ? verifyResult.dimension_mismatch
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-success"
-                    : "text-destructive"
-                }`}
-              >
-                {verifyResult.valid ? (
-                  <>
-                    {verifyResult.dimension_mismatch ? (
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                    {verifyResult.dimension_mismatch
-                      ? t("embedding.dimensionsMismatch", { count: verifyResult.dimensions })
-                      : `${verifyResult.dimensions} dimensions`}
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="h-3.5 w-3.5" />
-                    {verifyResult.error || t("embedding.verifyFailed")}
-                  </>
-                )}
-              </span>
-            ) : null}
           </div>
         </div>
       ) : null}
