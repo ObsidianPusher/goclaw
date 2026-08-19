@@ -31,9 +31,12 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	// DeepSeek-Reasoner). Usage.ThinkingTokens is preserved so billing stays
 	// correct (Phase 1 depends on this).
 	if resp != nil {
-		if strip, _ := req.Options[OptStripThinking].(bool); strip {
-			resp.Thinking = ""
-		}
+		// Thinking must remain available for assistant tool-call history. DeepSeek
+		// (and several OpenAI-compatible reasoning endpoints) reject the next
+		// request when the reasoning emitted alongside a tool call is omitted.
+		// Suppress it only for a final text response where it is not needed for
+		// protocol continuity.
+		suppressThinkingForFinalResponse(resp, req.Options)
 	}
 
 	return resp, err
@@ -110,9 +113,12 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 			if reasoning == "" {
 				reasoning = delta.Reasoning
 			}
-			if reasoning != "" && !stripThinking {
+			// Always accumulate reasoning internally: tool-call turns must echo it
+			// back on the following request even when user-visible thinking is
+			// disabled. Only the callback is gated by stripThinking.
+			if reasoning != "" {
 				result.Thinking += reasoning
-				if onChunk != nil {
+				if onChunk != nil && !stripThinking {
 					onChunk(StreamChunk{Thinking: reasoning})
 				}
 			}
@@ -186,6 +192,9 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
 			result.FinishReason = "tool_calls"
 		}
+		if stripThinking && len(result.ToolCalls) == 0 {
+			result.Thinking = ""
+		}
 
 		if onChunk != nil {
 			onChunk(StreamChunk{Done: true})
@@ -199,6 +208,15 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		resp, err = RetryDo(ctx, p.retryConfig, streamFn)
 	}
 	return resp, err
+}
+
+func suppressThinkingForFinalResponse(resp *ChatResponse, options map[string]any) {
+	if resp == nil || len(resp.ToolCalls) > 0 {
+		return
+	}
+	if strip, _ := options[OptStripThinking].(bool); strip {
+		resp.Thinking = ""
+	}
 }
 
 const maxToolCallIDLen = 40

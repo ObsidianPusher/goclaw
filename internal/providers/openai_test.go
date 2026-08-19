@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+func TestSuppressThinkingForFinalResponse_PreservesToolReplay(t *testing.T) {
+	final := &ChatResponse{Thinking: "private"}
+	suppressThinkingForFinalResponse(final, map[string]any{OptStripThinking: true})
+	if final.Thinking != "" {
+		t.Fatalf("final response thinking = %q, want suppressed", final.Thinking)
+	}
+
+	toolTurn := &ChatResponse{Thinking: "private", ToolCalls: []ToolCall{{ID: "call_1", Name: "lookup"}}}
+	suppressThinkingForFinalResponse(toolTurn, map[string]any{OptStripThinking: true})
+	if toolTurn.Thinking != "private" {
+		t.Fatalf("tool-call reasoning = %q, want preserved replay value", toolTurn.Thinking)
+	}
+}
+
 func TestTruncateToolCallID(t *testing.T) {
 	t.Run("short IDs stay unchanged", func(t *testing.T) {
 		ids := []string{

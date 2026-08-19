@@ -108,9 +108,10 @@ func (p *DeepSeekProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResp
 	}
 
 	if resp != nil {
-		if strip, _ := req.Options[OptStripThinking].(bool); strip {
-			resp.Thinking = ""
-		}
+		// Keep reasoning on tool-call turns for the next request. DeepSeek
+		// validates that the assistant reasoning emitted with a tool call is
+		// passed back verbatim; stripping it here causes intermittent 400s.
+		suppressThinkingForFinalResponse(resp, req.Options)
 	}
 
 	return resp, err
@@ -231,6 +232,9 @@ func (p *DeepSeekProvider) ChatStream(ctx context.Context, req ChatRequest, onCh
 
 		if len(result.ToolCalls) > 0 {
 			result.FinishReason = "tool_calls"
+		}
+		if stripThinking && len(result.ToolCalls) == 0 {
+			result.Thinking = ""
 		}
 
 		onChunk(StreamChunk{Done: true})
