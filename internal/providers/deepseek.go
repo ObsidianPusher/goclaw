@@ -107,12 +107,10 @@ func (p *DeepSeekProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResp
 		}
 	}
 
-	if resp != nil {
-		// Keep reasoning on tool-call turns for the next request. DeepSeek
-		// validates that the assistant reasoning emitted with a tool call is
-		// passed back verbatim; stripping it here causes intermittent 400s.
-		suppressThinkingForFinalResponse(resp, req.Options)
-	}
+	// NOTE: Do NOT call suppressThinkingForFinalResponse here.
+	// DeepSeek requires reasoning_content to be echoed back in conversation
+	// history for ALL assistant messages when thinking mode is active.
+	// Clearing resp.Thinking would cause HTTP 400 on subsequent requests.
 
 	return resp, err
 }
@@ -238,9 +236,11 @@ func (p *DeepSeekProvider) ChatStream(ctx context.Context, req ChatRequest, onCh
 		if len(result.ToolCalls) > 0 {
 			result.FinishReason = "tool_calls"
 		}
-		if stripThinking && len(result.ToolCalls) == 0 {
-			result.Thinking = ""
-		}
+		// NOTE: Do NOT clear result.Thinking here even when stripThinking is true.
+		// DeepSeek requires reasoning_content to be echoed back in conversation
+		// history for ALL assistant messages when thinking mode is active.
+		// The thinking was already not streamed to the user (see above), but we
+		// must preserve it in the result for history replay.
 
 		onChunk(StreamChunk{Done: true})
 		return result, nil

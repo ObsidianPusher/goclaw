@@ -36,7 +36,7 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 		// request when the reasoning emitted alongside a tool call is omitted.
 		// Suppress it only for a final text response where it is not needed for
 		// protocol continuity.
-		suppressThinkingForFinalResponse(resp, req.Options)
+		suppressThinkingForFinalResponse(resp, req.Options, model)
 	}
 
 	return resp, err
@@ -192,7 +192,11 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		if len(result.ToolCalls) > 0 && result.FinishReason != "length" {
 			result.FinishReason = "tool_calls"
 		}
-		if stripThinking && len(result.ToolCalls) == 0 {
+		// Models that require reasoning_content replay (DeepSeek, Kimi) must preserve
+		// thinking in history even for final responses. Clearing it causes HTTP 400
+		// on subsequent requests because these APIs validate that reasoning_content
+		// is echoed back for ALL assistant messages when thinking mode is active.
+		if stripThinking && len(result.ToolCalls) == 0 && !openAIWireAssistantReasoningContent(model) {
 			result.Thinking = ""
 		}
 
@@ -210,8 +214,15 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 	return resp, err
 }
 
-func suppressThinkingForFinalResponse(resp *ChatResponse, options map[string]any) {
+func suppressThinkingForFinalResponse(resp *ChatResponse, options map[string]any, model string) {
 	if resp == nil || len(resp.ToolCalls) > 0 {
+		return
+	}
+	// Models that require reasoning_content replay (DeepSeek, Kimi) must preserve
+	// thinking in history even for final responses. Clearing it causes HTTP 400
+	// on subsequent requests because these APIs validate that reasoning_content
+	// is echoed back for ALL assistant messages when thinking mode is active.
+	if openAIWireAssistantReasoningContent(model) {
 		return
 	}
 	if strip, _ := options[OptStripThinking].(bool); strip {

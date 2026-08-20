@@ -7,16 +7,32 @@ import (
 )
 
 func TestSuppressThinkingForFinalResponse_PreservesToolReplay(t *testing.T) {
+	// Non-reasoning model: thinking should be suppressed for final response
 	final := &ChatResponse{Thinking: "private"}
-	suppressThinkingForFinalResponse(final, map[string]any{OptStripThinking: true})
+	suppressThinkingForFinalResponse(final, map[string]any{OptStripThinking: true}, "gpt-4o")
 	if final.Thinking != "" {
 		t.Fatalf("final response thinking = %q, want suppressed", final.Thinking)
 	}
 
+	// Tool-call turn: thinking should always be preserved
 	toolTurn := &ChatResponse{Thinking: "private", ToolCalls: []ToolCall{{ID: "call_1", Name: "lookup"}}}
-	suppressThinkingForFinalResponse(toolTurn, map[string]any{OptStripThinking: true})
+	suppressThinkingForFinalResponse(toolTurn, map[string]any{OptStripThinking: true}, "gpt-4o")
 	if toolTurn.Thinking != "private" {
 		t.Fatalf("tool-call reasoning = %q, want preserved replay value", toolTurn.Thinking)
+	}
+
+	// DeepSeek model: thinking must be preserved even for final response
+	deepseekFinal := &ChatResponse{Thinking: "deepseek reasoning"}
+	suppressThinkingForFinalResponse(deepseekFinal, map[string]any{OptStripThinking: true}, "deepseek-chat")
+	if deepseekFinal.Thinking != "deepseek reasoning" {
+		t.Fatalf("deepseek final response thinking = %q, want preserved for history replay", deepseekFinal.Thinking)
+	}
+
+	// Kimi model: thinking must be preserved even for final response
+	kimiFinal := &ChatResponse{Thinking: "kimi reasoning"}
+	suppressThinkingForFinalResponse(kimiFinal, map[string]any{OptStripThinking: true}, "kimi-chat")
+	if kimiFinal.Thinking != "kimi reasoning" {
+		t.Fatalf("kimi final response thinking = %q, want preserved for history replay", kimiFinal.Thinking)
 	}
 }
 
