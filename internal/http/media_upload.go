@@ -193,7 +193,7 @@ func (h *MediaUploadHandler) resolveUploadWorkspace(ctx context.Context, agentKe
 				TenantID:   store.TenantIDFromContext(ctx).String(),
 				TenantSlug: store.TenantSlugFromContext(ctx),
 				PeerKind:   "direct",
-				TeamID:     stringPtr(team.ID.String()),
+				TeamID:     new(team.ID.String()),
 				TeamConfig: teamCfg,
 				BaseDir:    config.ExpandHome(h.dataDir),
 			})
@@ -255,4 +255,5 @@ func fileSize(path string) int64 {
 	return info.Size()
 }
 
-func stringPtr(s string) *string { return &s }
+//go:fix inline
+func stringPtr(s string) *string { return new(s) }

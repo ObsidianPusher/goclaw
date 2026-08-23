@@ -262,8 +262,15 @@ func (p *DeepSeekProvider) ChatStream(ctx context.Context, req ChatRequest, onCh
 // 1. Always include reasoning_content for assistant messages when present
 // 2. Tool call IDs must be preserved exactly (no truncation)
 func (p *DeepSeekProvider) buildRequestBody(model string, req ChatRequest, stream bool) map[string]any {
-	// Normalize messages (collapse tool cycles without thought_signature)
+	// Normalize malformed transcripts before applying DeepSeek-specific recovery.
 	inputMessages := normalizeMessagesForRequest(req.Messages)
+	// DeepSeek validates that every assistant tool-call message created in
+	// thinking mode includes the reasoning_content returned by the preceding
+	// response. Old sessions and upstream-compatible gateways can contain a
+	// tool-call turn without it. That reasoning cannot be reconstructed, so
+	// replay the completed tool cycle as plain context instead of sending a
+	// request DeepSeek will reject with HTTP 400.
+	inputMessages = collapseDeepSeekToolCallsWithoutReasoning(inputMessages)
 
 	msgs := make([]map[string]any, 0, len(inputMessages))
 	for _, m := range inputMessages {

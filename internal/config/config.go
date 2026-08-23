@@ -43,7 +43,7 @@ func (f *FlexibleStringSlice) UnmarshalJSON(data []byte) error {
 // Config is the root configuration for the GoClaw Gateway.
 type Config struct {
 	DataDir   string          `json:"data_dir,omitempty"` // persistent data directory (default: ~/.goclaw/data)
-	Runtime   RuntimeConfig   `json:"runtime,omitempty"`
+	Runtime   RuntimeConfig   `json:"runtime"`
 	Agents    AgentsConfig    `json:"agents"`
 	Channels  ChannelsConfig  `json:"channels"`
 	Providers ProvidersConfig `json:"providers"`
@@ -53,11 +53,11 @@ type Config struct {
 	Database  DatabaseConfig  `json:"database"`
 	Tts       TtsConfig       `json:"tts"`
 	Audio     *AudioConfig    `json:"audio,omitempty"` // optional STT/Music defaults (Phase 3/4)
-	Packages  PackagesConfig  `json:"packages,omitempty"`
-	Skills    SkillsConfig    `json:"skills,omitempty"`
-	Scheduler SchedulerConfig `json:"scheduler,omitempty"`
+	Packages  PackagesConfig  `json:"packages"`
+	Skills    SkillsConfig    `json:"skills"`
+	Scheduler SchedulerConfig `json:"scheduler"`
 	Cron      CronConfig      `json:"cron"`
-	Backup    BackupConfig    `json:"backup,omitempty"`
+	Backup    BackupConfig    `json:"backup"`
 	Telemetry TelemetryConfig `json:"telemetry"`
 	Tailscale TailscaleConfig `json:"tailscale"`
 	Bindings  []AgentBinding  `json:"bindings,omitempty"`
@@ -134,7 +134,7 @@ type SchedulerLaneConfig struct {
 
 // PackagesConfig configures optional package installers.
 type PackagesConfig struct {
-	GitHub GitHubPackagesConfig `json:"github,omitempty"`
+	GitHub GitHubPackagesConfig `json:"github"`
 }
 
 // GitHubPackagesConfig configures the GitHub Releases package installer.

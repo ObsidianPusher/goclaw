@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"sync"
@@ -103,8 +104,6 @@ func cloneRoleRefs(src map[string]RoleRef) map[string]RoleRef {
 		return map[string]RoleRef{}
 	}
 	dst := make(map[string]RoleRef, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
+	maps.Copy(dst, src)
 	return dst
 }

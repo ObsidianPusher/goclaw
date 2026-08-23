@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -162,9 +163,7 @@ func BuildPreviewPrompt(ctx context.Context, ag *store.AgentData, mode PromptMod
 		if mcpToolDescs == nil {
 			mcpToolDescs = make(map[string]string, len(previewMCPDescs))
 		}
-		for k, v := range previewMCPDescs {
-			mcpToolDescs[k] = v
-		}
+		maps.Copy(mcpToolDescs, previewMCPDescs)
 	}
 
 	// --- Pinned skills ---

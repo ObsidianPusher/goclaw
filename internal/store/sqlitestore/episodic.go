@@ -215,10 +215,7 @@ func (s *SQLiteEpisodicStore) MarkPromoted(ctx context.Context, ids []string) er
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	const chunkSize = 200
 	for i := 0; i < len(ids); i += chunkSize {
-		end := i + chunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(i+chunkSize, len(ids))
 		chunk := ids[i:end]
 		placeholders := strings.Repeat("?,", len(chunk)-1) + "?"
 		args := make([]any, 0, len(chunk)+1)

@@ -429,10 +429,7 @@ func (s *SQLiteKnowledgeGraphStore) MergeEntities(ctx context.Context, agentID, 
 		relIDRows.Close()
 
 		for i := 0; i < len(relIDs); i += 200 {
-			end := i + 200
-			if end > len(relIDs) {
-				end = len(relIDs)
-			}
+			end := min(i+200, len(relIDs))
 			chunk := relIDs[i:end]
 			ph := strings.Repeat("?,", len(chunk))
 			ph = ph[:len(ph)-1]

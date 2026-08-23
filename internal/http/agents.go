@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -636,9 +637,7 @@ func (h *AgentsHandler) handlePatchOtherConfig(w http.ResponseWriter, r *http.Re
 		bag = make(map[string]any)
 	}
 
-	for k, v := range req.Merge {
-		bag[k] = v
-	}
+	maps.Copy(bag, req.Merge)
 	for _, k := range req.Remove {
 		delete(bag, k)
 	}

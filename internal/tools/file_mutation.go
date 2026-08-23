@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -186,9 +187,7 @@ func mutationResult(status string, record *mutationRecord, beforeContent, afterC
 	if afterContent != "" || record.AfterExists {
 		payload["after_preview"] = previewLargeText(afterContent, 240, 120)
 	}
-	for k, v := range extra {
-		payload[k] = v
-	}
+	maps.Copy(payload, extra)
 	raw, _ := json.Marshal(payload)
 	return SilentResult(string(raw))
 }

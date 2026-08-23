@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,24 +16,24 @@ import (
 
 // Session stores conversation history for one agent+scope combination.
 type Session struct {
-	Key      string              `json:"key"`       // agent:{agentId}:{sessionKey}
+	Key      string              `json:"key"` // agent:{agentId}:{sessionKey}
 	Messages []providers.Message `json:"messages"`
 	Summary  string              `json:"summary,omitempty"`
 	Created  time.Time           `json:"created"`
 	Updated  time.Time           `json:"updated"`
 
 	// Metadata (matching TS SessionEntry subset)
-	Model           string `json:"model,omitempty"`
-	Provider        string `json:"provider,omitempty"`
-	Channel         string `json:"channel,omitempty"`
-	InputTokens     int64  `json:"inputTokens,omitempty"`
-	OutputTokens    int64  `json:"outputTokens,omitempty"`
-	CompactionCount             int    `json:"compactionCount,omitempty"`
-	MemoryFlushCompactionCount int    `json:"memoryFlushCompactionCount,omitempty"`
-	MemoryFlushAt              int64  `json:"memoryFlushAt,omitempty"` // unix ms
-	Label                      string `json:"label,omitempty"`
-	SpawnedBy       string `json:"spawnedBy,omitempty"`
-	SpawnDepth      int    `json:"spawnDepth,omitempty"`
+	Model                      string            `json:"model,omitempty"`
+	Provider                   string            `json:"provider,omitempty"`
+	Channel                    string            `json:"channel,omitempty"`
+	InputTokens                int64             `json:"inputTokens,omitempty"`
+	OutputTokens               int64             `json:"outputTokens,omitempty"`
+	CompactionCount            int               `json:"compactionCount,omitempty"`
+	MemoryFlushCompactionCount int               `json:"memoryFlushCompactionCount,omitempty"`
+	MemoryFlushAt              int64             `json:"memoryFlushAt,omitempty"` // unix ms
+	Label                      string            `json:"label,omitempty"`
+	SpawnedBy                  string            `json:"spawnedBy,omitempty"`
+	SpawnDepth                 int               `json:"spawnDepth,omitempty"`
 	Metadata                   map[string]string `json:"metadata,omitempty"`
 
 	ContextWindow    int `json:"contextWindow,omitempty"`
@@ -152,9 +153,7 @@ func (m *Manager) GetSessionMetadata(_ context.Context, key string) map[string]s
 	defer m.mu.RUnlock()
 	if s, ok := m.sessions[key]; ok && s.Metadata != nil {
 		out := make(map[string]string, len(s.Metadata))
-		for k, v := range s.Metadata {
-			out[k] = v
-		}
+		maps.Copy(out, s.Metadata)
 		return out
 	}
 	return nil
@@ -382,15 +381,15 @@ func (m *Manager) List(_ context.Context, agentID string) []SessionInfo {
 		if prefix != "" && !strings.HasPrefix(key, prefix) {
 			continue
 		}
-	result = append(result, SessionInfo{
-		Key:          key,
-		MessageCount: len(s.Messages),
-		Created:      s.Created,
-		Updated:      s.Updated,
-		Label:        s.Label,
-		Channel:      s.Channel,
-		Metadata:     cloneStringMap(s.Metadata),
-	})
+		result = append(result, SessionInfo{
+			Key:          key,
+			MessageCount: len(s.Messages),
+			Created:      s.Created,
+			Updated:      s.Updated,
+			Label:        s.Label,
+			Channel:      s.Channel,
+			Metadata:     cloneStringMap(s.Metadata),
+		})
 	}
 	return result
 }
@@ -434,12 +433,12 @@ func (m *Manager) LastUsedChannel(_ context.Context, agentID string) (channel, c
 
 // SessionInfo is a lightweight session descriptor for listing.
 type SessionInfo struct {
-	Key          string    `json:"key"`
-	MessageCount int       `json:"messageCount"`
-	Created      time.Time `json:"created"`
-	Updated      time.Time `json:"updated"`
-	Label        string    `json:"label,omitempty"`
-	Channel      string    `json:"channel,omitempty"`
+	Key          string            `json:"key"`
+	MessageCount int               `json:"messageCount"`
+	Created      time.Time         `json:"created"`
+	Updated      time.Time         `json:"updated"`
+	Label        string            `json:"label,omitempty"`
+	Channel      string            `json:"channel,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 }
 
@@ -458,25 +457,25 @@ func (m *Manager) Save(_ context.Context, key string) error {
 
 	// Snapshot under lock
 	snapshot := Session{
-		Key:             s.Key,
-		Summary:         s.Summary,
-		Created:         s.Created,
-		Updated:         s.Updated,
-		Model:           s.Model,
-		Provider:        s.Provider,
-		Channel:         s.Channel,
-		InputTokens:     s.InputTokens,
-		OutputTokens:    s.OutputTokens,
-		CompactionCount: s.CompactionCount,
+		Key:                        s.Key,
+		Summary:                    s.Summary,
+		Created:                    s.Created,
+		Updated:                    s.Updated,
+		Model:                      s.Model,
+		Provider:                   s.Provider,
+		Channel:                    s.Channel,
+		InputTokens:                s.InputTokens,
+		OutputTokens:               s.OutputTokens,
+		CompactionCount:            s.CompactionCount,
 		MemoryFlushCompactionCount: s.MemoryFlushCompactionCount,
-		MemoryFlushAt:   s.MemoryFlushAt,
-		Label:           s.Label,
-		SpawnedBy:       s.SpawnedBy,
-		SpawnDepth:      s.SpawnDepth,
-		Metadata:        cloneStringMap(s.Metadata),
-		ContextWindow:    s.ContextWindow,
-		LastPromptTokens: s.LastPromptTokens,
-		LastMessageCount: s.LastMessageCount,
+		MemoryFlushAt:              s.MemoryFlushAt,
+		Label:                      s.Label,
+		SpawnedBy:                  s.SpawnedBy,
+		SpawnDepth:                 s.SpawnDepth,
+		Metadata:                   cloneStringMap(s.Metadata),
+		ContextWindow:              s.ContextWindow,
+		LastPromptTokens:           s.LastPromptTokens,
+		LastMessageCount:           s.LastMessageCount,
 	}
 	if len(s.Messages) > 0 {
 		snapshot.Messages = make([]providers.Message, len(s.Messages))
@@ -565,8 +564,6 @@ func cloneStringMap(src map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(src))
-	for k, v := range src {
-		out[k] = v
-	}
+	maps.Copy(out, src)
 	return out
 }

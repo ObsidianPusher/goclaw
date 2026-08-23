@@ -143,8 +143,8 @@ func TestBuildCredentialedEnv_PreservesSystemPath(t *testing.T) {
 func lookupEnv(env []string, key string) string {
 	prefix := key + "="
 	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return strings.TrimPrefix(kv, prefix)
+		if after, ok := strings.CutPrefix(kv, prefix); ok {
+			return after
 		}
 	}
 	return ""

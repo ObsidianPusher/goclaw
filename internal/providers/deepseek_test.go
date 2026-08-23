@@ -48,6 +48,35 @@ func TestDeepSeekStream_ReasoningAliasIsReplayedForToolCall(t *testing.T) {
 	}
 }
 
+func TestDeepSeekRequest_CollapsesToolCycleWithoutReasoningContent(t *testing.T) {
+	p := NewDeepSeekProvider("deepseek", "test-key", "https://api.deepseek.com/v1", "deepseek-chat")
+	body := p.buildRequestBody("deepseek-chat", ChatRequest{Messages: []Message{
+		{Role: "user", Content: "inspect the workspace"},
+		{
+			Role:      "assistant",
+			ToolCalls: []ToolCall{{ID: "call_missing_reasoning", Name: "exec", Arguments: map[string]any{"command": "pwd"}}},
+		},
+		{Role: "tool", ToolCallID: "call_missing_reasoning", Content: "/workspace"},
+		{Role: "user", Content: "continue"},
+	}}, true)
+
+	messages := body["messages"].([]map[string]any)
+	for _, message := range messages {
+		if _, hasToolCalls := message["tool_calls"]; hasToolCalls {
+			t.Fatalf("DeepSeek request must not replay a tool cycle without reasoning_content: %#v", message)
+		}
+		if message["role"] == "tool" {
+			t.Fatalf("DeepSeek request must not replay an orphaned tool result: %#v", message)
+		}
+	}
+	if len(messages) != 3 {
+		t.Fatalf("messages len = %d, want 3 after collapse: %#v", len(messages), messages)
+	}
+	if messages[1]["role"] != "user" || messages[1]["content"] != "/workspace" {
+		t.Fatalf("collapsed tool result = %#v, want plain user context", messages[1])
+	}
+}
+
 // TestDeepSeek_ThinkingPreservedForHistoryReplay verifies that thinking content
 // is preserved in ChatResponse.Thinking even when OptStripThinking is true and
 // there are no tool calls. DeepSeek requires reasoning_content to be echoed back

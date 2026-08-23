@@ -3,6 +3,7 @@ package sqlitestore
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,13 +63,7 @@ func TestTokenizeMemorySearchText_SplitsChineseAndLatin(t *testing.T) {
 	got := tokenizeMemorySearchText("用户决定继续全仓持有黄金ETF")
 	wantContains := []string{"用户", "决定", "继续", "全仓", "持有", "黄金", "etf"}
 	for _, token := range wantContains {
-		found := false
-		for _, gotToken := range got {
-			if gotToken == token {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(got, token)
 		if !found {
 			t.Fatalf("tokenizeMemorySearchText missing %q in %v", token, got)
 		}

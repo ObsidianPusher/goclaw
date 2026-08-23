@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -70,9 +71,7 @@ func (n *nopSessionStore) Save(_ context.Context, _ string) error {
 		n.session.CompactionCount = n.compactionCount
 		if len(n.metadata) > 0 {
 			n.session.Metadata = make(map[string]string, len(n.metadata))
-			for k, v := range n.metadata {
-				n.session.Metadata[k] = v
-			}
+			maps.Copy(n.session.Metadata, n.metadata)
 		}
 	}
 	return nil
@@ -102,16 +101,12 @@ func (n *nopSessionStore) SetSessionMetadata(_ context.Context, _ string, metada
 	if n.metadata == nil {
 		n.metadata = make(map[string]string, len(metadata))
 	}
-	for k, v := range metadata {
-		n.metadata[k] = v
-	}
+	maps.Copy(n.metadata, metadata)
 	if n.session != nil {
 		if n.session.Metadata == nil {
 			n.session.Metadata = make(map[string]string, len(metadata))
 		}
-		for k, v := range metadata {
-			n.session.Metadata[k] = v
-		}
+		maps.Copy(n.session.Metadata, metadata)
 	}
 }
 func (n *nopSessionStore) DeleteSessionMetadataKeys(_ context.Context, _ string, _ []string) {}

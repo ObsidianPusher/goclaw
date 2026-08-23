@@ -27,7 +27,7 @@ func (s searchUserStore) ListUsers(context.Context, string, int, int) ([]store.U
 	return s.users, nil
 }
 func (s searchUserStore) UpdateUser(context.Context, uuid.UUID, map[string]any) error { return nil }
-func (s searchUserStore) DeleteUser(context.Context, uuid.UUID, bool) error            { return nil }
+func (s searchUserStore) DeleteUser(context.Context, uuid.UUID, bool) error           { return nil }
 
 type searchTenantStore struct{}
 
@@ -35,13 +35,17 @@ func (searchTenantStore) CreateTenant(context.Context, *store.TenantData) error 
 func (searchTenantStore) GetTenant(context.Context, uuid.UUID) (*store.TenantData, error) {
 	return nil, nil
 }
-func (searchTenantStore) GetTenantBySlug(context.Context, string) (*store.TenantData, error) { return nil, nil }
-func (searchTenantStore) ListTenants(context.Context) ([]store.TenantData, error)            { return nil, nil }
-func (searchTenantStore) UpdateTenant(context.Context, uuid.UUID, map[string]any) error       { return nil }
-func (searchTenantStore) DeleteTenant(context.Context, uuid.UUID, bool) error                 { return nil }
-func (searchTenantStore) AddUser(context.Context, uuid.UUID, string, string) error            { return nil }
-func (searchTenantStore) RemoveUser(context.Context, uuid.UUID, string) error                 { return nil }
-func (searchTenantStore) GetUserRole(context.Context, uuid.UUID, string) (string, error)      { return "", nil }
+func (searchTenantStore) GetTenantBySlug(context.Context, string) (*store.TenantData, error) {
+	return nil, nil
+}
+func (searchTenantStore) ListTenants(context.Context) ([]store.TenantData, error)       { return nil, nil }
+func (searchTenantStore) UpdateTenant(context.Context, uuid.UUID, map[string]any) error { return nil }
+func (searchTenantStore) DeleteTenant(context.Context, uuid.UUID, bool) error           { return nil }
+func (searchTenantStore) AddUser(context.Context, uuid.UUID, string, string) error      { return nil }
+func (searchTenantStore) RemoveUser(context.Context, uuid.UUID, string) error           { return nil }
+func (searchTenantStore) GetUserRole(context.Context, uuid.UUID, string) (string, error) {
+	return "", nil
+}
 func (searchTenantStore) ListUsers(context.Context, uuid.UUID) ([]store.TenantUserData, error) {
 	return nil, nil
 }
@@ -51,7 +55,9 @@ func (searchTenantStore) ListUserTenants(context.Context, string) ([]store.Tenan
 func (searchTenantStore) GetTenantsByIDs(context.Context, []uuid.UUID) ([]store.TenantData, error) {
 	return nil, nil
 }
-func (searchTenantStore) ResolveUserTenant(context.Context, string) (uuid.UUID, error) { return store.MasterTenantID, nil }
+func (searchTenantStore) ResolveUserTenant(context.Context, string) (uuid.UUID, error) {
+	return store.MasterTenantID, nil
+}
 func (searchTenantStore) GetTenantUser(context.Context, uuid.UUID) (*store.TenantUserData, error) {
 	return nil, nil
 }
@@ -63,7 +69,7 @@ func TestSearchUsersIncludesGlobalUsers(t *testing.T) {
 	h := &ChannelInstancesHandler{
 		userStore: searchUserStore{
 			users: []store.UserData{
-				{UserID: "alice", DisplayName: ptr("Alice"), Email: ptr("alice@example.com")},
+				{UserID: "alice", DisplayName: new("Alice"), Email: new("alice@example.com")},
 			},
 		},
 		tenantStore: searchTenantStore{},
@@ -86,4 +92,5 @@ func TestSearchUsersIncludesGlobalUsers(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }

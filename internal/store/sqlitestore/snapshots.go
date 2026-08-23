@@ -31,10 +31,7 @@ func (s *SQLiteSnapshotStore) UpsertSnapshots(ctx context.Context, snapshots []s
 		return nil
 	}
 	for start := 0; start < len(snapshots); start += sqliteSnapshotBatchSize {
-		end := start + sqliteSnapshotBatchSize
-		if end > len(snapshots) {
-			end = len(snapshots)
-		}
+		end := min(start+sqliteSnapshotBatchSize, len(snapshots))
 		if err := s.upsertBatch(ctx, snapshots[start:end]); err != nil {
 			return err
 		}

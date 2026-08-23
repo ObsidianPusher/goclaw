@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/memory"
@@ -12,7 +13,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
-	"github.com/google/uuid"
 )
 
 // runViaPipeline delegates a run to the v3 pipeline.
@@ -72,10 +72,7 @@ func (l *Loop) buildPipelineDeps(req *RunRequest, bridgeRS *runState) pipeline.P
 		// Config.ContextWindow when registry/model is unknown (existing
 		// behaviour unchanged for tests and lite edition).
 		ResolveContextWindow: func(provider, model string) int {
-			configured := l.contextWindow
-			if configured <= 0 {
-				configured = 0
-			}
+			configured := max(l.contextWindow, 0)
 			if l.modelRegistry == nil || model == "" {
 				return configured
 			}

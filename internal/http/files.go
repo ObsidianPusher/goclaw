@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
@@ -430,10 +431,8 @@ func (h *FilesHandler) matchSearchRoots(r *http.Request) []string {
 	roots := make([]string, 0, 3)
 	add := func(root string) {
 		root = filepath.Clean(root)
-		for _, existing := range roots {
-			if existing == root {
-				return
-			}
+		if slices.Contains(roots, root) {
+			return
 		}
 		if root != "." && root != string(filepath.Separator) {
 			roots = append(roots, root)

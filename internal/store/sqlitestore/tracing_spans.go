@@ -122,10 +122,7 @@ func (s *SQLiteTracingStore) BatchCreateSpans(ctx context.Context, spans []store
 		return nil
 	}
 	for start := 0; start < len(spans); start += sqliteSpanBatchSize {
-		end := start + sqliteSpanBatchSize
-		if end > len(spans) {
-			end = len(spans)
-		}
+		end := min(start+sqliteSpanBatchSize, len(spans))
 		if err := s.batchInsertSpans(ctx, spans[start:end]); err != nil {
 			return err
 		}
@@ -203,4 +200,3 @@ func (s *SQLiteTracingStore) BatchUpdateTraceAggregates(ctx context.Context, tra
 		traceID, traceID, traceID, traceID, traceID, traceID, traceID, traceID)
 	return err
 }
-

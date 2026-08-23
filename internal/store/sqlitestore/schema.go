@@ -936,8 +936,8 @@ func applySQLiteMigrationPatch(tx *sql.Tx, patch string) error {
 	}
 
 	normalized := strings.ReplaceAll(patch, "\r\n", "\n")
-	stmts := strings.Split(normalized, ";")
-	for _, stmt := range stmts {
+	stmts := strings.SplitSeq(normalized, ";")
+	for stmt := range stmts {
 		stmt = strings.TrimSpace(stmt)
 		if stmt == "" {
 			continue
