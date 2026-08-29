@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/providers/acp"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // acpSessionEntry tracks a live ACP session for one goclaw conversation.
@@ -97,7 +98,7 @@ func NewACPProvider(binary string, args []string, workDir string, idleTTL time.D
 	p.pool = acp.NewProcessPool(binary, args, workDir, idleTTL)
 	p.pool.SetToolHandler(p.bridge.Handle)
 
-	go p.sessionReaper()
+	safego.GoWithName("acp-session-reaper", p.sessionReaper)
 	return p
 }
 
@@ -270,7 +271,7 @@ func (p *ACPProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk f
 	// preventing it from sending a spurious session/cancel after the prompt finishes.
 	done := make(chan struct{})
 	defer close(done)
-	go func() {
+	safego.GoWithName("acp-cancel-watcher", func() {
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.Canceled) {
@@ -278,7 +279,7 @@ func (p *ACPProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk f
 			}
 		case <-done:
 		}
-	}()
+	})
 
 	var buf strings.Builder
 	var updateCount int

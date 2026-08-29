@@ -11,7 +11,14 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/retrypolicy"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+)
+
+const (
+	// defaultKeepRecentMessages is the default number of recent messages to keep
+	// when compacting channel message history.
+	defaultKeepRecentMessages = 15
 )
 
 // PendingMessagesHandler handles pending message HTTP endpoints.
@@ -20,7 +27,7 @@ type PendingMessagesHandler struct {
 	agentStore    store.AgentStore
 	systemConfigs store.SystemConfigStore
 	providerReg   *providers.Registry
-	keepRecent    int // global keepRecent from config (0 = use default 15)
+	keepRecent    int // global keepRecent from config (0 = use default)
 	maxTokens     int // max output tokens for LLM summarization (0 = use default)
 }
 
@@ -141,11 +148,13 @@ func (h *PendingMessagesHandler) handleCompact(w http.ResponseWriter, r *http.Re
 	// caused browser WebSocket connections to drop (pong timeout).
 	keepRecent := h.keepRecent
 	if keepRecent <= 0 {
-		keepRecent = 15
+		keepRecent = defaultKeepRecentMessages
 	}
 	tenantID := store.TenantIDFromContext(r.Context())
-	go func() {
-		ctx, cancel := context.WithTimeout(store.WithTenantID(context.Background(), tenantID), 180*time.Second)
+	safego.GoWithName("compact-pending-messages", func() {
+		// Preserve trace metadata from request context, but don't propagate cancellation
+		detached := context.WithoutCancel(r.Context())
+		ctx, cancel := context.WithTimeout(detached, 180*time.Second)
 		defer cancel()
 		ctx = retrypolicy.WithBackgroundRetry(ctx, h.systemConfigs, tenantID.String())
 		remaining, err := channels.CompactGroup(ctx, h.store, req.ChannelName, req.HistoryKey, provider, model, keepRecent, h.maxTokens)
@@ -154,7 +163,7 @@ func (h *PendingMessagesHandler) handleCompact(w http.ResponseWriter, r *http.Re
 		} else {
 			slog.Info("compact.done", "channel", req.ChannelName, "key", req.HistoryKey, "remaining", remaining)
 		}
-	}()
+	})
 
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "method": "summarizing"})
 }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // Terminal represents a running command spawned by an ACP agent.
@@ -131,7 +133,7 @@ func (tb *ToolBridge) createTerminal(req CreateTerminalRequest) (*CreateTerminal
 	}
 
 	// Wait for process exit in background
-	go func() {
+	safego.GoWithName("acp-terminal-wait", func() {
 		err := cmd.Wait()
 		term.mu.Lock()
 		if err != nil {
@@ -143,7 +145,7 @@ func (tb *ToolBridge) createTerminal(req CreateTerminalRequest) (*CreateTerminal
 		}
 		term.mu.Unlock()
 		close(term.exited)
-	}()
+	})
 
 	tb.terminals.Store(termID, term)
 	return &CreateTerminalResponse{TerminalID: termID}, nil

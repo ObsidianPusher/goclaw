@@ -15,6 +15,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/gateway"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -312,10 +313,10 @@ func (m *HeartbeatMethods) handleTest(ctx context.Context, client *gateway.Clien
 	client.SendResponse(protocol.NewOKResponse(req.ID, map[string]any{"ok": true}))
 	emitAudit(m.eventBus, client, "heartbeat.test", "heartbeat", params.AgentID)
 
-	go func() {
+	safego.GoWithName("heartbeat-test", func() {
 		m.wakeFn(agentUUID)
 		slog.Info("heartbeat.test triggered", "agent_id", params.AgentID)
-	}()
+	})
 }
 
 func (m *HeartbeatMethods) handleLogs(ctx context.Context, client *gateway.Client, req *protocol.RequestFrame) {

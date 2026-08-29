@@ -102,12 +102,17 @@ func (s *SQLiteSkillStore) ListSkills(ctx context.Context) []store.SkillInfo {
 		result = append(result, info)
 	}
 	if err := rows.Err(); err != nil {
-		slog.Warn("ListSkills: rows iteration error", "error", err)
+		slog.Warn("ListSkills: rows iteration error",
+			"error", err,
+			"tenant_id", store.TenantIDFromContext(ctx),
+			"user_id", store.UserIDFromContext(ctx))
 		return nil
 	}
 
+	// Build cache entry outside of lock to minimize contention
+	entry := &skillListCacheEntry{skills: result, ver: currentVer, time: time.Now()}
 	s.mu.Lock()
-	s.listCache[tid] = &skillListCacheEntry{skills: result, ver: currentVer, time: time.Now()}
+	s.listCache[tid] = entry
 	s.mu.Unlock()
 
 	return result

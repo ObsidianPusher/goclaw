@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 const (
@@ -152,7 +154,9 @@ func (c *WSClient) connectAndRun(ctx context.Context) error {
 
 		// Start ping loop
 		pingDone := make(chan struct{})
-		go c.pingLoop(pingDone)
+		safego.GoWithName("lark-ws-ping", func() {
+			c.pingLoop(pingDone)
+		})
 
 		// Receive loop (blocking)
 		err = c.receiveLoop(ctx)
@@ -447,12 +451,12 @@ func (c *WSClient) reassemble(msgID string, total, seq int, data []byte) []byte 
 		c.fragments[msgID] = buf
 
 		// Auto-cleanup after TTL
-		go func() {
+		safego.GoWithName("lark-fragment-cleanup", func() {
 			time.Sleep(fragmentBufferTTL)
 			c.fragmentsMu.Lock()
 			delete(c.fragments, msgID)
 			c.fragmentsMu.Unlock()
-		}()
+		})
 	}
 
 	buf.received[seq] = data

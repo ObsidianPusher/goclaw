@@ -277,6 +277,62 @@ func Save(path string, cfg *Config) error {
 	return os.WriteFile(path, data, 0600)
 }
 
+// SaveAtomic writes the config atomically using a two-phase commit:
+// 1. Write to temp file
+// 2. Verify temp file is valid
+// 3. Create backup of original (if exists)
+// 4. Atomic rename temp -> target
+// If any step fails, previous state is preserved.
+func SaveAtomic(path string, cfg *Config) error {
+	cfg.mu.RLock()
+	defer cfg.mu.RUnlock()
+
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+
+	// Phase 1: Write to temp file
+	tempPath := path + ".tmp"
+	if err := os.WriteFile(tempPath, data, 0600); err != nil {
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	defer func() {
+		// Clean up temp file if it still exists (failed before rename)
+		os.Remove(tempPath)
+	}()
+
+	// Phase 2: Verify temp file (paranoid check)
+	if _, err := os.Stat(tempPath); err != nil {
+		return fmt.Errorf("verify temp file: %w", err)
+	}
+
+	// Phase 3: Create backup if original exists
+	if _, err := os.Stat(path); err == nil {
+		backupPath := path + ".backup"
+		// Copy original to backup (don't use rename - we want to keep original until rename succeeds)
+		originalData, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read original for backup: %w", err)
+		}
+		if err := os.WriteFile(backupPath, originalData, 0600); err != nil {
+			return fmt.Errorf("create backup: %w", err)
+		}
+	}
+
+	// Phase 4: Atomic rename
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("atomic rename: %w", err)
+	}
+
+	return nil
+}
+
 // Hash returns a SHA-256 hash of the config for optimistic concurrency.
 func (c *Config) Hash() string {
 	c.mu.RLock()

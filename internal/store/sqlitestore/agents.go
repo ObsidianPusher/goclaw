@@ -126,6 +126,29 @@ func (s *SQLiteAgentStore) Update(ctx context.Context, id uuid.UUID, updates map
 		return nil
 	}
 
+	// Read current version for optimistic locking
+	var currentVersion int
+	var versionQuery string
+	var versionArgs []any
+	if store.IsCrossTenant(ctx) {
+		versionQuery = "SELECT version FROM agents WHERE id = ? AND deleted_at IS NULL"
+		versionArgs = []any{id}
+	} else {
+		tid := store.TenantIDFromContext(ctx)
+		if tid == uuid.Nil {
+			return fmt.Errorf("agent not found: %s", id)
+		}
+		versionQuery = "SELECT version FROM agents WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?"
+		versionArgs = []any{id, tid}
+	}
+	err := s.db.QueryRowContext(ctx, versionQuery, versionArgs...).Scan(&currentVersion)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("agent not found: %s", id)
+		}
+		return fmt.Errorf("read agent version: %w", err)
+	}
+
 	// Coerce NOT NULL columns: null → default to prevent constraint violations.
 	// Promoted TEXT columns: null → empty string.
 	for _, col := range []string{"emoji", "agent_description", "thinking_level"} {
@@ -171,15 +194,18 @@ func (s *SQLiteAgentStore) Update(ctx context.Context, id uuid.UUID, updates map
 		}
 	}
 
+	// Optimistic locking: increment version and add version check to WHERE clause
+	updates["version"] = currentVersion + 1
 	updates["updated_at"] = time.Now()
+
 	if store.IsCrossTenant(ctx) {
-		return execMapUpdate(ctx, s.db, "agents", id, updates)
+		return execMapUpdateWithVersion(ctx, s.db, "agents", id, updates, currentVersion)
 	}
 	tid := store.TenantIDFromContext(ctx)
 	if tid == uuid.Nil {
 		return fmt.Errorf("agent not found: %s", id)
 	}
-	return execMapUpdateWhereTenant(ctx, s.db, "agents", updates, id, tid)
+	return execMapUpdateWhereTenantAndVersion(ctx, s.db, "agents", updates, id, tid, currentVersion)
 }
 
 func (s *SQLiteAgentStore) Delete(ctx context.Context, id uuid.UUID) error {
@@ -218,6 +244,31 @@ func (s *SQLiteAgentStore) Delete(ctx context.Context, id uuid.UUID) error {
 		`UPDATE vault_documents SET agent_id = NULL WHERE agent_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, query, id); err != nil && !isSQLiteMissingSchemaObject(err) {
+			return err
+		}
+	}
+
+	// Cascade cleanup: delete orphaned data that belongs to this agent.
+	// Sessions, memory documents, knowledge graph entities, and cron jobs
+	// should be removed to prevent database bloat and orphaned records.
+	for _, query := range []string{
+		`DELETE FROM sessions WHERE agent_id = ?`,
+		`DELETE FROM memory_documents WHERE agent_id = ?`,
+		`DELETE FROM episodic_memories WHERE agent_id = ?`,
+		`DELETE FROM knowledge_graph_entities WHERE agent_id = ?`,
+		`DELETE FROM knowledge_graph_relations WHERE source_id IN (SELECT id FROM knowledge_graph_entities WHERE agent_id = ?)`,
+		`DELETE FROM cron_schedules WHERE agent_id = ?`,
+		`DELETE FROM agent_context_files WHERE agent_id = ?`,
+		`DELETE FROM user_context_files WHERE agent_id = ?`,
+		`DELETE FROM skill_agent_grants WHERE agent_id = ?`,
+		`DELETE FROM agent_links WHERE parent_agent_id = ? OR child_agent_id = ?`,
+	} {
+		// Use id twice for agent_links query
+		queryArgs := []any{id}
+		if query == `DELETE FROM agent_links WHERE parent_agent_id = ? OR child_agent_id = ?` {
+			queryArgs = append(queryArgs, id)
+		}
+		if _, err := tx.ExecContext(ctx, query, queryArgs...); err != nil && !isSQLiteMissingSchemaObject(err) {
 			return err
 		}
 	}

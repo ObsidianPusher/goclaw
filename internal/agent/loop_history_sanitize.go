@@ -241,9 +241,8 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 	// Summarize in background (holds the per-session lock until done). Memory
 	// flush now runs here as well, so the foreground answer never blocks on an
 	// extra model turn during finalize.
-	go func() {
+	safego.GoWithName("session-summarize", func() {
 		defer sessionMu.Unlock()
-		defer safego.Recover(nil, "session", sessionKey)
 
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 120*time.Second)
 		defer cancel()
@@ -390,7 +389,7 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string) {
 				"usage": usage,
 			},
 		})
-	}()
+	})
 }
 
 func trimCompactedHistoryToThreshold(

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 )
@@ -52,8 +53,14 @@ func (p *OpenAIProvider) chatRequestFn(ctx context.Context, body map[string]any)
 		}
 		defer respBody.Close()
 
+		// Read entire response to ensure connection can be reused
+		data, err := io.ReadAll(respBody)
+		if err != nil {
+			return nil, fmt.Errorf("%s: read response: %w", p.name, err)
+		}
+
 		var oaiResp openAIResponse
-		if err := json.NewDecoder(respBody).Decode(&oaiResp); err != nil {
+		if err := json.Unmarshal(data, &oaiResp); err != nil {
 			return nil, fmt.Errorf("%s: decode response: %w", p.name, err)
 		}
 

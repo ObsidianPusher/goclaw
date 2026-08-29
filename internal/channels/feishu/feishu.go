@@ -281,12 +281,12 @@ func (c *Channel) startWebSocket(ctx context.Context) error {
 	domain := resolveDomain(c.cfg.Domain)
 	c.wsClient = NewWSClient(c.cfg.AppID, c.cfg.AppSecret, domain, &wsEventAdapter{ch: c})
 
-	go func() {
+	safego.GoWithName("feishu-ws-client", func() {
 		defer safego.Recover(nil, "component", "feishu_ws", "channel", c.Name())
 		if err := c.wsClient.Start(ctx); err != nil {
 			slog.Error("feishu websocket error", "error", err)
 		}
-	}()
+	})
 
 	slog.Info("feishu WebSocket client started")
 	return nil
@@ -343,11 +343,11 @@ func (c *Channel) startWebhook(ctx context.Context) error {
 		Handler: mux,
 	}
 
-	go func() {
+	safego.GoWithName("feishu-webhook-server", func() {
 		if err := c.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("feishu webhook server error", "error", err)
 		}
-	}()
+	})
 
 	slog.Info("feishu Webhook server listening", "port", port)
 	return nil

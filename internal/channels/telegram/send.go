@@ -17,6 +17,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/typing"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // Error patterns for graceful handling (matching TS error constants in send.ts).
@@ -201,7 +202,7 @@ func (c *Channel) Send(ctx context.Context, msg bus.OutboundMessage) error {
 	// draft transport, we must clear the stale draft as soon as this bubble is sent.
 	if pID, ok := c.pendingDraftID.LoadAndDelete(localKey); ok {
 		draftID := pID.(int)
-		go func() {
+		safego.GoWithName("telegram-clear-draft", func() {
 			params := &telego.SendMessageDraftParams{
 				ChatID:          chatID,
 				DraftID:         draftID,
@@ -212,7 +213,7 @@ func (c *Channel) Send(ctx context.Context, msg bus.OutboundMessage) error {
 			if err := c.bot.SendMessageDraft(context.Background(), params); err != nil {
 				slog.Debug("telegram: draft clear failed (cosmetic)", "chat_id", chatID, "draft_id", draftID, "error", err)
 			}
-		}()
+		})
 	}
 
 	// Placeholder update (e.g. LLM retry notification): edit the placeholder

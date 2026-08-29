@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // jsonrpcMessage is the wire format for JSON-RPC 2.0 messages.
@@ -62,7 +64,7 @@ func NewConn(writer io.Writer, reader io.Reader, handler RequestHandler, notify 
 
 // Start begins the read loop goroutine that dispatches incoming messages.
 func (c *Conn) Start() {
-	go c.readLoop()
+	safego.GoWithName("acp-jsonrpc-read", c.readLoop)
 }
 
 // readLoop reads newline-delimited JSON messages from stdout and dispatches them.
@@ -92,7 +94,9 @@ func (c *Conn) readLoop() {
 
 		case msg.ID != nil && msg.Method != "":
 			// Agent→client request — handle and respond
-			go c.handleRequest(&msg)
+			safego.GoWithName("acp-handle-request", func() {
+				c.handleRequest(&msg)
+			})
 
 		case msg.ID == nil && msg.Method != "":
 			// Notification — dispatch to handler
@@ -118,13 +122,13 @@ func (c *Conn) handleRequest(msg *jsonrpcMessage) {
 
 	// Create a context that cancels when the connection's read loop exits.
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
+	safego.GoWithName("acp-request-cancel-watcher", func() {
 		select {
 		case <-c.done:
 			cancel()
 		case <-ctx.Done():
 		}
-	}()
+	})
 	defer cancel()
 
 	if c.handler == nil {

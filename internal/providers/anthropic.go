@@ -145,8 +145,14 @@ func (p *AnthropicProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 		}
 		defer respBody.Close()
 
+		// Read entire response to ensure connection can be reused
+		data, err := io.ReadAll(respBody)
+		if err != nil {
+			return nil, fmt.Errorf("anthropic: read response: %w", err)
+		}
+
 		var parsed anthropicResponse
-		if err := json.NewDecoder(respBody).Decode(&parsed); err != nil {
+		if err := json.Unmarshal(data, &parsed); err != nil {
 			return nil, fmt.Errorf("anthropic: decode response: %w", err)
 		}
 

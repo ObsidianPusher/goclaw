@@ -17,6 +17,7 @@ import (
 	httpapi "github.com/nextlevelbuilder/goclaw/internal/http"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/sessionops"
 	"github.com/nextlevelbuilder/goclaw/internal/sessions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -254,7 +255,7 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 	injectCh := m.agents.RegisterRun(runCtxBase, runID, sessionKey, params.AgentID, cancel)
 
 	// Run agent asynchronously - events are broadcast via the event system
-	go func() {
+	safego.GoWithName("chat-agent-run", func() {
 		defer m.agents.UnregisterRun(runID)
 		defer cancel()
 		defer drainTeamDispatch() // dispatch pending team tasks + release lock (even on panic)
@@ -326,7 +327,7 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 			userMsg := params.Message
 			// Use runCtxBase (WithoutCancel + tenant-aware) so title save uses correct tenant.
 			titleCtx := runCtxBase
-			go func() {
+			safego.GoWithName("generate-session-title", func() {
 				title := agent.GenerateTitle(titleCtx, agentProvider, agentModel, userMsg)
 				if title == "" {
 					return
@@ -339,7 +340,7 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 				bus.BroadcastForTenant(m.eventBus, protocol.EventSessionUpdated,
 					client.TenantID(),
 					map[string]string{"sessionKey": sessionKey, "label": title, "userId": userID})
-			}()
+			})
 		}
 
 		// TTS auto-apply: convert [[tts]] tagged responses to voice audio
@@ -388,7 +389,7 @@ func (m *ChatMethods) handleSend(ctx context.Context, client *gateway.Client, re
 			resp["media"] = mediaResults
 		}
 		client.SendResponse(protocol.NewOKResponse(req.ID, resp))
-	}()
+	})
 }
 
 type chatHistoryParams struct {

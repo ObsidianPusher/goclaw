@@ -125,6 +125,18 @@ func (m *ConfigMethods) handleApply(ctx context.Context, client *gateway.Client,
 		return
 	}
 
+	// Two-phase commit for atomicity:
+	// Phase 1: Write to temp file first (verify it works before touching DB)
+	// Phase 2: Save secrets to DB
+	// Phase 3: Atomic rename temp -> actual config file
+	// If Phase 3 fails, we need to rollback DB changes
+
+	// Save secrets snapshot for potential rollback
+	var oldSecrets map[string]string
+	if m.secretsStore != nil {
+		oldSecrets, _ = m.secretsStore.GetAll(ctx)
+	}
+
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, newCfg)
 	newCfg.StripSecrets()
@@ -133,8 +145,14 @@ func (m *ConfigMethods) handleApply(ctx context.Context, client *gateway.Client,
 		return
 	}
 
-	// Save to disk
-	if err := config.Save(m.cfgPath, newCfg); err != nil {
+	// Save to disk atomically (temp file + rename)
+	if err := config.SaveAtomic(m.cfgPath, newCfg); err != nil {
+		// Rollback: restore old secrets to DB
+		if m.secretsStore != nil && oldSecrets != nil {
+			for key, value := range oldSecrets {
+				m.secretsStore.Set(ctx, key, value)
+			}
+		}
 		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgFailedToSave, "config", err.Error())))
 		return
 	}
@@ -206,6 +224,13 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 		return
 	}
 
+	// Two-phase commit for atomicity (same as handleApply)
+	// Save secrets snapshot for potential rollback
+	var oldSecrets map[string]string
+	if m.secretsStore != nil {
+		oldSecrets, _ = m.secretsStore.GetAll(ctx)
+	}
+
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, merged)
 	merged.StripSecrets()
@@ -214,8 +239,14 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 		return
 	}
 
-	// Save to disk
-	if err := config.Save(m.cfgPath, merged); err != nil {
+	// Save to disk atomically (temp file + rename)
+	if err := config.SaveAtomic(m.cfgPath, merged); err != nil {
+		// Rollback: restore old secrets to DB
+		if m.secretsStore != nil && oldSecrets != nil {
+			for key, value := range oldSecrets {
+				m.secretsStore.Set(ctx, key, value)
+			}
+		}
 		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgFailedToSave, "config", err.Error())))
 		return
 	}

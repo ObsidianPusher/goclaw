@@ -18,7 +18,7 @@ var schemaSQL string
 
 // SchemaVersion is the current SQLite schema version.
 // Bump this when adding new migration steps below.
-const SchemaVersion = 34
+const SchemaVersion = 35
 
 const bootstrapSystemUserID = "system"
 
@@ -698,6 +698,10 @@ CREATE INDEX IF NOT EXISTS idx_tta_tenant_basename ON team_task_attachments(tena
 	// All agents now use global system config (agent.compaction.*, agent.context_pruning.*).
 	33: `ALTER TABLE agents DROP COLUMN compaction_config;
 ALTER TABLE agents DROP COLUMN context_pruning;`,
+
+	// Version 34 → 35: Add version column to agents table for optimistic locking.
+	// Prevents concurrent update race conditions where later updates overwrite earlier changes.
+	34: `ALTER TABLE agents ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // addHooksTables is the SQLite incremental migration for schema v19 → v20.

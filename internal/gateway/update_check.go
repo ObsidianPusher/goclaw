@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/version"
 )
 
@@ -44,7 +45,7 @@ func NewUpdateChecker(currentVersion string) *UpdateChecker {
 
 // Start begins periodic update checking. Call with a cancellable context.
 func (uc *UpdateChecker) Start(ctx context.Context) {
-	go func() {
+	safego.GoWithName("update-checker", func() {
 		select {
 		case <-time.After(5 * time.Second):
 		case <-ctx.Done():
@@ -62,7 +63,7 @@ func (uc *UpdateChecker) Start(ctx context.Context) {
 				return
 			}
 		}
-	}()
+	})
 }
 
 // Info returns the cached update info, or nil if not yet checked.

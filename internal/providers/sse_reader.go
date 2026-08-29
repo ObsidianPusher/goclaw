@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // SSEScanner reads an SSE (Server-Sent Events) stream line by line,
@@ -90,14 +92,14 @@ type CtxBody struct {
 // NewCtxBody returns a ReadCloser that closes body when ctx is cancelled.
 func NewCtxBody(ctx context.Context, body io.ReadCloser) *CtxBody {
 	cb := &CtxBody{body: body, done: make(chan struct{})}
-	go func() {
+	safego.GoWithName("ctx-body-watcher", func() {
 		select {
 		case <-ctx.Done():
 			cb.closeOnce()
 		case <-cb.done:
 			// normal close path; watchdog exits cleanly
 		}
-	}()
+	})
 	return cb
 }
 

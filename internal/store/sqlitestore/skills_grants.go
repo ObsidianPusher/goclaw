@@ -115,6 +115,9 @@ func (s *SQLiteSkillStore) GrantToUser(ctx context.Context, skillID uuid.UUID, u
 		 ON CONFLICT (skill_id, user_id) DO NOTHING`,
 		id, skillID, userID, grantedBy, time.Now().UTC(), tenantIDForInsert(ctx),
 	)
+	if err == nil {
+		s.BumpVersion()
+	}
 	return err
 }
 
@@ -127,6 +130,9 @@ func (s *SQLiteSkillStore) RevokeFromUser(ctx context.Context, skillID uuid.UUID
 	_, err = s.db.ExecContext(ctx,
 		"DELETE FROM skill_user_grants WHERE skill_id = ? AND user_id = ?"+tClause,
 		append([]any{skillID, userID}, tArgs...)...)
+	if err == nil {
+		s.BumpVersion()
+	}
 	return err
 }
 

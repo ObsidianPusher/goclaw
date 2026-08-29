@@ -21,11 +21,12 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	httpapi "github.com/nextlevelbuilder/goclaw/internal/http"
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
-	"github.com/nextlevelbuilder/goclaw/internal/webui"
 	"github.com/nextlevelbuilder/goclaw/internal/permissions"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
+	"github.com/nextlevelbuilder/goclaw/internal/webui"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
 
@@ -333,12 +334,12 @@ func (s *Server) Start(ctx context.Context) error {
 
 	slog.Info("gateway starting", "addr", addr)
 
-	go func() {
+	safego.GoWithName("gateway-shutdown", func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		s.httpServer.Shutdown(shutdownCtx)
-	}()
+	})
 
 	certFile := strings.TrimSpace(s.cfg.Gateway.CertFile)
 	keyFile := strings.TrimSpace(s.cfg.Gateway.KeyFile)
@@ -734,12 +735,12 @@ func StartTestServer(s *Server, ctx context.Context) (addr string, start func())
 	addr = ln.Addr().String()
 
 	start = func() {
-		go func() {
+		safego.GoWithName("test-server-shutdown", func() {
 			<-ctx.Done()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			s.httpServer.Shutdown(shutdownCtx)
-		}()
+		})
 		s.httpServer.Serve(ln)
 	}
 

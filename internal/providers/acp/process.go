@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
 
 // ACPProcess represents a running ACP agent subprocess.
@@ -127,7 +129,7 @@ func NewProcessPool(binary string, args []string, workDir string, idleTTL time.D
 		idleTTL:     idleTTL,
 		done:        make(chan struct{}),
 	}
-	go pp.reapLoop()
+	safego.GoWithName("acp-process-reaper", pp.reapLoop)
 	return pp
 }
 
@@ -223,13 +225,13 @@ func (pp *ProcessPool) spawn(ctx context.Context, poolKey string) (*ACPProcess, 
 	proc.conn.Start()
 
 	stderrWriter := cmd.Stderr.(*limitedWriter)
-	go func() {
+	safego.GoWithName("acp-process-wait", func() {
 		_ = cmd.Wait()
 		if s := stderrWriter.String(); s != "" {
 			slog.Debug("acp: process stderr", "pool_key", poolKey, "stderr", s)
 		}
 		close(proc.exited)
-	}()
+	})
 
 	slog.Info("acp: performing handshake (initialize)", "pool_key", poolKey)
 	if err := proc.Initialize(ctx); err != nil {

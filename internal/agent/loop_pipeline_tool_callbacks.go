@@ -10,6 +10,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/pipeline"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
@@ -197,7 +198,7 @@ func (l *Loop) recordToolMetric(ctx context.Context, sessionKey, toolName string
 		return
 	}
 	tenantID := store.TenantIDFromContext(ctx)
-	go func() {
+	safego.GoWithName("record-tool-metric", func() {
 		bgCtx, cancel := context.WithTimeout(store.WithTenantID(context.Background(), tenantID), 5*time.Second)
 		defer cancel()
 		value, _ := json.Marshal(map[string]any{
@@ -215,7 +216,7 @@ func (l *Loop) recordToolMetric(ctx context.Context, sessionKey, toolName string
 		}); err != nil {
 			slog.Debug("evolution.metric.record_failed", "tool", toolName, "error", err)
 		}
-	}()
+	})
 }
 
 // makeToolEmitRun creates a tool event emitter with request context.

@@ -121,6 +121,66 @@ func execMapUpdateWhereTenant(ctx context.Context, db *sql.DB, table string, upd
 	return err
 }
 
+// execMapUpdateWithVersion builds and runs a dynamic UPDATE with optimistic locking (version check).
+// Returns ErrVersionConflict if the version doesn't match (concurrent modification detected).
+func execMapUpdateWithVersion(ctx context.Context, db *sql.DB, table string, id uuid.UUID, updates map[string]any, currentVersion int) error {
+	query, args, err := base.BuildMapUpdate(sqliteDialect, table, id, updates)
+	if err != nil {
+		slog.Warn("security.invalid_column_name", "table", table, "error", err)
+		return err
+	}
+	if query == "" {
+		return nil
+	}
+	// Append version check to WHERE clause
+	query = strings.TrimSuffix(query, ";")
+	query += " AND version = ?"
+	args = append(args, currentVersion)
+
+	result, err := db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return store.ErrVersionConflict
+	}
+	return nil
+}
+
+// execMapUpdateWhereTenantAndVersion builds and runs a dynamic UPDATE with tenant scoping and optimistic locking.
+// Returns ErrVersionConflict if the version doesn't match (concurrent modification detected).
+func execMapUpdateWhereTenantAndVersion(ctx context.Context, db *sql.DB, table string, updates map[string]any, id, tenantID uuid.UUID, currentVersion int) error {
+	query, args, err := base.BuildMapUpdateWhereTenant(sqliteDialect, table, updates, id, tenantID)
+	if err != nil {
+		slog.Warn("security.invalid_column_name", "table", table, "error", err)
+		return err
+	}
+	if query == "" {
+		return nil
+	}
+	// Append version check to WHERE clause
+	query = strings.TrimSuffix(query, ";")
+	query += " AND version = ?"
+	args = append(args, currentVersion)
+
+	result, err := db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return store.ErrVersionConflict
+	}
+	return nil
+}
+
 // --- Tenant filter helpers ---
 
 func tenantIDForInsert(ctx context.Context) uuid.UUID {

@@ -11,6 +11,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/gateway"
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
+	"github.com/nextlevelbuilder/goclaw/internal/safego"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -282,12 +283,12 @@ func (m *CronMethods) handleRun(ctx context.Context, client *gateway.Client, req
 
 	// Preserve tenant scope for async execution.
 	tenantID := store.TenantIDFromContext(ctx)
-	go func() {
+	safego.GoWithName("cron-run-job", func() {
 		bgCtx := store.WithTenantID(context.Background(), tenantID)
 		if _, _, err := m.service.RunJob(bgCtx, jobID, force); err != nil {
 			slog.Warn("cron.run background error", "jobId", jobID, "error", err)
 		}
-	}()
+	})
 }
 
 func (m *CronMethods) handleRuns(ctx context.Context, client *gateway.Client, req *protocol.RequestFrame) {

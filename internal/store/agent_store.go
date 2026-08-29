@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -10,6 +11,10 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
+
+// ErrVersionConflict is returned when an optimistic lock version check fails,
+// indicating that another concurrent update has modified the record.
+var ErrVersionConflict = errors.New("version conflict: record was modified by another request")
 
 // sanitizeToolCallPrefix strips characters not in [a-z0-9_{}] from the prefix.
 // This matches the UI-side regex and prevents injection via direct API calls.
