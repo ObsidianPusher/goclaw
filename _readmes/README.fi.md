@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** on moniagentin AI-yhdyskäytävä, joka yhdistää LLM:t työkaluihisi, kanaviin ja tietoihin — käytetään yksittäisenä Go-binäärinä ilman ajonaikaisriippuvuuksia. Se orkestroi agenttiryhmiä ja agenttien välistä delegointia yli 20 LLM-tarjoajan kautta täydellä monivuokraajan eristyksellä.
 
-Go-portti [OpenClaw](https://github.com/openclaw/openclaw)-projektista, jossa on parannettu turvallisuus, monivuokraaja-PostgreSQL ja tuotantotason observoitavuus.
 
 🌐 **Kielet:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Go-portti [OpenClaw](https://github.com/openclaw/openclaw)-projektista, jossa on
 ## Mikä tekee siitä erilaisen
 
 - **Agenttiryhmät ja orkestrointi** — Tiimit jaetuilla tehtävälaudoilla, agenttien välinen delegointi (synkroninen/asynkroninen) ja hybridin agenttien löytäminen
-- **Monivuokraaja-PostgreSQL** — Käyttäjäkohtaiset työtilat, käyttäjäkohtaiset kontekstitiedostot, salatut API-avaimet (AES-256-GCM), eristetyt sessiot
 - **Yksittäinen binääri** — ~25 MB staattinen Go-binääri, ei Node.js-ajonaikaa, alle 1 s käynnistys, toimii 5 dollarin VPS:llä
 - **Tuotantoturvallisuus** — 5-kerroksinen käyttöoikeusjärjestelmä (yhdyskäytävätodennus → globaali työkalukäytäntö → agenttikohtainen → kanavakohtainen → vain omistajalle) sekä nopeusrajoitus, kehotteen injektioiden havaitseminen, SSRF-suojaus, komennon estokuviot ja AES-256-GCM-salaus
 - **20+ LLM-tarjoajaa** — Anthropic (natiivi HTTP+SSE kehotteen välimuistilla), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP ja mikä tahansa OpenAI-yhteensopiva päätepiste
@@ -91,20 +87,17 @@ Go-portti [OpenClaw](https://github.com/openclaw/openclaw)-projektista, jossa on
 
 | Ominaisuus                 | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Monivuokraaja (PostgreSQL) | —                                    | —                                            | —                                     | ✅                             |
 | MCP-integraatio            | — (käyttää ACP:ta)                   | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Agenttiryhmät              | —                                    | —                                            | —                                     | ✅ Tehtävätaulu + postilaatikko |
 | Turvallisuuden kovennos    | ✅ (SSRF, polun läpikulku, injektio) | ✅ (hiekkalaatikko, nopeusrajoitus, injektio, parittaminen) | Perus (työtilan rajoitus, suorituksen esto) | ✅ 5-kerroksinen puolustus |
 | OTel-observoitavuus        | ✅ (valinnainen laajennus)           | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (valinnainen rakennustagi) |
 | Kehotteen välimuisti       | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Tietoverkko                | —                                    | —                                            | —                                     | ✅ LLM-poiminta + läpikulku    |
-| Taitojärjestelmä           | ✅ Upotukset/semanttinen             | ✅ SKILL.md + TOML                           | ✅ Perus                              | ✅ BM25 + pgvector hybriidi    |
 | Kaistapohjainen ajastin    | ✅                                   | Rajoitettu samanaikaisuus                    | —                                     | ✅ (main/subagent/team/cron)   |
 | Viestintäkanavat           | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Kumppanisovellukset        | macOS, iOS, Android                  | Python SDK                                   | —                                     | Web-koontinäyttö               |
 | Live Canvas / Ääni         | ✅ (A2UI + TTS/STT)                  | —                                            | Äänen transkriptio                    | TTS (4 tarjoajaa)              |
 | LLM-tarjoajat              | 10+                                  | 8 natiivi + 29 yhteensopiva                  | 13+                                   | **20+**                        |
-| Käyttäjäkohtaiset työtilat | ✅ (tiedostopohjainen)               | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Salatut salaisuudet        | — (vain ympäristömuuttujat)          | ✅ ChaCha20-Poly1305                         | — (pelkkä teksti JSON)                | ✅ AES-256-GCM tietokannassa   |
 
 ## Arkkitehtuuri
@@ -115,7 +108,6 @@ Go-portti [OpenClaw](https://github.com/openclaw/openclaw)-projektista, jossa on
 
 ## Pikaopas
 
-**Vaatimukset:** Go 1.26+, PostgreSQL 18 pgvectorilla, Docker (valinnainen)
 
 ### Lähdekoodista
 

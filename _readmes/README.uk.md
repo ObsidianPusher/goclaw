@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** — це мультиагентний AI-шлюз, що з'єднує LLM з вашими інструментами, каналами та даними — розгортається як єдиний Go-бінарник без зовнішніх залежностей часу виконання. Він оркеструє команди агентів і міжагентну делегацію через 20+ постачальників LLM з повною ізоляцією мультиорендарності.
 
-Go-порт [OpenClaw](https://github.com/openclaw/openclaw) з посиленою безпекою, мультиорендарним PostgreSQL та спостережуваністю виробничого рівня.
 
 🌐 **Мови:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Go-порт [OpenClaw](https://github.com/openclaw/openclaw) з посилено
 ## Чим це відрізняється
 
 - **Команди агентів та оркестрація** — Команди зі спільними дошками завдань, міжагентна делегація (синхронна/асинхронна) та гібридне виявлення агентів
-- **Мультиорендарний PostgreSQL** — Окремі робочі простори для кожного користувача, файли контексту для кожного користувача, зашифровані API-ключі (AES-256-GCM), ізольовані сесії
 - **Єдиний бінарник** — ~25 МБ статичний Go-бінарник, без Node.js-середовища виконання, запуск менш ніж за 1 секунду, працює на VPS за $5
 - **Безпека виробничого рівня** — 5-рівнева система дозволів (автентифікація шлюзу → глобальна політика інструментів → на рівні агента → на рівні каналу → лише для власника), а також обмеження частоти запитів, виявлення ін'єкцій у промпт, захист від SSRF, шаблони заборони команд оболонки та шифрування AES-256-GCM
 - **20+ постачальників LLM** — Anthropic (нативний HTTP+SSE з кешуванням промптів), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP та будь-який OpenAI-сумісний endpoint
@@ -91,20 +87,17 @@ Go-порт [OpenClaw](https://github.com/openclaw/openclaw) з посилено
 
 | Функція                    | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Мультиорендарність (PostgreSQL) | —                               | —                                            | —                                     | ✅                             |
 | Інтеграція MCP             | — (використовує ACP)                 | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Команди агентів            | —                                    | —                                            | —                                     | ✅ Дошка завдань + поштова скринька |
 | Посилення безпеки          | ✅ (SSRF, обхід шляху, ін'єкції)    | ✅ (пісочниця, обмеження частоти, ін'єкції, спарювання) | Базова (обмеження робочого простору, заборона exec) | ✅ 5-рівневий захист |
 | Спостережуваність OTel     | ✅ (необов'язкове розширення)        | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (необов'язковий тег збірки) |
 | Кешування промптів         | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Граф знань                 | —                                    | —                                            | —                                     | ✅ Витягування LLM + обхід     |
-| Система навичок            | ✅ Вбудовування/семантика            | ✅ SKILL.md + TOML                           | ✅ Базова                             | ✅ BM25 + гібрид pgvector      |
 | Планувальник на основі черг | ✅                                  | Обмежений паралелізм                         | —                                     | ✅ (main/subagent/team/cron)   |
 | Канали обміну повідомленнями | 37+                                 | 15+                                          | 10+                                   | 7+                             |
 | Супутні застосунки         | macOS, iOS, Android                  | Python SDK                                   | —                                     | Веб-панель                     |
 | Live Canvas / Голос        | ✅ (A2UI + TTS/STT)                  | —                                            | Транскрипція голосу                   | TTS (4 постачальники)          |
 | Постачальники LLM          | 10+                                  | 8 нативних + 29 сумісних                     | 13+                                   | **20+**                        |
-| Робочі простори для кожного користувача | ✅ (на основі файлів)  | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Зашифровані секрети        | — (лише змінні середовища)           | ✅ ChaCha20-Poly1305                         | — (відкритий JSON)                    | ✅ AES-256-GCM у БД            |
 
 ## Архітектура
@@ -115,7 +108,6 @@ Go-порт [OpenClaw](https://github.com/openclaw/openclaw) з посилено
 
 ## Швидкий старт
 
-**Передумови:** Go 1.26+, PostgreSQL 18 з pgvector, Docker (необов'язково)
 
 ### З вихідного коду
 

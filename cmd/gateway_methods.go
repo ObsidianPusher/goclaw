@@ -23,16 +23,14 @@ func registerAllMethods(server *gateway.Server, agents *agent.Router, sessStore 
 	chatMethods.Register(router)
 	methods.NewAgentsMethods(agents, cfg, cfgPath, workspace, agentStore, contextFileInterceptor, msgBus).Register(router)
 	methods.NewSessionsMethods(sessStore, agentStore, msgBus, cfg).Register(router)
+	// system_configs is the authoritative store for settings exposed by the
+	// system settings UI. Config apply/patch must not copy file values back into
+	// that table, or it would overwrite database-owned settings.
 	configMethods := methods.NewConfigMethods(cfg, cfgPath, configSecretsStore, msgBus)
 	if sysConfigStore != nil {
-		configMethods.SetSystemConfigSync(func(ctx context.Context, c *config.Config) {
-			// Only sync config for the current tenant (from request context)
-			seedConfigForContext(ctx, sysConfigStore, c, false) // onlyMissing=false → upsert
-			// Trigger readback via bus event with fresh context (request ctx may be canceled)
-			if msgBus != nil {
-				freshCtx := store.WithTenantID(context.Background(), store.TenantIDFromContext(ctx))
-				msgBus.Broadcast(bus.Event{Name: bus.TopicSystemConfigChanged, Payload: freshCtx})
-			}
+		configMethods.SetSystemConfigLoader(func(context.Context) (map[string]string, error) {
+			ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
+			return sysConfigStore.List(ctx)
 		})
 	}
 	configMethods.Register(router)

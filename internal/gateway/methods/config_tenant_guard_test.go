@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/gateway"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
@@ -153,5 +154,34 @@ func TestRequireMasterScope_ChainedWithRequireOwner(t *testing.T) {
 
 	if innerCalled {
 		t.Fatalf("inner handler must not be reached when master-scope guard rejects")
+	}
+}
+
+func TestConfigMethodsReloadSystemConfigOverlayAfterFileApply(t *testing.T) {
+	cfg := config.Default()
+	cfg.ApplySystemConfigs(map[string]string{
+		"agent.compaction.keep_last_messages": "9",
+		"agent.context_pruning.mode":          "off",
+	})
+	m := NewConfigMethods(cfg, "", nil, nil)
+	m.SetSystemConfigLoader(func(context.Context) (map[string]string, error) {
+		return map[string]string{
+			"agent.compaction.keep_last_messages": "9",
+			"agent.context_pruning.mode":          "off",
+		}, nil
+	})
+
+	// Simulate config.apply replacing the active database-owned values with file values.
+	cfg.Agents.Defaults.Compaction = &config.CompactionConfig{KeepLastMessages: 2}
+	cfg.Agents.Defaults.ContextPruning = &config.ContextPruningConfig{Mode: "cache-ttl"}
+
+	if err := m.reloadSystemConfigOverlay(context.Background()); err != nil {
+		t.Fatalf("reloadSystemConfigOverlay: %v", err)
+	}
+	if got := cfg.Agents.Defaults.Compaction.KeepLastMessages; got != 9 {
+		t.Fatalf("keep_last_messages = %d, want database value 9", got)
+	}
+	if got := cfg.Agents.Defaults.ContextPruning.Mode; got != "off" {
+		t.Fatalf("context pruning mode = %q, want database value off", got)
 	}
 }

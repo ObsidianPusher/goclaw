@@ -131,7 +131,7 @@ export function SystemSettingsModal({ open, onOpenChange }: SystemSettingsModalP
       }
 
       // Session Context updates
-      const sessionContextUpdates = buildSessionContextSystemConfigUpdates(sessionContext, init.sessionContext);
+      const sessionContextUpdates = buildSessionContextSystemConfigUpdates(init.sessionContext, sessionContext);
       Object.assign(updates, sessionContextUpdates);
 
       for (const [key, value] of Object.entries(updates)) await http.put(`/v1/system-configs/${key}`, { value });

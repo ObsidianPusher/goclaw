@@ -69,7 +69,7 @@ type WorkspaceInterceptorAware interface {
 	SetWorkspaceInterceptor(*WorkspaceInterceptor)
 }
 
-// MemoryStoreAware tools can receive a MemoryStore for Postgres queries.
+// MemoryStoreAware tools can receive a MemoryStore for SQLite queries.
 type MemoryStoreAware interface {
 	SetMemoryStore(store.MemoryStore)
 }

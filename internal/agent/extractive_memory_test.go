@@ -31,7 +31,7 @@ func TestExtractiveMemoryFallback_OnlySystemAndToolMessages(t *testing.T) {
 func TestExtractiveMemoryFallback_ExtractsDecision(t *testing.T) {
 	msgs := []providers.Message{
 		{Role: "user", Content: "what should we use?"},
-		{Role: "assistant", Content: "We decided to use PostgreSQL for the main database"},
+		{Role: "assistant", Content: "We decided to use SQLite for the main database"},
 	}
 	result := ExtractiveMemoryFallback(msgs)
 	if result == "" {
@@ -40,8 +40,8 @@ func TestExtractiveMemoryFallback_ExtractsDecision(t *testing.T) {
 	if !strings.Contains(result, "Decisions") {
 		t.Error("expected Decisions section")
 	}
-	if !strings.Contains(result, "PostgreSQL") {
-		t.Error("expected PostgreSQL in decisions")
+	if !strings.Contains(result, "SQLite") {
+		t.Error("expected SQLite in decisions")
 	}
 }
 

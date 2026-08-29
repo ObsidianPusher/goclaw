@@ -147,7 +147,7 @@ func resolveGlobalContextSettings(ctx context.Context, deps ResolverDeps) (*conf
 }
 
 // NewManagedResolver creates a ResolverFunc that builds Loops from DB agent data.
-// Agents are defined in Postgres, not config.json.
+// Agents are defined in SQLite, not config.json.
 func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 	return func(ctx context.Context, agentKey string) (Agent, error) {
 

@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** הוא שער AI רב-סוכנים המחבר מודלי שפה גדולים לכלים, לערוצים ולנתונים שלך — פרוס כקובץ בינארי יחיד של Go ללא תלויות ריצה. הוא מתזמר צוותי סוכנים ואת הברת המשימות בין סוכנים אצל מעל 20 ספקי LLM עם בידוד מרובה-דיירים מלא.
 
-פורט Go של [OpenClaw](https://github.com/openclaw/openclaw) עם אבטחה משופרת, PostgreSQL מרובה-דיירים ויכולות תצפית ברמת ייצור.
 
 🌐 **שפות:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## מה מבדיל אותו
 
 - **צוותי סוכנים ותזמור** — צוותים עם לוחות משימות משותפים, האברת משימות בין סוכנים (סינכרונית/אסינכרונית) וגילוי סוכנים היברידי
-- **PostgreSQL מרובה-דיירים** — סביבות עבודה פר-משתמש, קבצי הקשר פר-משתמש, מפתחות API מוצפנים (AES-256-GCM), סשנים מבודדים
 - **קובץ בינארי יחיד** — קובץ בינארי סטטי של Go בגודל ~25 MB, ללא Node.js runtime, הפעלה תוך פחות מ-1 שנייה, רץ על VPS בעלות $5
 - **אבטחת ייצור** — מערכת הרשאות 5 שכבות (אימות שער ← מדיניות כלים גלובלית ← פר-סוכן ← פר-ערוץ ← בעלים בלבד) בתוספת הגבלת קצב, זיהוי הזרקת פרומפטים, הגנת SSRF, דפוסי דחיית מעטפת והצפנת AES-256-GCM
 - **מעל 20 ספקי LLM** — Anthropic (HTTP+SSE מקורי עם שמירת פרומפטים), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP וכל נקודת קצה תואמת OpenAI
@@ -91,20 +87,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | תכונה                      | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| מרובה-דיירים (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | שילוב MCP                  | — (משתמש ב-ACP)                      | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | צוותי סוכנים               | —                                    | —                                            | —                                     | ✅ לוח משימות + תיבת דואר      |
 | הקשחת אבטחה                | ✅ (SSRF, מעבר נתיב, הזרקה)          | ✅ (ארגז חול, הגבלת קצב, הזרקה, צימוד)       | בסיסי (הגבלת סביבת עבודה, חסימת exec) | ✅ הגנה 5 שכבות               |
 | תצפית OTel                 | ✅ (הרחבה אופציונלית)                | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (תג בנייה אופציונלי)   |
 | שמירת פרומפטים             | —                                    | —                                            | —                                     | ✅ Anthropic + תואם-OpenAI     |
 | גרף ידע                    | —                                    | —                                            | —                                     | ✅ חילוץ LLM + מעבר גרף        |
-| מערכת מיומנויות            | ✅ הטמעות/סמנטי                      | ✅ SKILL.md + TOML                           | ✅ בסיסי                              | ✅ BM25 + pgvector היברידי     |
 | מתזמן מבוסס-נתיב           | ✅                                   | מקביליות מוגבלת                              | —                                     | ✅ (main/subagent/team/cron)   |
 | ערוצי הודעות               | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | אפליקציות נלוות            | macOS, iOS, Android                  | Python SDK                                   | —                                     | לוח בקרה ווב                   |
 | Canvas חי / קול            | ✅ (A2UI + TTS/STT)                  | —                                            | תמלול קולי                            | TTS (4 ספקים)                  |
 | ספקי LLM                   | 10+                                  | 8 מקורי + 29 תואם                            | 13+                                   | **20+**                        |
-| סביבות עבודה פר-משתמש      | ✅ (מבוסס-קבצים)                     | —                                            | —                                     | ✅ (PostgreSQL)                |
 | סודות מוצפנים              | — (משתני סביבה בלבד)                 | ✅ ChaCha20-Poly1305                         | — (JSON טקסט פשוט)                    | ✅ AES-256-GCM במסד הנתונים    |
 
 ## ארכיטקטורה
@@ -115,7 +108,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## התחלה מהירה
 
-**דרישות מוקדמות:** Go 1.26+, PostgreSQL 18 עם pgvector, Docker (אופציונלי)
 
 ### מהמקור
 

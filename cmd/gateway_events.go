@@ -16,7 +16,7 @@ import (
 )
 
 // wireEventSubscribers registers team task audit and team progress notification subscribers on the message bus.
-// Must be called after pgStores and msgBus are initialized.
+// Must be called after stores and msgBus are initialized.
 func (d *gatewayDeps) wireEventSubscribers() {
 	d.wireTeamTaskAuditSubscriber()
 	d.wireTeamProgressNotifySubscriber()
@@ -24,10 +24,10 @@ func (d *gatewayDeps) wireEventSubscribers() {
 
 // wireTeamTaskAuditSubscriber persists team task lifecycle events to the team_task_events table.
 func (d *gatewayDeps) wireTeamTaskAuditSubscriber() {
-	if d.pgStores.Teams == nil {
+	if d.stores.Teams == nil {
 		return
 	}
-	teamEventStore := d.pgStores.Teams
+	teamEventStore := d.stores.Teams
 	d.msgBus.Subscribe(bus.TopicTeamTaskAudit, func(evt bus.Event) {
 		eventType := teamTaskEventType(evt.Name)
 		if eventType == "" {
@@ -78,11 +78,11 @@ func (d *gatewayDeps) wireTeamTaskAuditSubscriber() {
 // injects into leader agent session. Notifications are batched per chat
 // with 2s debounce to avoid spamming users when multiple tasks dispatch at once.
 func (d *gatewayDeps) wireTeamProgressNotifySubscriber() {
-	if d.pgStores.Teams == nil {
+	if d.stores.Teams == nil {
 		return
 	}
-	notifyTeamStore := d.pgStores.Teams
-	notifyAgentStore := d.pgStores.Agents
+	notifyTeamStore := d.stores.Teams
+	notifyAgentStore := d.stores.Agents
 	teamNotifyQueue := tools.NewTeamNotifyQueue(2000, func(items []string, meta tools.NotifyRoutingMeta) {
 		content := tools.FormatBatchedNotify(items)
 		if meta.Mode == "leader" {
@@ -260,7 +260,7 @@ func (d *gatewayDeps) wireTeamProgressNotifySubscriber() {
 // Uses a buffered channel with a single worker to avoid unbounded goroutines.
 // Returns the audit channel so the shutdown goroutine can close it to flush pending entries.
 func (d *gatewayDeps) wireAuditSubscriber() chan bus.AuditEventPayload {
-	if d.pgStores.Activity == nil {
+	if d.stores.Activity == nil {
 		return nil
 	}
 	auditCh := make(chan bus.AuditEventPayload, 256)
@@ -281,7 +281,7 @@ func (d *gatewayDeps) wireAuditSubscriber() chan bus.AuditEventPayload {
 	go func() {
 		for payload := range auditCh {
 			auditCtx := store.WithTenantID(context.Background(), payload.TenantID)
-			if err := d.pgStores.Activity.Log(auditCtx, &store.ActivityLog{
+			if err := d.stores.Activity.Log(auditCtx, &store.ActivityLog{
 				ActorType:  payload.ActorType,
 				ActorID:    payload.ActorID,
 				Action:     payload.Action,

@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** er en multi-agent AI-gateway, der forbinder LLM'er til dine værktøjer, kanaler og data — deployeret som en enkelt Go-binær uden runtime-afhængigheder. Den orkestrerer agent-teams og inter-agent-delegering på tværs af 20+ LLM-udbydere med fuld multi-tenant-isolation.
 
-En Go-port af [OpenClaw](https://github.com/openclaw/openclaw) med forbedret sikkerhed, multi-tenant PostgreSQL og produktionsklar observabilitet.
 
 🌐 **Sprog:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ En Go-port af [OpenClaw](https://github.com/openclaw/openclaw) med forbedret sik
 ## Hvad Gør Det Anderledes
 
 - **Agent-teams og orkestrering** — Teams med delte opgavetavler, inter-agent-delegering (synkron/asynkron) og hybrid agent-opdagelse
-- **Multi-tenant PostgreSQL** — Per-bruger arbejdsrum, per-bruger kontekstfiler, krypterede API-nøgler (AES-256-GCM), isolerede sessioner
 - **Enkelt binær** — ~25 MB statisk Go-binær, ingen Node.js-runtime, <1s opstartstid, kører på en $5 VPS
 - **Produktionssikkerhed** — 5-lags tilladelsessystem (gateway-godkendelse → global værktøjspolitik → per-agent → per-kanal → kun ejere) plus hastighedsbegrænsning, prompt-injektionsdetektering, SSRF-beskyttelse, shell-nægtelsesmønstre og AES-256-GCM-kryptering
 - **20+ LLM-udbydere** — Anthropic (native HTTP+SSE med prompt-caching), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP og ethvert OpenAI-kompatibelt endpoint
@@ -91,20 +87,17 @@ En Go-port af [OpenClaw](https://github.com/openclaw/openclaw) med forbedret sik
 
 | Funktion                   | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | MCP-integration            | — (bruger ACP)                       | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Agent-teams                | —                                    | —                                            | —                                     | ✅ Opgavetavle + postkasse     |
 | Sikkerhedshærdning         | ✅ (SSRF, stiovergang, injektion)    | ✅ (sandkasse, hastighedsbegrænsning, injektion, parring) | Grundlæggende (arbejdsrum-begrænsning, exec-nægtelse) | ✅ 5-lags forsvar |
 | OTel-observabilitet        | ✅ (opt-in udvidelse)                | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (opt-in build tag)     |
 | Prompt-caching             | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Videngraf                  | —                                    | —                                            | —                                     | ✅ LLM-udtrækning + gennemgang |
-| Skill-system               | ✅ Embeddings/semantisk              | ✅ SKILL.md + TOML                           | ✅ Grundlæggende                      | ✅ BM25 + pgvector hybrid      |
 | Bane-baseret planlægger    | ✅                                   | Begrænset samtidighed                        | —                                     | ✅ (main/subagent/team/cron)   |
 | Beskedkanaler              | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Ledsager-apps              | macOS, iOS, Android                  | Python SDK                                   | —                                     | Web-dashboard                  |
 | Live Canvas / Voice        | ✅ (A2UI + TTS/STT)                  | —                                            | Stemmeskrivning                       | TTS (4 udbydere)               |
 | LLM-udbydere               | 10+                                  | 8 native + 29 compat                         | 13+                                   | **20+**                        |
-| Per-bruger arbejdsrum      | ✅ (filbaseret)                      | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Krypterede hemmeligheder   | — (kun env-variabler)                | ✅ ChaCha20-Poly1305                         | — (klartekst JSON)                    | ✅ AES-256-GCM i DB            |
 
 ## Arkitektur
@@ -115,7 +108,6 @@ En Go-port af [OpenClaw](https://github.com/openclaw/openclaw) med forbedret sik
 
 ## Hurtig Start
 
-**Forudsætninger:** Go 1.26+, PostgreSQL 18 med pgvector, Docker (valgfrit)
 
 ### Fra Kildekode
 

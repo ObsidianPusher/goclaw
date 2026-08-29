@@ -35,7 +35,7 @@ type SkillSearchResult struct {
 }
 
 // SkillStore manages skill discovery and loading.
-// Backed by Postgres (PGSkillStore) or filesystem (FileSkillStore).
+// Backed by SQLite or filesystem (FileSkillStore).
 type SkillStore interface {
 	ListSkills(ctx context.Context) []SkillInfo
 	LoadSkill(ctx context.Context, name string) (string, bool)
@@ -55,7 +55,7 @@ type SkillAccessStore interface {
 }
 
 // SkillCreateParams holds parameters for creating a managed skill.
-// Shared by PGSkillStore and SQLiteSkillStore.
+// Shared by the SQLite and filesystem implementations.
 type SkillCreateParams struct {
 	Name        string
 	Slug        string
@@ -86,7 +86,7 @@ type SkillWithGrantStatus struct {
 
 // SkillManageStore extends SkillStore with CRUD, ownership, and grant operations
 // needed by HTTP upload handlers and agent tools (skill_manage, publish_skill).
-// Implemented by both PGSkillStore and SQLiteSkillStore.
+// Implemented by both SQLite and filesystem stores.
 type SkillManageStore interface {
 	SkillStore
 	// CRUD

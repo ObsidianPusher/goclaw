@@ -75,8 +75,11 @@ func (a *DeepSeekAdapter) FromStreamChunk(data []byte) (*StreamChunk, error) {
 	hasContent := false
 
 	// Reasoning content (thinking)
-	if delta.ReasoningContent != "" {
+	if delta.ReasoningContent != "" || delta.Reasoning != "" {
 		sc.Thinking = delta.ReasoningContent
+		if sc.Thinking == "" {
+			sc.Thinking = delta.Reasoning
+		}
 		hasContent = true
 	}
 

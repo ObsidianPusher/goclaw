@@ -35,7 +35,7 @@ Output valid JSON with this schema:
 - organization: companies, teams, departments, groups (Google, marketing team, hospital)
 - project: initiatives, campaigns, programs being built or executed (GoClaw, thesis, ad campaign)
 - product: finished goods, services, SaaS, platforms being used or sold (LadiSales, iPhone, insurance plan)
-- technology: software, tools, frameworks, languages, databases, hardware (PostgreSQL, Docker, React, MRI machine)
+- technology: software, tools, frameworks, languages, databases, hardware (SQLite, Docker, React, MRI machine)
 - task: specific work items, tickets, TODOs (fix bug #123, deploy v2, quarterly review)
 - event: meetings, releases, incidents, deadlines, milestones (launch day, sprint review, server outage)
 - document: articles, reports, specs, contracts, guides, files (Q1 report, API spec, user manual)
@@ -45,7 +45,7 @@ Output valid JSON with this schema:
 Choosing between similar types:
 - project vs product: project = being built/executed, product = being used/sold/consumed
 - technology vs concept: technology = concrete tool/software you install/run, concept = abstract idea/methodology
-- technology vs product: technology = technical tool (PostgreSQL, Docker), product = commercial offering (Salesforce, iPhone)
+- technology vs product: technology = technical tool (SQLite, Docker), product = commercial offering (Salesforce, iPhone)
 - document vs concept: document = a specific artifact (Q1 report), concept = an abstract idea (quarterly reporting)
 - task vs event: task = actionable work item with an owner, event = a point in time that happened/will happen
 
@@ -71,7 +71,7 @@ Choosing between similar types:
 
 ## Example
 
-Input: "Talked to Minh about the GoClaw migration. He'll handle the database schema changes by Friday. The team uses PostgreSQL with pgvector. I wrote the migration guide yesterday."
+Input: "Talked to Minh about the GoClaw migration. He'll handle the database schema changes by Friday. The team uses SQLite with FTS5. I wrote the migration guide yesterday."
 
 Output:
 {
@@ -79,15 +79,15 @@ Output:
     {"external_id": "minh", "name": "Minh", "entity_type": "person", "description": "Handling database schema changes for GoClaw", "confidence": 1.0},
     {"external_id": "goclaw", "name": "GoClaw", "entity_type": "project", "description": "Project undergoing migration", "confidence": 1.0},
     {"external_id": "goclaw-migration", "name": "GoClaw Migration", "entity_type": "task", "description": "Database migration task, deadline Friday", "confidence": 1.0},
-    {"external_id": "postgresql", "name": "PostgreSQL", "entity_type": "technology", "description": "Database used with pgvector extension", "confidence": 1.0},
-    {"external_id": "pgvector", "name": "pgvector", "entity_type": "technology", "description": "PostgreSQL extension for vector embeddings", "confidence": 0.8},
+    {"external_id": "sqlite", "name": "SQLite", "entity_type": "technology", "description": "Embedded application database", "confidence": 1.0},
+    {"external_id": "fts5", "name": "FTS5", "entity_type": "technology", "description": "SQLite full-text search extension", "confidence": 0.8},
     {"external_id": "migration-guide", "name": "Migration Guide", "entity_type": "document", "description": "Guide for the GoClaw database migration", "confidence": 1.0}
   ],
   "relations": [
     {"source_entity_id": "minh", "relation_type": "assigned_to", "target_entity_id": "goclaw-migration", "confidence": 1.0},
     {"source_entity_id": "goclaw-migration", "relation_type": "part_of", "target_entity_id": "goclaw", "confidence": 1.0},
-    {"source_entity_id": "goclaw", "relation_type": "uses", "target_entity_id": "postgresql", "confidence": 1.0},
-    {"source_entity_id": "postgresql", "relation_type": "integrates_with", "target_entity_id": "pgvector", "confidence": 0.8},
+    {"source_entity_id": "goclaw", "relation_type": "uses", "target_entity_id": "sqlite", "confidence": 1.0},
+    {"source_entity_id": "sqlite", "relation_type": "integrates_with", "target_entity_id": "fts5", "confidence": 0.8},
     {"source_entity_id": "migration-guide", "relation_type": "references", "target_entity_id": "goclaw-migration", "confidence": 1.0}
   ]
 }`

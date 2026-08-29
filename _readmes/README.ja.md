@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** は、LLM をあなたのツール、チャンネル、データに接続するマルチエージェント AI ゲートウェイです。ランタイム依存ゼロの単一 Go バイナリとしてデプロイでき、20以上の LLM プロバイダにまたがるエージェントチームとエージェント間デリゲーションを、完全なマルチテナント分離のもとでオーケストレーションします。
 
-セキュリティ強化、マルチテナント PostgreSQL、本番グレードのオブザーバビリティを備えた [OpenClaw](https://github.com/openclaw/openclaw) の Go 移植版です。
 
 🌐 **Languages:**
 [🇺🇸 English](../README.md) ·
@@ -46,7 +43,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## 他との違い
 
 - **エージェントチームとオーケストレーション** — 共有タスクボード、エージェント間デリゲーション（同期/非同期）、ハイブリッドエージェントディスカバリを備えたチーム
-- **マルチテナント PostgreSQL** — ユーザーごとのワークスペース、ユーザーごとのコンテキストファイル、暗号化された API キー（AES-256-GCM）、分離されたセッション
 - **単一バイナリ** — 約 25 MB の静的 Go バイナリ、Node.js ランタイム不要、1秒未満で起動、$5 の VPS で動作
 - **本番グレードのセキュリティ** — 5層のパーミッションシステム（ゲートウェイ認証 → グローバルツールポリシー → エージェントごと → チャンネルごと → オーナー限定）に加え、レート制限、プロンプトインジェクション検出、SSRF 保護、シェル拒否パターン、AES-256-GCM 暗号化
 - **20以上の LLM プロバイダ** — Anthropic（プロンプトキャッシュ付きネイティブ HTTP+SSE）、OpenAI、OpenRouter、Groq、DeepSeek、Gemini、Mistral、xAI、MiniMax、Cohere、Perplexity、DashScope、Bailian、Zai、Ollama、Ollama Cloud、Claude CLI、Codex、ACP、および OpenAI 互換エンドポイント
@@ -69,20 +65,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | 機能                              | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | --------------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| マルチテナント（PostgreSQL）       | —                                    | —                                            | —                                     | ✅                             |
 | MCP 統合                          | — (uses ACP)                         | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | エージェントチーム                 | —                                    | —                                            | —                                     | ✅ タスクボード + メールボックス |
 | セキュリティ強化                   | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing) | Basic (workspace restrict, exec deny) | ✅ 5層防御                     |
 | OTel オブザーバビリティ            | ✅ (opt-in extension)                | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (opt-in build tag)     |
 | プロンプトキャッシュ               | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | ナレッジグラフ                    | —                                    | —                                            | —                                     | ✅ LLM 抽出 + トラバーサル     |
-| スキルシステム                    | ✅ Embeddings/semantic               | ✅ SKILL.md + TOML                           | ✅ Basic                              | ✅ BM25 + pgvector ハイブリッド |
 | レーンベーススケジューラ           | ✅                                   | Bounded concurrency                          | —                                     | ✅ (main/subagent/team/cron)   |
 | メッセージングチャンネル           | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | コンパニオンアプリ                 | macOS, iOS, Android                  | Python SDK                                   | —                                     | Web ダッシュボード              |
 | ライブキャンバス / 音声            | ✅ (A2UI + TTS/STT)                  | —                                            | Voice transcription                   | TTS (4 providers)              |
 | LLM プロバイダ                    | 10+                                  | 8 native + 29 compat                         | 13+                                   | **20+**                        |
-| ユーザーごとのワークスペース       | ✅ (file-based)                      | —                                            | —                                     | ✅ (PostgreSQL)                |
 | 暗号化されたシークレット           | — (env vars only)                    | ✅ ChaCha20-Poly1305                         | — (plaintext JSON)                    | ✅ AES-256-GCM in DB           |
 
 ## アーキテクチャ
@@ -93,7 +86,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## クイックスタート
 
-**前提条件:** Go 1.26+、pgvector 付き PostgreSQL 18、Docker（オプション）
 
 ### ソースから
 

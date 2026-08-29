@@ -35,8 +35,8 @@ func TestFilterACPEnv_RemovesSensitivePrefixes(t *testing.T) {
 		},
 		{
 			name:    "DATABASE prefix",
-			env:     []string{"DATABASE_URL=postgres://host/db", "USER=alice"},
-			removed: []string{"DATABASE_URL=postgres://host/db"},
+			env:     []string{"DATABASE_URL=sqlite://host/db", "USER=alice"},
+			removed: []string{"DATABASE_URL=sqlite://host/db"},
 			kept:    []string{"USER=alice"},
 		},
 		{
@@ -87,7 +87,7 @@ func TestFilterACPEnv_RemovesSensitivePrefixes(t *testing.T) {
 
 func TestFilterACPEnv_RemovesExactNames(t *testing.T) {
 	exactCases := []string{
-		"DB_DSN=postgres://localhost/db",
+		"DB_DSN=sqlite://localhost/db",
 		"PGPASSWORD=secret",
 		"PGUSER=admin",
 		"PGHOST=db.internal",

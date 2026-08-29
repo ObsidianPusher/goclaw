@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
   validateSttProviders,
   buildSttPayload,
+  resolveInitial,
 } from "../stt-provider-form";
 
 // --- validateSttProviders ---
@@ -78,6 +79,21 @@ describe("buildSttPayload — default shape", () => {
   it("whatsapp_enabled reflects true when set", () => {
     const payload = buildSttPayload({ ...base, whatsapp_enabled: true });
     expect(payload.whatsapp_enabled).toBe(true);
+  });
+});
+
+describe("resolveInitial", () => {
+  it("rebuilds form state from refreshed settings", () => {
+    expect(resolveInitial({
+      providers: ["proxy"],
+      proxy: { url: "https://new.example.com", tenant_id: "new-tenant" },
+      whatsapp_enabled: true,
+    })).toEqual({
+      providers: ["proxy"],
+      elevenlabs: { api_key: "", default_language: "en" },
+      proxy: { url: "https://new.example.com", api_key: "", tenant_id: "new-tenant" },
+      whatsapp_enabled: true,
+    });
   });
 });
 

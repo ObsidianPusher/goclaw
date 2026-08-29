@@ -69,11 +69,16 @@ func TestDeepSeekRequest_CollapsesToolCycleWithoutReasoningContent(t *testing.T)
 			t.Fatalf("DeepSeek request must not replay an orphaned tool result: %#v", message)
 		}
 	}
-	if len(messages) != 3 {
-		t.Fatalf("messages len = %d, want 3 after collapse: %#v", len(messages), messages)
+	if len(messages) != 1 {
+		t.Fatalf("messages len = %d, want 1 after collapse: %#v", len(messages), messages)
 	}
-	if messages[1]["role"] != "user" || messages[1]["content"] != "/workspace" {
-		t.Fatalf("collapsed tool result = %#v, want plain user context", messages[1])
+	if messages[0]["role"] != "user" || !strings.Contains(messages[0]["content"].(string), "/workspace") {
+		t.Fatalf("collapsed tool result must merge into preceding user context: %#v", messages[0])
+	}
+	for i := 1; i < len(messages); i++ {
+		if messages[i-1]["role"] == messages[i]["role"] {
+			t.Fatalf("adjacent roles must be normalized: %#v", messages)
+		}
 	}
 }
 

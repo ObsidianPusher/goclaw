@@ -72,7 +72,7 @@ func isContextFile(path, workspace string) (fileName string, ok bool) {
 const defaultContextCacheTTL = 5 * time.Minute
 
 // ContextFileInterceptor routes context file reads/writes to the agent store.
-// Keeps SOUL.md, IDENTITY.md etc. in Postgres.
+// Keeps SOUL.md, IDENTITY.md etc. in SQLite.
 // Routes based on agent type: "open" → all per-user, "predefined" → only USER.md per-user.
 type ContextFileInterceptor struct {
 	agentStore       store.AgentStore

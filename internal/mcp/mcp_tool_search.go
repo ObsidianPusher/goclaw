@@ -53,7 +53,7 @@ func (t *MCPToolSearchTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"query": map[string]any{
 				"type":        "string",
-				"description": "English keywords describing the operation you need (e.g. 'create github issue', 'query postgres', 'send slack message')",
+				"description": "English keywords describing the operation you need (e.g. 'create github issue', 'query sqlite', 'send slack message')",
 			},
 			"max_results": map[string]any{
 				"type":        "integer",

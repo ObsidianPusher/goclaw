@@ -62,7 +62,6 @@ test-scenarios:
 test-critical: test-invariants test-contracts
 
 # ── Agent Hooks targets (phase 4) ──
-# Requires TEST_DATABASE_URL pointing at a pgvector:pg18 container on :5433
 test-hooks-unit:
 	go test -race ./internal/hooks/... ./internal/gateway/methods/
 

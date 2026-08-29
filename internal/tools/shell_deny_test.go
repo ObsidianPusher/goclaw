@@ -118,13 +118,13 @@ func TestPrivilegeEscalationGaps(t *testing.T) {
 		// existing
 		"sudo ls", "sudo -i",
 		// su: all forms now blocked
-		"su", "su -", "su root", "su -l postgres", "su admin",
+		"su", "su -", "su root", "su -l sqlite", "su admin",
 		// new: doas
 		"doas reboot", "doas ls /root", "doas -u www sh",
 		// new: pkexec
 		"pkexec vim /etc/passwd", "pkexec /bin/bash",
 		// new: runuser
-		"runuser -l postgres", "runuser -u nobody -- /bin/sh",
+		"runuser -l sqlite", "runuser -u nobody -- /bin/sh",
 		// existing
 		"nsenter --target 1", "unshare -m", "mount /dev/sda1 /mnt",
 	)

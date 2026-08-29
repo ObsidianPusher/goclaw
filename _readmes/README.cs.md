@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** je multi-agentní AI gateway, která propojuje LLM s vašimi nástroji, kanály a daty — nasazena jako jediný Go binární soubor bez runtime závislostí. Orchestruje týmy agentů a delegování mezi agenty napříč 20+ poskytovateli LLM s plnou multi-tenant izolací.
 
-Go port projektu [OpenClaw](https://github.com/openclaw/openclaw) s vylepšeným zabezpečením, multi-tenant PostgreSQL a produkční pozorovatelností.
 
 🌐 **Jazyky:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Go port projektu [OpenClaw](https://github.com/openclaw/openclaw) s vylepšeným
 ## Co ho odlišuje
 
 - **Týmy agentů a orchestrace** — Týmy se sdílenými nástěnkami úkolů, delegováním mezi agenty (synchronní/asynchronní) a hybridním vyhledáváním agentů
-- **Multi-tenant PostgreSQL** — Pracovní prostory pro každého uživatele, kontextové soubory pro každého uživatele, šifrované API klíče (AES-256-GCM), izolované relace
 - **Jediný binární soubor** — ~25 MB statický Go binární soubor, bez Node.js runtime, <1 s spuštění, běží na VPS za $5
 - **Produkční bezpečnost** — 5vrstvý systém oprávnění (autentizace gateway → globální politika nástrojů → na agenta → na kanál → pouze vlastník) plus omezení rychlosti, detekce injekce promptů, ochrana SSRF, vzory zamítnutí shellu a šifrování AES-256-GCM
 - **20+ poskytovatelů LLM** — Anthropic (nativní HTTP+SSE s cachováním promptů), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP a libovolný OpenAI-kompatibilní endpoint
@@ -91,20 +87,17 @@ Go port projektu [OpenClaw](https://github.com/openclaw/openclaw) s vylepšeným
 
 | Funkce                     | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | Integrace MCP              | — (používá ACP)                      | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Týmy agentů                | —                                    | —                                            | —                                     | ✅ Nástěnka úkolů + schránka   |
 | Posílení bezpečnosti       | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, omezení rychlosti, injection, párování) | Základní (omezení workspace, zamítnutí exec) | ✅ 5vrstvá obrana    |
 | Pozorovatelnost OTel       | ✅ (volitelné rozšíření)             | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (volitelný build tag)  |
 | Cachování promptů          | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Znalostní graf             | —                                    | —                                            | —                                     | ✅ Extrakce LLM + procházení   |
-| Systém dovedností          | ✅ Embeddings/sémantické             | ✅ SKILL.md + TOML                           | ✅ Základní                           | ✅ BM25 + pgvector hybrid      |
 | Plánovač na základě pruhů  | ✅                                   | Omezená souběžnost                           | —                                     | ✅ (main/subagent/team/cron)   |
 | Komunikační kanály         | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Doprovodné aplikace        | macOS, iOS, Android                  | Python SDK                                   | —                                     | Webový dashboard               |
 | Live Canvas / Hlas         | ✅ (A2UI + TTS/STT)                  | —                                            | Přepis hlasu                          | TTS (4 poskytovatelé)          |
 | Poskytovatelé LLM          | 10+                                  | 8 nativních + 29 compat                      | 13+                                   | **20+**                        |
-| Pracovní prostory na uživatele | ✅ (souborové)                   | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Šifrovaná tajemství        | — (pouze env proměnné)               | ✅ ChaCha20-Poly1305                         | — (plaintext JSON)                    | ✅ AES-256-GCM v DB            |
 
 ## Architektura
@@ -115,7 +108,6 @@ Go port projektu [OpenClaw](https://github.com/openclaw/openclaw) s vylepšeným
 
 ## Rychlý start
 
-**Předpoklady:** Go 1.26+, PostgreSQL 18 s pgvector, Docker (volitelně)
 
 ### Ze zdrojového kódu
 

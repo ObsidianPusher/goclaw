@@ -88,15 +88,13 @@ run_as_goclaw() {
 case "${1:-serve}" in
   serve)
     # Auto-upgrade (schema migrations + data hooks) before starting.
-    if [ -n "$GOCLAW_POSTGRES_DSN" ]; then
-      echo "Running database upgrade..."
-      if command -v su-exec >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
-        su-exec goclaw /app/goclaw upgrade || \
-          echo "Upgrade warning (may already be up-to-date)"
-      else
-        /app/goclaw upgrade || \
-          echo "Upgrade warning (may already be up-to-date)"
-      fi
+    echo "Running database upgrade..."
+    if command -v su-exec >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
+      su-exec goclaw /app/goclaw upgrade || \
+        echo "Upgrade warning (may already be up-to-date)"
+    else
+      /app/goclaw upgrade || \
+        echo "Upgrade warning (may already be up-to-date)"
     fi
     run_as_goclaw /app/goclaw
     ;;

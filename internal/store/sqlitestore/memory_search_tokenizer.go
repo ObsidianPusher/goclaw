@@ -33,7 +33,7 @@ var memorySearchLexicon = []string{
 	"商业产品", "可用性", "可访问性", "生产级", "重构", "优化", "实现", "测试", "运行",
 	"编译", "打包", "提交", "当前", "全部", "残留", "自动", "分词", "词串", "标准化",
 	"token", "tokenize", "search", "memory", "sqlite", "fts", "fts5", "trigram", "unicode61",
-	"pgsql", "postgres", "postgresql", "like", "fuzzy", "bm25", "coverage", "document",
+	"pgsql", "sqlite", "sqlite", "like", "fuzzy", "bm25", "coverage", "document",
 	"rank", "boost", "path", "prefix", "chunk", "chunked", "index", "query", "querying",
 }
 

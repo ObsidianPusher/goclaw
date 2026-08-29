@@ -54,9 +54,9 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	if h.users != nil {
 		d.server.SetUsersHandler(h.users)
 	}
-	if d.pgStores != nil && d.pgStores.Sessions != nil {
-		d.server.SetSessionsHandler(httpapi.NewSessionsHandler(d.pgStores.Sessions, d.pgStores.Agents, d.msgBus, d.cfg))
-		d.server.SetSessionThreadsHandler(httpapi.NewSessionThreadsHandler(d.pgStores.Sessions))
+	if d.stores != nil && d.stores.Sessions != nil {
+		d.server.SetSessionsHandler(httpapi.NewSessionsHandler(d.stores.Sessions, d.stores.Agents, d.msgBus, d.cfg))
+		d.server.SetSessionThreadsHandler(httpapi.NewSessionThreadsHandler(d.stores.Sessions))
 	}
 	// External wake/trigger API — wakeH was created by caller before invoking this method.
 	d.server.SetWakeHandler(wakeH)
@@ -78,9 +78,9 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	if h.teamEvents != nil {
 		d.server.SetTeamEventsHandler(h.teamEvents)
 	}
-	if d.pgStores != nil && d.pgStores.Teams != nil {
-		d.server.SetTeamAttachmentsHandler(httpapi.NewTeamAttachmentsHandler(d.pgStores.Teams, d.workspace))
-		d.server.SetWorkspaceUploadHandler(httpapi.NewWorkspaceUploadHandler(d.pgStores.Teams, d.workspace, d.msgBus))
+	if d.stores != nil && d.stores.Teams != nil {
+		d.server.SetTeamAttachmentsHandler(httpapi.NewTeamAttachmentsHandler(d.stores.Teams, d.workspace))
+		d.server.SetWorkspaceUploadHandler(httpapi.NewWorkspaceUploadHandler(d.stores.Teams, d.workspace, d.msgBus))
 	}
 	if h.builtinTools != nil {
 		d.server.SetBuiltinToolsHandler(h.builtinTools)
@@ -100,13 +100,13 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	}
 
 	// Activity audit log API
-	if d.pgStores.Activity != nil {
-		d.server.SetActivityHandler(httpapi.NewActivityHandler(d.pgStores.Activity))
+	if d.stores.Activity != nil {
+		d.server.SetActivityHandler(httpapi.NewActivityHandler(d.stores.Activity))
 	}
 
 	// System configs API
-	if d.pgStores.SystemConfigs != nil {
-		d.server.SetSystemConfigsHandler(httpapi.NewSystemConfigsHandler(d.pgStores.SystemConfigs, d.msgBus))
+	if d.stores.SystemConfigs != nil {
+		d.server.SetSystemConfigsHandler(httpapi.NewSystemConfigsHandler(d.stores.SystemConfigs, d.msgBus))
 
 		// Refresh in-memory config when system_configs change via HTTP API
 		d.msgBus.Subscribe(bus.TopicSystemConfigChanged, func(evt bus.Event) {
@@ -117,7 +117,7 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 			} else {
 				ctx = store.WithTenantID(ctx, store.MasterTenantID)
 			}
-			if sysConfigs, err := d.pgStores.SystemConfigs.List(ctx); err == nil && len(sysConfigs) > 0 {
+			if sysConfigs, err := d.stores.SystemConfigs.List(ctx); err == nil && len(sysConfigs) > 0 {
 				d.cfg.ApplySystemConfigs(sysConfigs)
 				applyRuntimeMemoryLimit(d.cfg)
 				if h.pendingMessages != nil {
@@ -128,7 +128,7 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 				}
 				// Update the memory store chunk config so new documents use updated settings.
 				if mem := d.cfg.Agents.Defaults.Memory; mem != nil {
-					if memStore, ok := d.pgStores.Memory.(chunkConfigUpdater); ok {
+					if memStore, ok := d.stores.Memory.(chunkConfigUpdater); ok {
 						memStore.UpdateChunkConfig(mem.MaxChunkLen, mem.ChunkOverlap)
 					}
 				}
@@ -143,8 +143,8 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	}
 
 	// Usage analytics API
-	if d.pgStores.Snapshots != nil {
-		d.server.SetUsageHandler(httpapi.NewUsageHandler(d.pgStores.Snapshots, d.pgStores.DB))
+	if d.stores.Snapshots != nil {
+		d.server.SetUsageHandler(httpapi.NewUsageHandler(d.stores.Snapshots, d.stores.DB))
 	}
 
 	// Runtime package management (install/uninstall system/pip/npm/github packages)
@@ -157,73 +157,73 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	// Edition info (public, no auth — used by desktop UI comparison modal)
 	d.server.SetEditionHandler(httpapi.NewEditionHandler())
 
-	if d.pgStores != nil && d.pgStores.APIKeys != nil {
-		d.server.SetAPIKeysHandler(httpapi.NewAPIKeysHandler(d.pgStores.APIKeys, d.msgBus))
-		d.server.SetAPIKeyStore(d.pgStores.APIKeys)
-		httpapi.InitAPIKeyCache(d.pgStores.APIKeys, d.msgBus)
+	if d.stores != nil && d.stores.APIKeys != nil {
+		d.server.SetAPIKeysHandler(httpapi.NewAPIKeysHandler(d.stores.APIKeys, d.msgBus))
+		d.server.SetAPIKeyStore(d.stores.APIKeys)
+		httpapi.InitAPIKeyCache(d.stores.APIKeys, d.msgBus)
 	}
 
 	// Allow browser-paired users to access HTTP APIs
-	if d.pgStores.Pairing != nil {
-		httpapi.InitPairingAuth(d.pgStores.Pairing)
+	if d.stores.Pairing != nil {
+		httpapi.InitPairingAuth(d.stores.Pairing)
 	}
 
 	// Memory management API
-	if d.pgStores != nil && d.pgStores.Memory != nil {
-		d.server.SetMemoryHandler(httpapi.NewMemoryHandler(d.pgStores.Memory))
+	if d.stores != nil && d.stores.Memory != nil {
+		d.server.SetMemoryHandler(httpapi.NewMemoryHandler(d.stores.Memory))
 	}
 
 	// Knowledge graph API
-	if d.pgStores != nil && d.pgStores.KnowledgeGraph != nil {
-		d.server.SetKnowledgeGraphHandler(httpapi.NewKnowledgeGraphHandler(d.pgStores.KnowledgeGraph, d.pgStores.BuiltinTools, d.pgStores.SystemConfigs, d.providerRegistry))
+	if d.stores != nil && d.stores.KnowledgeGraph != nil {
+		d.server.SetKnowledgeGraphHandler(httpapi.NewKnowledgeGraphHandler(d.stores.KnowledgeGraph, d.stores.BuiltinTools, d.stores.SystemConfigs, d.providerRegistry))
 	}
 
 	// V3: Evolution metrics + suggestions API
-	if d.pgStores != nil && d.pgStores.EvolutionMetrics != nil && d.pgStores.EvolutionSuggestions != nil {
+	if d.stores != nil && d.stores.EvolutionMetrics != nil && d.stores.EvolutionSuggestions != nil {
 		var evoOpts []httpapi.EvolutionHandlerOpt
-		if manageStore, ok := d.pgStores.Skills.(store.SkillManageStore); ok && d.skillsLoader != nil {
+		if manageStore, ok := d.stores.Skills.(store.SkillManageStore); ok && d.skillsLoader != nil {
 			evoOpts = append(evoOpts, httpapi.WithSkillCreation(manageStore, d.skillsLoader, d.dataDir))
 		}
-		if d.pgStores.Agents != nil {
-			evoOpts = append(evoOpts, httpapi.WithAgentStore(d.pgStores.Agents))
+		if d.stores.Agents != nil {
+			evoOpts = append(evoOpts, httpapi.WithAgentStore(d.stores.Agents))
 		}
-		if d.pgStores.BuiltinToolTenantCfgs != nil {
-			evoOpts = append(evoOpts, httpapi.WithToolTenantCfgs(d.pgStores.BuiltinToolTenantCfgs))
+		if d.stores.BuiltinToolTenantCfgs != nil {
+			evoOpts = append(evoOpts, httpapi.WithToolTenantCfgs(d.stores.BuiltinToolTenantCfgs))
 		}
-		d.server.SetEvolutionHandler(httpapi.NewEvolutionHandler(d.pgStores.EvolutionMetrics, d.pgStores.EvolutionSuggestions, evoOpts...))
+		d.server.SetEvolutionHandler(httpapi.NewEvolutionHandler(d.stores.EvolutionMetrics, d.stores.EvolutionSuggestions, evoOpts...))
 	}
 
 	// V3: Knowledge Vault document API
-	if d.pgStores != nil && d.pgStores.Vault != nil {
-		vh := httpapi.NewVaultHandler(d.pgStores.Vault, d.pgStores.Teams, d.workspace, d.domainBus, d.pgStores.Agents, d.pgStores.Teams)
+	if d.stores != nil && d.stores.Vault != nil {
+		vh := httpapi.NewVaultHandler(d.stores.Vault, d.stores.Teams, d.workspace, d.domainBus, d.stores.Agents, d.stores.Teams)
 		vh.SetEnrichProgress(d.enrichProgress)
 		vh.SetEnrichWorker(d.enrichWorker)
 		d.server.SetVaultHandler(vh)
 
 		// Lightweight graph visualization endpoints (vault + KG).
 		var kgGraph store.KGGraphStore
-		if d.pgStores.KnowledgeGraph != nil {
-			kgGraph = newKGGraphStore(d.pgStores.DB)
+		if d.stores.KnowledgeGraph != nil {
+			kgGraph = newKGGraphStore(d.stores.DB)
 		}
 		vgHandler := httpapi.NewVaultGraphHandler(
-			newVaultGraphStore(d.pgStores.DB), kgGraph, d.pgStores.Teams,
+			newVaultGraphStore(d.stores.DB), kgGraph, d.stores.Teams,
 		)
 		d.server.SetVaultGraphHandler(vgHandler)
 	}
 
 	// V3: Episodic memory summaries API
-	if d.pgStores != nil && d.pgStores.Episodic != nil {
-		d.server.SetEpisodicHandler(httpapi.NewEpisodicHandler(d.pgStores.Episodic))
+	if d.stores != nil && d.stores.Episodic != nil {
+		d.server.SetEpisodicHandler(httpapi.NewEpisodicHandler(d.stores.Episodic))
 	}
 
 	// V3: Orchestration mode API (read-only)
-	if d.pgStores != nil && d.pgStores.Agents != nil {
-		d.server.SetOrchestrationHandler(httpapi.NewOrchestrationHandler(d.pgStores.Agents, d.pgStores.Teams, d.pgStores.AgentLinks))
+	if d.stores != nil && d.stores.Agents != nil {
+		d.server.SetOrchestrationHandler(httpapi.NewOrchestrationHandler(d.stores.Agents, d.stores.Teams, d.stores.AgentLinks))
 	}
 
 	// V3: Per-agent v3 feature flags API
-	if d.pgStores != nil && d.pgStores.Agents != nil {
-		d.server.SetV3FlagsHandler(httpapi.NewV3FlagsHandler(d.pgStores.Agents))
+	if d.stores != nil && d.stores.Agents != nil {
+		d.server.SetV3FlagsHandler(httpapi.NewV3FlagsHandler(d.stores.Agents))
 	}
 
 	// Workspace file serving endpoint — serves files by absolute path, auth-token protected.
@@ -236,10 +236,10 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	var sessionStore store.SessionStore
 	var agentStore store.AgentStore
 	var teamStore store.TeamStore
-	if d.pgStores != nil {
-		sessionStore = d.pgStores.Sessions
-		agentStore = d.pgStores.Agents
-		teamStore = d.pgStores.Teams
+	if d.stores != nil {
+		sessionStore = d.stores.Sessions
+		agentStore = d.stores.Agents
+		teamStore = d.stores.Teams
 	}
 	d.server.SetMediaUploadHandler(httpapi.NewMediaUploadHandler(sessionStore, agentStore, teamStore, d.workspace, d.dataDir))
 
@@ -254,12 +254,12 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 	{
 		voiceCache := audio.NewVoiceCache(1*time.Hour, 1000)
 		var secretStore store.ConfigSecretsStore
-		if d.pgStores != nil && d.pgStores.ConfigSecrets != nil {
-			secretStore = d.pgStores.ConfigSecrets
+		if d.stores != nil && d.stores.ConfigSecrets != nil {
+			secretStore = d.stores.ConfigSecrets
 		}
 		var tenantStore store.TenantStore
-		if d.pgStores != nil && d.pgStores.Tenants != nil {
-			tenantStore = d.pgStores.Tenants
+		if d.stores != nil && d.stores.Tenants != nil {
+			tenantStore = d.stores.Tenants
 		}
 		voicesH := httpapi.NewVoicesHandler(voiceCache, secretStore, tenantStore)
 		d.server.SetVoicesHandler(voicesH)
@@ -277,25 +277,25 @@ func (d *gatewayDeps) wireHTTPHandlersOnServer(
 			ttsH.SetRateLimiter(rl.Allow)
 		}
 		// Wire stores for per-tenant TTS config lookup at synthesis time.
-		if d.pgStores.SystemConfigs != nil && d.pgStores.ConfigSecrets != nil {
-			ttsH.SetStores(d.pgStores.SystemConfigs, d.pgStores.ConfigSecrets)
+		if d.stores.SystemConfigs != nil && d.stores.ConfigSecrets != nil {
+			ttsH.SetStores(d.stores.SystemConfigs, d.stores.ConfigSecrets)
 			// Wire tenant resolver for channels TTS auto-apply
-			d.audioMgr.SetTenantResolver(httpapi.NewTenantTTSResolver(d.pgStores.SystemConfigs, d.pgStores.ConfigSecrets))
+			d.audioMgr.SetTenantResolver(httpapi.NewTenantTTSResolver(d.stores.SystemConfigs, d.stores.ConfigSecrets))
 		}
 		d.server.SetTTSHandler(ttsH)
 		d.ttsHandler = ttsH // store for hot-reload
 	}
 
 	// Per-tenant TTS config endpoint — allows tenant admins to configure TTS.
-	if d.pgStores.SystemConfigs != nil && d.pgStores.ConfigSecrets != nil {
-		d.server.SetTTSConfigHandler(httpapi.NewTTSConfigHandler(d.pgStores.SystemConfigs, d.pgStores.ConfigSecrets))
+	if d.stores.SystemConfigs != nil && d.stores.ConfigSecrets != nil {
+		d.server.SetTTSConfigHandler(httpapi.NewTTSConfigHandler(d.stores.SystemConfigs, d.stores.ConfigSecrets))
 	}
 
 	// Seed + apply builtin tool disables
-	if d.pgStores.BuiltinTools != nil {
-		seedBuiltinTools(context.Background(), d.pgStores.BuiltinTools)
-		migrateBuiltinToolSettings(context.Background(), d.pgStores.BuiltinTools)
-		backfillWebFetchSettings(context.Background(), d.pgStores.BuiltinTools)
-		applyBuiltinToolDisables(context.Background(), d.pgStores.BuiltinTools, d.toolsReg)
+	if d.stores.BuiltinTools != nil {
+		seedBuiltinTools(context.Background(), d.stores.BuiltinTools)
+		migrateBuiltinToolSettings(context.Background(), d.stores.BuiltinTools)
+		backfillWebFetchSettings(context.Background(), d.stores.BuiltinTools)
+		applyBuiltinToolDisables(context.Background(), d.stores.BuiltinTools, d.toolsReg)
 	}
 }

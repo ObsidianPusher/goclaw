@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 Το **GoClaw** είναι μια πύλη AI πολλαπλών πρακτόρων που συνδέει τα LLM με τα εργαλεία, τα κανάλια και τα δεδομένα σας — αναπτύσσεται ως ένα μονό δυαδικό αρχείο Go χωρίς εξαρτήσεις χρόνου εκτέλεσης. Ενορχηστρώνει ομάδες πρακτόρων και ανάθεση μεταξύ πρακτόρων σε 20+ παρόχους LLM με πλήρη απομόνωση πολλαπλών μισθωτών.
 
-Μια μεταφορά σε Go του [OpenClaw](https://github.com/openclaw/openclaw) με ενισχυμένη ασφάλεια, PostgreSQL πολλαπλών μισθωτών και παρατηρησιμότητα παραγωγικού επιπέδου.
 
 🌐 **Γλώσσες:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## Τι το Κάνει Διαφορετικό
 
 - **Ομάδες Πρακτόρων & Ενορχήστρωση** — Ομάδες με κοινόχρηστους πίνακες εργασιών, ανάθεση μεταξύ πρακτόρων (σύγχρονη/ασύγχρονη), και υβριδική ανακάλυψη πρακτόρων
-- **PostgreSQL Πολλαπλών Μισθωτών** — Χώροι εργασίας ανά χρήστη, αρχεία περιβάλλοντος ανά χρήστη, κρυπτογραφημένα κλειδιά API (AES-256-GCM), απομονωμένες συνεδρίες
 - **Μονό Δυαδικό Αρχείο** — ~25 MB στατικό δυαδικό αρχείο Go, χωρίς χρόνο εκτέλεσης Node.js, εκκίνηση <1s, τρέχει σε VPS $5
 - **Ασφάλεια Παραγωγικού Επιπέδου** — Σύστημα αδειών 5 επιπέδων (πιστοποίηση πύλης → παγκόσμια πολιτική εργαλείων → ανά πράκτορα → ανά κανάλι → μόνο ιδιοκτήτης) συν περιορισμό ρυθμού, ανίχνευση έγχυσης εντολών, προστασία SSRF, μοτίβα απόρριψης κελύφους, και κρυπτογράφηση AES-256-GCM
 - **20+ Πάροχοι LLM** — Anthropic (εγγενές HTTP+SSE με προσωρινή αποθήκευση εντολών), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, και οποιοδήποτε συμβατό σημείο τελικό OpenAI
@@ -91,20 +87,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | Χαρακτηριστικό             | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Πολλαπλοί μισθωτές (PostgreSQL) | —                               | —                                            | —                                     | ✅                             |
 | Ενσωμάτωση MCP             | — (χρησιμοποιεί ACP)                 | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Ομάδες πρακτόρων           | —                                    | —                                            | —                                     | ✅ Task board + mailbox        |
 | Ενίσχυση ασφάλειας         | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing) | Βασική (workspace restrict, exec deny) | ✅ Άμυνα 5 επιπέδων           |
 | Παρατηρησιμότητα OTel      | ✅ (προαιρετική επέκταση)            | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (προαιρετική ετικέτα κατασκευής) |
 | Κρυφή μνήμη εντολών        | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Γράφος γνώσης              | —                                    | —                                            | —                                     | ✅ Εξαγωγή LLM + διάσχιση     |
-| Σύστημα δεξιοτήτων         | ✅ Embeddings/σημασιολογικό          | ✅ SKILL.md + TOML                           | ✅ Βασικό                             | ✅ BM25 + pgvector υβριδικό   |
 | Χρονοδρομολογητής βάσει λωρίδων | ✅                              | Περιορισμένη ταυτόχρονη εκτέλεση             | —                                     | ✅ (main/subagent/team/cron)   |
 | Κανάλια ανταλλαγής μηνυμάτων | 37+                               | 15+                                          | 10+                                   | 7+                             |
 | Συνοδευτικές εφαρμογές     | macOS, iOS, Android                  | Python SDK                                   | —                                     | Web dashboard                  |
 | Live Canvas / Φωνή         | ✅ (A2UI + TTS/STT)                  | —                                            | Μεταγραφή φωνής                       | TTS (4 πάροχοι)                |
 | Πάροχοι LLM                | 10+                                  | 8 εγγενείς + 29 συμβατοί                     | 13+                                   | **20+**                        |
-| Χώροι εργασίας ανά χρήστη  | ✅ (βάσει αρχείων)                   | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Κρυπτογραφημένα μυστικά    | — (μόνο μεταβλητές περιβάλλοντος)   | ✅ ChaCha20-Poly1305                         | — (απλό κείμενο JSON)                 | ✅ AES-256-GCM σε DB           |
 
 ## Αρχιτεκτονική
@@ -115,7 +108,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## Γρήγορη Εκκίνηση
 
-**Προαπαιτούμενα:** Go 1.26+, PostgreSQL 18 με pgvector, Docker (προαιρετικά)
 
 ### Από Πηγαίο Κώδικα
 

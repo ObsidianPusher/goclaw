@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw**, LLM'leri araçlarınıza, kanallarınıza ve verilerinize bağlayan çok ajanlı bir yapay zeka ağ geçididir — sıfır çalışma zamanı bağımlılığıyla tek bir Go ikili dosyası olarak dağıtılır. 20'den fazla LLM sağlayıcısında tam çok kiracılı izolasyonla ajan ekiplerini ve ajanlar arası devri yönetir.
 
-[OpenClaw](https://github.com/openclaw/openclaw) projesinin, geliştirilmiş güvenlik, çok kiracılı PostgreSQL ve üretim düzeyinde gözlemlenebilirlik ile yazılmış bir Go portudur.
 
 🌐 **Diller:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## Farkı Yaratan Özellikler
 
 - **Ajan Ekipleri ve Orkestrasyon** — Paylaşılan görev panoları, ajanlar arası devir (senkron/asenkron) ve hibrit ajan keşifiyle ekipler
-- **Çok Kiracılı PostgreSQL** — Kullanıcı başına çalışma alanları, kullanıcı başına bağlam dosyaları, şifreli API anahtarları (AES-256-GCM), izole oturumlar
 - **Tek İkili Dosya** — ~25 MB statik Go ikili dosyası, Node.js çalışma zamanı yok, <1 saniye başlatma, 5 dolarlık bir VPS üzerinde çalışır
 - **Üretim Güvenliği** — 5 katmanlı izin sistemi (ağ geçidi kimlik doğrulaması → genel araç politikası → ajan başına → kanal başına → yalnızca sahip) ile hız sınırlama, komut enjeksiyonu tespiti, SSRF koruması, kabuk reddetme desenleri ve AES-256-GCM şifreleme
 - **20'den Fazla LLM Sağlayıcısı** — Anthropic (istem önbellekleme ile yerel HTTP+SSE), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP ve OpenAI uyumlu herhangi bir uç nokta
@@ -91,20 +87,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | Özellik                    | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Çok kiracılı (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | MCP entegrasyonu           | — (ACP kullanır)                     | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Ajan ekipleri              | —                                    | —                                            | —                                     | ✅ Görev panosu + posta kutusu |
 | Güvenlik sertleştirme      | ✅ (SSRF, yol geçişi, enjeksiyon)   | ✅ (kum havuzu, hız sınırı, enjeksiyon, eşleştirme) | Temel (çalışma alanı kısıtla, exec reddet) | ✅ 5 katmanlı savunma      |
 | OTel gözlemlenebilirlik    | ✅ (isteğe bağlı uzantı)             | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (isteğe bağlı derleme etiketi) |
 | İstem önbellekleme         | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI uyumlu   |
 | Bilgi grafiği              | —                                    | —                                            | —                                     | ✅ LLM çıkarımı + geçiş       |
-| Yetenek sistemi            | ✅ Gömme/anlamsal                    | ✅ SKILL.md + TOML                           | ✅ Temel                              | ✅ BM25 + pgvector hibrit      |
 | Şerit tabanlı zamanlayıcı  | ✅                                   | Sınırlı eşzamanlılık                         | —                                     | ✅ (main/subagent/team/cron)   |
 | Mesajlaşma kanalları       | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Yardımcı uygulamalar       | macOS, iOS, Android                  | Python SDK                                   | —                                     | Web panosu                     |
 | Canlı Tuval / Ses          | ✅ (A2UI + TTS/STT)                  | —                                            | Ses transkripsiyonu                   | TTS (4 sağlayıcı)              |
 | LLM sağlayıcıları          | 10+                                  | 8 yerel + 29 uyumlu                          | 13+                                   | **20+**                        |
-| Kullanıcı başına çalışma alanları | ✅ (dosya tabanlı)             | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Şifreli gizli bilgiler     | — (yalnızca ortam değişkenleri)      | ✅ ChaCha20-Poly1305                         | — (düz metin JSON)                    | ✅ DB'de AES-256-GCM           |
 
 ## Mimari
@@ -115,7 +108,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## Hızlı Başlangıç
 
-**Önkoşullar:** Go 1.26+, pgvector ile PostgreSQL 18, Docker (isteğe bağlı)
 
 ### Kaynaktan
 

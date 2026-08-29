@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 A **GoClaw** egy többügynökös AI átjáró, amely összeköti az LLM-eket az eszközeiddel, csatornáiddal és adataiddal — egyetlen Go binárisként telepítve, futásidejű függőségek nélkül. Ügynökcsapatokat és ügynökök közötti delegálást vezényel több mint 20 LLM-szolgáltatón keresztül, teljes többbérlős izolációval.
 
-Az [OpenClaw](https://github.com/openclaw/openclaw) Go portja, fokozott biztonsággal, többbérlős PostgreSQL-lel és éles környezetre alkalmas megfigyelhetőséggel.
 
 🌐 **Nyelvek:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Az [OpenClaw](https://github.com/openclaw/openclaw) Go portja, fokozott biztons�
 ## Mi teszi egyedülállóvá
 
 - **Ügynökcsapatok és vezénylés** — Megosztott feladattáblával rendelkező csapatok, ügynökök közötti delegálás (szinkron/aszinkron) és hibrid ügynökfelderítés
-- **Többbérlős PostgreSQL** — Felhasználónkénti munkaterületek, felhasználónkénti kontextfájlok, titkosított API-kulcsok (AES-256-GCM), izolált munkamenetek
 - **Egyetlen bináris** — ~25 MB statikus Go bináris, nincs Node.js futtatókörnyezet, <1 mp indulási idő, fut egy $5-os VPS-en
 - **Éles szintű biztonság** — 5 rétegű jogosultságrendszer (átjáró hitelesítés → globális eszközszabályzat → ügynökönkénti → csatornánkénti → csak tulajdonos) plusz sebességkorlátozás, prompt injection felismerés, SSRF védelem, shell tiltási minták és AES-256-GCM titkosítás
 - **20+ LLM-szolgáltató** — Anthropic (natív HTTP+SSE prompt gyorsítótárazással), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP és bármilyen OpenAI-kompatibilis végpont
@@ -91,20 +87,17 @@ Az [OpenClaw](https://github.com/openclaw/openclaw) Go portja, fokozott biztons�
 
 | Funkció                    | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Többbérlős (PostgreSQL)    | —                                    | —                                            | —                                     | ✅                             |
 | MCP integráció             | — (ACP-t használ)                   | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Ügynökcsapatok             | —                                    | —                                            | —                                     | ✅ Feladattábla + postaláda    |
 | Biztonsági megerősítés     | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing) | Alapszintű (workspace korlát, exec tiltás) | ✅ 5 rétegű védelem        |
 | OTel megfigyelhetőség      | ✅ (opt-in bővítmény)               | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (opt-in build tag)     |
 | Prompt gyorsítótárazás     | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Tudásgráf                  | —                                    | —                                            | —                                     | ✅ LLM kinyerés + bejárás      |
-| Skill rendszer             | ✅ Embeddings/szemantikus            | ✅ SKILL.md + TOML                           | ✅ Alapszintű                         | ✅ BM25 + pgvector hibrid      |
 | Sáv alapú ütemező          | ✅                                   | Korlátozott párhuzamosság                    | —                                     | ✅ (main/subagent/team/cron)   |
 | Üzenetküldő csatornák      | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Kísérő alkalmazások        | macOS, iOS, Android                  | Python SDK                                   | —                                     | Webes irányítópult              |
 | Live Canvas / Hang         | ✅ (A2UI + TTS/STT)                  | —                                            | Hangtranszkripció                     | TTS (4 szolgáltató)            |
 | LLM-szolgáltatók           | 10+                                  | 8 natív + 29 kompatibilis                    | 13+                                   | **20+**                        |
-| Felhasználónkénti munkaterület | ✅ (fájl alapú)                  | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Titkosított titkok         | — (csak env változók)               | ✅ ChaCha20-Poly1305                         | — (plaintext JSON)                    | ✅ AES-256-GCM az adatbázisban |
 
 ## Architektúra
@@ -115,7 +108,6 @@ Az [OpenClaw](https://github.com/openclaw/openclaw) Go portja, fokozott biztons�
 
 ## Gyors kezdés
 
-**Előfeltételek:** Go 1.26+, PostgreSQL 18 pgvectorrel, Docker (opcionális)
 
 ### Forrásból
 

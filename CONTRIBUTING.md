@@ -87,7 +87,6 @@ Tests are organized by priority and purpose:
 
 ```bash
 make test              # Unit tests (fast, no DB)
-make test-invariants   # P0 invariants (requires pgvector)
 make test-contracts    # P1 API contracts (requires server)
 make test-scenarios    # P2 scenarios (requires server)
 make test-critical     # P0 + P1 (run before merge)

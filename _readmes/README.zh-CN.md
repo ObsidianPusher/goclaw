@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** 是一个多智能体 AI 网关，将大语言模型连接到你的工具、渠道和数据 —— 以单个 Go 二进制文件部署，零运行时依赖。它跨 20 多个大语言模型提供商编排智能体团队和跨智能体委托，并提供完整的多租户隔离。
 
-这是 [OpenClaw](https://github.com/openclaw/openclaw) 的 Go 移植版本，具备增强的安全性、多租户 PostgreSQL 支持以及生产级可观测性。
 
 🌐 **语言：**
 [🇺🇸 English](../README.md) ·
@@ -46,7 +43,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## 与众不同之处
 
 - **智能体团队与编排** — 具有共享任务板的团队、跨智能体委托（同步/异步）以及混合智能体发现
-- **多租户 PostgreSQL** — 每用户工作空间、每用户上下文文件、加密 API 密钥（AES-256-GCM）、隔离的会话
 - **单一二进制文件** — 约 25 MB 静态 Go 二进制文件，无 Node.js 运行时，启动时间 <1 秒，可在 5 美元 VPS 上运行
 - **生产级安全** — 5 层权限体系（网关认证 → 全局工具策略 → 每智能体 → 每渠道 → 仅限所有者），外加速率限制、提示词注入检测、SSRF 防护、Shell 拒绝模式和 AES-256-GCM 加密
 - **20 多个大语言模型提供商** — Anthropic（原生 HTTP+SSE，支持提示词缓存）、OpenAI、OpenRouter、Groq、DeepSeek、Gemini、Mistral、xAI、MiniMax、Cohere、Perplexity、DashScope、百炼、Zai、Ollama、Ollama Cloud、Claude CLI、Codex、ACP，以及任何 OpenAI 兼容端点
@@ -69,20 +65,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | 功能特性                   | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| 多租户（PostgreSQL）       | —                                    | —                                            | —                                     | ✅                             |
 | MCP 集成                   | —（使用 ACP）                        | —                                            | —                                     | ✅（stdio/SSE/streamable-http）|
 | 智能体团队                 | —                                    | —                                            | —                                     | ✅ 任务板 + 邮箱               |
 | 安全加固                   | ✅（SSRF、路径遍历、注入）           | ✅（沙箱、速率限制、注入、配对）             | 基础（工作区限制、exec 拒绝）         | ✅ 5 层防御                    |
 | OTel 可观测性              | ✅（可选扩展）                       | ✅（Prometheus + OTLP）                      | —                                     | ✅ OTLP（可选构建标签）        |
 | 提示词缓存                 | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI 兼容     |
 | 知识图谱                   | —                                    | —                                            | —                                     | ✅ 大语言模型提取 + 遍历       |
-| 技能系统                   | ✅ 嵌入/语义                         | ✅ SKILL.md + TOML                           | ✅ 基础                               | ✅ BM25 + pgvector 混合        |
 | 基于通道的调度器           | ✅                                   | 有界并发                                     | —                                     | ✅（main/subagent/team/cron）  |
 | 消息渠道                   | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | 伴侣应用                   | macOS、iOS、Android                  | Python SDK                                   | —                                     | Web 控制台                     |
 | 实时画布 / 语音            | ✅（A2UI + TTS/STT）                 | —                                            | 语音转录                              | TTS（4 个提供商）              |
 | 大语言模型提供商           | 10+                                  | 8 原生 + 29 兼容                             | 13+                                   | **20+**                        |
-| 每用户工作空间             | ✅（基于文件）                       | —                                            | —                                     | ✅（PostgreSQL）               |
 | 加密密钥                   | —（仅环境变量）                      | ✅ ChaCha20-Poly1305                         | —（明文 JSON）                        | ✅ 数据库中 AES-256-GCM        |
 
 ## 架构
@@ -93,7 +86,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## 快速开始
 
-**前置条件：** Go 1.26+、PostgreSQL 18（含 pgvector）、Docker（可选）
 
 ### 从源码构建
 

@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw**는 LLM을 도구, 채널, 데이터에 연결하는 멀티 에이전트 AI 게이트웨이입니다 — 런타임 의존성 없이 단일 Go 바이너리로 배포됩니다. 20개 이상의 LLM 공급자에서 완전한 멀티 테넌트 격리와 함께 에이전트 팀과 에이전트 간 위임을 조율합니다.
 
-향상된 보안, 멀티 테넌트 PostgreSQL, 프로덕션 수준의 관측 가능성을 갖춘 [OpenClaw](https://github.com/openclaw/openclaw)의 Go 포트입니다.
 
 🌐 **Languages:**
 [🇺🇸 English](../README.md) ·
@@ -46,7 +43,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## 차별점
 
 - **에이전트 팀 & 오케스트레이션** — 공유 태스크 보드, 에이전트 간 위임(동기/비동기), 하이브리드 에이전트 디스커버리를 갖춘 팀
-- **멀티 테넌트 PostgreSQL** — 사용자별 워크스페이스, 사용자별 컨텍스트 파일, 암호화된 API 키(AES-256-GCM), 격리된 세션
 - **단일 바이너리** — 약 25MB 정적 Go 바이너리, Node.js 런타임 불필요, 1초 미만 시작, $5 VPS에서 실행 가능
 - **프로덕션 보안** — 5계층 권한 시스템(게이트웨이 인증 → 전역 도구 정책 → 에이전트별 → 채널별 → 소유자 전용)과 속도 제한, 프롬프트 인젝션 감지, SSRF 보호, 셸 차단 패턴, AES-256-GCM 암호화
 - **20개 이상의 LLM 공급자** — Anthropic(네이티브 HTTP+SSE, 프롬프트 캐싱), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, 그리고 모든 OpenAI 호환 엔드포인트
@@ -69,20 +65,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | 기능                       | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| 멀티 테넌트 (PostgreSQL)   | —                                    | —                                            | —                                     | ✅                             |
 | MCP 통합                   | — (ACP 사용)                         | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | 에이전트 팀                | —                                    | —                                            | —                                     | ✅ 태스크 보드 + 메일박스      |
 | 보안 강화                  | ✅ (SSRF, 경로 순회, 인젝션)         | ✅ (샌드박스, 속도 제한, 인젝션, 페어링)     | 기본 (워크스페이스 제한, exec 차단)   | ✅ 5계층 방어                  |
 | OTel 관측 가능성           | ✅ (옵트인 확장)                     | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (옵트인 빌드 태그)     |
 | 프롬프트 캐싱              | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI 호환     |
 | 지식 그래프                | —                                    | —                                            | —                                     | ✅ LLM 추출 + 순회             |
-| 스킬 시스템                | ✅ 임베딩/시맨틱                     | ✅ SKILL.md + TOML                           | ✅ 기본                               | ✅ BM25 + pgvector 하이브리드  |
 | 레인 기반 스케줄러         | ✅                                   | 제한된 동시성                                | —                                     | ✅ (main/subagent/team/cron)   |
 | 메시징 채널                | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | 동반 앱                    | macOS, iOS, Android                  | Python SDK                                   | —                                     | 웹 대시보드                    |
 | 라이브 캔버스 / 음성       | ✅ (A2UI + TTS/STT)                  | —                                            | 음성 전사                             | TTS (4개 공급자)               |
 | LLM 공급자                 | 10+                                  | 8 네이티브 + 29 호환                         | 13+                                   | **20+**                        |
-| 사용자별 워크스페이스      | ✅ (파일 기반)                       | —                                            | —                                     | ✅ (PostgreSQL)                |
 | 암호화된 시크릿            | — (환경 변수만)                      | ✅ ChaCha20-Poly1305                         | — (평문 JSON)                         | ✅ DB의 AES-256-GCM            |
 
 ## 아키텍처
@@ -93,7 +86,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## 빠른 시작
 
-**사전 요구사항:** Go 1.26+, pgvector가 포함된 PostgreSQL 18, Docker (선택 사항)
 
 ### 소스에서 빌드
 

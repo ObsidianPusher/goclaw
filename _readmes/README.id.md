@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** adalah gateway AI multi-agen yang menghubungkan LLM ke alat, saluran, dan data Anda — dideploy sebagai satu binary Go tanpa dependensi runtime. GoClaw mengorkestasi tim agen dan delegasi antar-agen ke lebih dari 20 penyedia LLM dengan isolasi multi-tenant penuh.
 
-Merupakan port Go dari [OpenClaw](https://github.com/openclaw/openclaw) dengan keamanan yang ditingkatkan, PostgreSQL multi-tenant, dan observabilitas kelas produksi.
 
 🌐 **Bahasa:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Merupakan port Go dari [OpenClaw](https://github.com/openclaw/openclaw) dengan k
 ## Apa yang Membuatnya Berbeda
 
 - **Tim Agen & Orkestrasi** — Tim dengan papan tugas bersama, delegasi antar-agen (sinkron/asinkron), dan penemuan agen hybrid
-- **PostgreSQL Multi-Tenant** — Ruang kerja per-pengguna, file konteks per-pengguna, kunci API terenkripsi (AES-256-GCM), sesi terisolasi
 - **Satu Binary** — Binary Go statis ~25 MB, tanpa runtime Node.js, startup <1 detik, berjalan di VPS $5
 - **Keamanan Produksi** — Sistem izin 5 lapisan (autentikasi gateway → kebijakan alat global → per-agen → per-saluran → hanya-pemilik) ditambah pembatasan laju, deteksi injeksi prompt, perlindungan SSRF, pola penolakan shell, dan enkripsi AES-256-GCM
 - **20+ Penyedia LLM** — Anthropic (HTTP+SSE native dengan prompt caching), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, dan endpoint kompatibel OpenAI lainnya
@@ -91,20 +87,17 @@ Merupakan port Go dari [OpenClaw](https://github.com/openclaw/openclaw) dengan k
 
 | Fitur                      | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | Integrasi MCP              | — (menggunakan ACP)                  | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Tim agen                   | —                                    | —                                            | —                                     | ✅ Papan tugas + kotak surat   |
 | Penguatan keamanan         | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing) | Dasar (workspace restrict, exec deny) | ✅ Pertahanan 5 lapisan        |
 | Observabilitas OTel        | ✅ (ekstensi opsional)               | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (build tag opsional)   |
 | Prompt caching             | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Graf pengetahuan           | —                                    | —                                            | —                                     | ✅ Ekstraksi LLM + traversal   |
-| Sistem skill               | ✅ Embeddings/semantik               | ✅ SKILL.md + TOML                           | ✅ Dasar                              | ✅ BM25 + pgvector hybrid      |
 | Penjadwal berbasis jalur   | ✅                                   | Konkurensi terbatas                          | —                                     | ✅ (main/subagent/team/cron)   |
 | Saluran pesan              | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Aplikasi pendamping        | macOS, iOS, Android                  | Python SDK                                   | —                                     | Dasbor Web                     |
 | Live Canvas / Suara        | ✅ (A2UI + TTS/STT)                  | —                                            | Transkripsi suara                     | TTS (4 penyedia)               |
 | Penyedia LLM               | 10+                                  | 8 native + 29 compat                         | 13+                                   | **20+**                        |
-| Ruang kerja per-pengguna   | ✅ (berbasis file)                   | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Rahasia terenkripsi        | — (hanya env vars)                   | ✅ ChaCha20-Poly1305                         | — (plaintext JSON)                    | ✅ AES-256-GCM di DB           |
 
 ## Arsitektur
@@ -115,7 +108,6 @@ Merupakan port Go dari [OpenClaw](https://github.com/openclaw/openclaw) dengan k
 
 ## Mulai Cepat
 
-**Prasyarat:** Go 1.26+, PostgreSQL 18 dengan pgvector, Docker (opsional)
 
 ### Dari Kode Sumber
 

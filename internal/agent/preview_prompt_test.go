@@ -110,7 +110,7 @@ func TestBuildPreviewPrompt_MCPToolDescs(t *testing.T) {
 		ToolLister: &mockToolLister{
 			tools: map[string]string{
 				"read_file":    "Read a file",
-				"mcp_pg_query": "Run PostgreSQL queries",
+				"mcp_pg_query": "Run SQLite queries",
 			},
 		},
 	})

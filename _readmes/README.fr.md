@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** est une passerelle IA multi-agents qui connecte les LLMs à vos outils, canaux et données — déployée comme un binaire Go unique sans dépendances d'exécution. Elle orchestre des équipes d'agents et la délégation inter-agents auprès de plus de 20 fournisseurs LLM avec une isolation multi-tenant complète.
 
-Un portage Go de [OpenClaw](https://github.com/openclaw/openclaw) avec une sécurité renforcée, PostgreSQL multi-tenant, et une observabilité de niveau production.
 
 🌐 **Langues :**
 [🇺🇸 English](../README.md) ·
@@ -46,7 +43,6 @@ Un portage Go de [OpenClaw](https://github.com/openclaw/openclaw) avec une sécu
 ## Ce qui le différencie
 
 - **Équipes d'agents et orchestration** — Équipes avec tableaux de tâches partagés, délégation inter-agents (sync/async), et découverte hybride d'agents
-- **PostgreSQL multi-tenant** — Espaces de travail par utilisateur, fichiers de contexte par utilisateur, clés API chiffrées (AES-256-GCM), sessions isolées
 - **Binaire unique** — Binaire Go statique de ~25 Mo, sans runtime Node.js, démarrage en <1 s, fonctionne sur un VPS à 5 $
 - **Sécurité de niveau production** — Système de permissions à 5 couches (auth passerelle → politique d'outils globale → par agent → par canal → propriétaire uniquement) plus limitation de débit, détection d'injection de prompt, protection SSRF, motifs de refus shell, et chiffrement AES-256-GCM
 - **Plus de 20 fournisseurs LLM** — Anthropic (HTTP+SSE natif avec mise en cache des prompts), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, et tout endpoint compatible OpenAI
@@ -69,20 +65,17 @@ Un portage Go de [OpenClaw](https://github.com/openclaw/openclaw) avec une sécu
 
 | Fonctionnalité                    | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)  | —                                    | —                                            | —                                     | ✅                             |
 | Intégration MCP            | — (utilise ACP)                         | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Équipes d'agents                | —                                    | —                                            | —                                     | ✅ Tableau de tâches + boîte aux lettres        |
 | Renforcement de la sécurité         | ✅ (SSRF, traversée de chemin, injection) | ✅ (sandbox, limite de débit, injection, appairage) | Basique (restriction d'espace de travail, refus exec) | ✅ Défense à 5 couches             |
 | Observabilité OTel         | ✅ (extension opt-in)                | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (balise de build opt-in)     |
 | Mise en cache des prompts             | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | Graphe de connaissances            | —                                    | —                                            | —                                     | ✅ Extraction LLM + traversal  |
-| Système de compétences               | ✅ Embeddings/sémantique               | ✅ SKILL.md + TOML                           | ✅ Basique                              | ✅ BM25 + pgvector hybride      |
 | Planificateur par voie       | ✅                                   | Concurrence bornée                          | —                                     | ✅ (main/subagent/team/cron)   |
 | Canaux de messagerie         | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Applications compagnons             | macOS, iOS, Android                  | SDK Python                                   | —                                     | Tableau de bord web                  |
 | Canvas en direct / Voix        | ✅ (A2UI + TTS/STT)                  | —                                            | Transcription vocale                   | TTS (4 fournisseurs)              |
 | Fournisseurs LLM              | 10+                                  | 8 natifs + 29 compat                         | 13+                                   | **20+**                        |
-| Espaces de travail par utilisateur        | ✅ (basé sur fichiers)                      | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Secrets chiffrés          | — (variables d'env uniquement)                    | ✅ ChaCha20-Poly1305                         | — (JSON en clair)                    | ✅ AES-256-GCM en base de données           |
 
 ## Architecture
@@ -93,7 +86,6 @@ Un portage Go de [OpenClaw](https://github.com/openclaw/openclaw) avec une sécu
 
 ## Démarrage rapide
 
-**Prérequis :** Go 1.26+, PostgreSQL 18 avec pgvector, Docker (optionnel)
 
 ### Depuis les sources
 

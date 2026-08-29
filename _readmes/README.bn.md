@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** হলো একটি মাল্টি-এজেন্ট AI গেটওয়ে যা LLM-কে আপনার টুলস, চ্যানেল এবং ডেটার সাথে সংযুক্ত করে — একটি একক Go বাইনারি হিসেবে স্থাপন করা হয়, কোনো রানটাইম নির্ভরতা ছাড়াই। এটি ২০+ LLM প্রদানকারীর মাধ্যমে সম্পূর্ণ মাল্টি-টেন্যান্ট আইসোলেশন সহ এজেন্ট টিম এবং ইন্টার-এজেন্ট ডেলিগেশন পরিচালনা করে।
 
-[OpenClaw](https://github.com/openclaw/openclaw)-এর একটি Go পোর্ট, উন্নত নিরাপত্তা, মাল্টি-টেন্যান্ট PostgreSQL এবং প্রোডাকশন-গ্রেড পর্যবেক্ষণযোগ্যতা সহ।
 
 🌐 **Languages:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## যা এটিকে আলাদা করে
 
 - **এজেন্ট টিম ও অর্কেস্ট্রেশন** — শেয়ারড টাস্ক বোর্ড, ইন্টার-এজেন্ট ডেলিগেশন (সিঙ্ক/অ্যাসিঙ্ক), এবং হাইব্রিড এজেন্ট ডিসকভারি সহ টিম
-- **মাল্টি-টেন্যান্ট PostgreSQL** — প্রতি-ব্যবহারকারী ওয়ার্কস্পেস, প্রতি-ব্যবহারকারী কনটেক্সট ফাইল, এনক্রিপ্টেড API কী (AES-256-GCM), বিচ্ছিন্ন সেশন
 - **একক বাইনারি** — ~২৫ MB স্ট্যাটিক Go বাইনারি, কোনো Node.js রানটাইম নেই, <১ সেকেন্ড স্টার্টআপ, $৫-এর VPS-এও চলে
 - **প্রোডাকশন নিরাপত্তা** — ৫-স্তরের অনুমতি ব্যবস্থা (gateway auth → গ্লোবাল টুল পলিসি → প্রতি-এজেন্ট → প্রতি-চ্যানেল → মালিক-কেবল) এবং রেট লিমিটিং, প্রম্পট ইনজেকশন ডিটেকশন, SSRF সুরক্ষা, শেল ডিনাই প্যাটার্ন, এবং AES-256-GCM এনক্রিপশন
 - **২০+ LLM প্রদানকারী** — Anthropic (নেটিভ HTTP+SSE প্রম্পট ক্যাশিং সহ), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, এবং যেকোনো OpenAI-কম্প্যাটিবল এন্ডপয়েন্ট
@@ -91,20 +87,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | ফিচার                      | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| মাল্টি-টেন্যান্ট (PostgreSQL) | —                                    | —                                            | —                                     | ✅                             |
 | MCP ইন্টিগ্রেশন            | — (ACP ব্যবহার করে)                 | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | এজেন্ট টিম                 | —                                    | —                                            | —                                     | ✅ টাস্ক বোর্ড + মেলবক্স      |
 | নিরাপত্তা হার্ডেনিং        | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing) | বেসিক (workspace restrict, exec deny) | ✅ ৫-স্তরের প্রতিরক্ষা         |
 | OTel পর্যবেক্ষণযোগ্যতা    | ✅ (opt-in extension)                | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (opt-in build tag)     |
 | প্রম্পট ক্যাশিং            | —                                    | —                                            | —                                     | ✅ Anthropic + OpenAI-compat   |
 | নলেজ গ্রাফ                 | —                                    | —                                            | —                                     | ✅ LLM এক্সট্রাকশন + ট্র্যাভার্সাল |
-| স্কিল সিস্টেম              | ✅ Embeddings/semantic               | ✅ SKILL.md + TOML                           | ✅ বেসিক                              | ✅ BM25 + pgvector হাইব্রিড    |
 | লেন-ভিত্তিক শিডিউলার      | ✅                                   | বাউন্ডেড কনকারেন্সি                          | —                                     | ✅ (main/subagent/team/cron)   |
 | মেসেজিং চ্যানেল            | ৩৭+                                  | ১৫+                                          | ১০+                                   | ৭+                             |
 | কম্প্যানিয়ন অ্যাপ         | macOS, iOS, Android                  | Python SDK                                   | —                                     | ওয়েব ড্যাশবোর্ড               |
 | লাইভ ক্যানভাস / ভয়েস      | ✅ (A2UI + TTS/STT)                  | —                                            | ভয়েস ট্রান্সক্রিপশন                   | TTS (৪ প্রদানকারী)             |
 | LLM প্রদানকারী             | ১০+                                  | ৮ নেটিভ + ২৯ কম্প্যাট                        | ১৩+                                   | **২০+**                        |
-| প্রতি-ব্যবহারকারী ওয়ার্কস্পেস | ✅ (ফাইল-ভিত্তিক)                  | —                                            | —                                     | ✅ (PostgreSQL)                |
 | এনক্রিপ্টেড সিক্রেট        | — (শুধুমাত্র env vars)               | ✅ ChaCha20-Poly1305                         | — (plaintext JSON)                    | ✅ AES-256-GCM in DB           |
 
 ## আর্কিটেকচার
@@ -115,7 +108,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## দ্রুত শুরু
 
-**পূর্বশর্ত:** Go 1.26+, pgvector সহ PostgreSQL 18, Docker (ঐচ্ছিক)
 
 ### সোর্স থেকে
 

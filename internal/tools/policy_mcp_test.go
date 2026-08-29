@@ -6,20 +6,20 @@ func TestRegistry_RegisterToolGroup(t *testing.T) {
 	reg := NewRegistry()
 
 	// Register a new MCP group
-	reg.RegisterToolGroup("mcp:postgres", []string{"mcp_pg__query", "mcp_pg__list_tables"})
+	reg.RegisterToolGroup("mcp:sqlite", []string{"mcp_pg__query", "mcp_pg__list_tables"})
 
-	members, ok := reg.GetToolGroup("mcp:postgres")
+	members, ok := reg.GetToolGroup("mcp:sqlite")
 	if !ok {
-		t.Fatal("expected mcp:postgres group to exist")
+		t.Fatal("expected mcp:sqlite group to exist")
 	}
 	if len(members) != 2 {
 		t.Errorf("expected 2 members, got %d", len(members))
 	}
 
 	// Unregister
-	reg.UnregisterToolGroup("mcp:postgres")
-	if _, ok := reg.GetToolGroup("mcp:postgres"); ok {
-		t.Error("expected mcp:postgres group to be removed")
+	reg.UnregisterToolGroup("mcp:sqlite")
+	if _, ok := reg.GetToolGroup("mcp:sqlite"); ok {
+		t.Error("expected mcp:sqlite group to be removed")
 	}
 }
 

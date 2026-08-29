@@ -15,7 +15,7 @@ import (
 // onto the tool registry after setupToolRegistry() and setupSkillsSystem() have run.
 // Returns the hasMemory flag.
 func wireExtraTools(
-	pgStores *store.Stores,
+	stores *store.Stores,
 	toolsReg *tools.Registry,
 	msgBus *bus.MessageBus,
 	workspace string,
@@ -24,7 +24,7 @@ func wireExtraTools(
 	agentCfg config.AgentDefaults,
 ) (hasMemory bool) {
 	// web_search: tenant-scoped resolve requires stores + msgBus — register here.
-	toolsReg.Register(tools.NewWebSearchTool(pgStores.ConfigSecrets, msgBus))
+	toolsReg.Register(tools.NewWebSearchTool(stores.ConfigSecrets, msgBus))
 	slog.Info("web_search tool registered (tenant-scoped resolve)")
 
 	// DateTime tool (precise time for memory timestamps, etc.)
@@ -54,8 +54,8 @@ func wireExtraTools(
 	if homeDir != "" {
 		skillsAllowPaths = append(skillsAllowPaths, filepath.Join(homeDir, ".agents", "skills"))
 	}
-	if pgStores.Skills != nil {
-		skillsAllowPaths = append(skillsAllowPaths, pgStores.Skills.Dirs()...)
+	if stores.Skills != nil {
+		skillsAllowPaths = append(skillsAllowPaths, stores.Skills.Dirs()...)
 	}
 	// Expand user-configured allowed paths (for cross-drive access on Windows).
 	// These paths are validated per-request in resolvePath for tenant isolation.
@@ -76,7 +76,7 @@ func wireExtraTools(
 	hasMemory = true
 
 	// Wire SessionStoreAware + BusAware on session tools
-	bindSessionAndBusTools(toolsReg, []string{"sessions_list", "session_status", "sessions_history", "sessions_send"}, pgStores.Sessions, msgBus)
+	bindSessionAndBusTools(toolsReg, []string{"sessions_list", "session_status", "sessions_history", "sessions_send"}, stores.Sessions, msgBus)
 	bindSessionAndBusTools(toolsReg, []string{"message"}, nil, msgBus)
 
 	// Remove disallowed modules from the runtime surface.

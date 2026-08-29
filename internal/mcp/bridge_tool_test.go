@@ -245,8 +245,8 @@ func TestEnsureMCPPrefix(t *testing.T) {
 	}{
 		{"empty prefix", "", "vnstock", "mcp_vnstock"},
 		{"empty prefix hyphenated server", "", "my-server", "mcp_my_server"},
-		{"non-mcp prefix", "pg", "postgres", "mcp_pg"},
-		{"already mcp_ prefix", "mcp_pg", "postgres", "mcp_pg"},
+		{"non-mcp prefix", "pg", "sqlite", "mcp_pg"},
+		{"already mcp_ prefix", "mcp_pg", "sqlite", "mcp_pg"},
 		{"mcp prefix without underscore", "mcp", "x", "mcp_mcp"},
 		{"custom prefix with underscores", "vnstock", "vnstock", "mcp_vnstock"},
 	}

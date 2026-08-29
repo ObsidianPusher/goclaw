@@ -8,7 +8,7 @@ import (
 )
 
 // NewSQLiteStores creates all stores backed by SQLite.
-// Mirrors pg.NewPGStores() — returns the same *store.Stores struct.
+// Creates the complete SQLite-backed store set — returns the same *store.Stores struct.
 func NewSQLiteStores(cfg store.StoreConfig) (*store.Stores, error) {
 	db, err := OpenDB(cfg.SQLitePath)
 	if err != nil {

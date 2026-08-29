@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** هو بوابة ذكاء اصطناعي متعددة الوكلاء تربط نماذج اللغة الكبيرة بأدواتك وقنواتك وبياناتك — يُنشر كملف Go ثنائي واحد بدون أي تبعيات وقت تشغيل. يُنسّق فرق الوكلاء والتفويض بين الوكلاء عبر أكثر من 20 مزوّد نماذج لغوية مع عزل كامل لمتعددي المستأجرين.
 
-منفذ Go من [OpenClaw](https://github.com/openclaw/openclaw) مع أمان محسّن، وPostgreSQL متعدد المستأجرين، وإمكانية رصد وإنتاجية متميزة.
 
 🌐 **اللغات:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## ما الذي يميّزه
 
 - **فرق الوكلاء والتنسيق** — فرق ذات لوحات مهام مشتركة، وتفويض بين الوكلاء (متزامن/غير متزامن)، واكتشاف هجين للوكلاء
-- **PostgreSQL متعدد المستأجرين** — مساحات عمل لكل مستخدم، وملفات سياق لكل مستخدم، ومفاتيح API مشفّرة (AES-256-GCM)، وجلسات معزولة
 - **ملف ثنائي واحد** — ملف Go ثابت بحجم ~25 ميغابايت، بدون Node.js، بدء تشغيل أقل من ثانية، يعمل على خادم VPS بـ5 دولارات
 - **أمان للإنتاج** — نظام أذونات من 5 طبقات (مصادقة البوابة ← سياسة الأداة العالمية ← لكل وكيل ← لكل قناة ← للمالك فقط) بالإضافة إلى تحديد المعدل، وكشف حقن البرومبت، وحماية SSRF، وأنماط رفض Shell، وتشفير AES-256-GCM
 - **أكثر من 20 مزوّد نماذج لغوية** — Anthropic (HTTP+SSE أصلي مع تخزين مؤقت للبرومبت)، OpenAI، OpenRouter، Groq، DeepSeek، Gemini، Mistral، xAI، MiniMax، Cohere، Perplexity، DashScope، Bailian، Zai، Ollama، Ollama Cloud، Claude CLI، Codex، ACP، وأي نقطة نهاية متوافقة مع OpenAI
@@ -91,20 +87,17 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 | الميزة                     | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | -------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| متعدد المستأجرين (PostgreSQL) | —                                 | —                                            | —                                     | ✅                             |
 | تكامل MCP                  | — (يستخدم ACP)                       | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | فرق الوكلاء                | —                                    | —                                            | —                                     | ✅ لوحة مهام + صندوق بريد      |
 | تصليب الأمان               | ✅ (SSRF، اجتياز المسار، الحقن)      | ✅ (صندوق حماية، تحديد المعدل، الحقن، الإقران) | أساسي (تقييد مساحة العمل، رفض التنفيذ) | ✅ دفاع من 5 طبقات             |
 | إمكانية الرصد OTel         | ✅ (امتداد اختياري)                  | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (علامة بناء اختيارية)  |
 | التخزين المؤقت للبرومبت    | —                                    | —                                            | —                                     | ✅ Anthropic + متوافق OpenAI   |
 | الرسم البياني للمعرفة      | —                                    | —                                            | —                                     | ✅ استخراج نموذج اللغة + اجتياز |
-| نظام المهارات              | ✅ تضمينات/دلالية                    | ✅ SKILL.md + TOML                           | ✅ أساسي                              | ✅ BM25 + pgvector هجين        |
 | جدولة قائمة على المسارات  | ✅                                   | تزامن محدود                                  | —                                     | ✅ (رئيسي/وكيل فرعي/فريق/كرون) |
 | قنوات المراسلة             | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | التطبيقات المرافقة         | macOS، iOS، Android                  | Python SDK                                   | —                                     | لوحة تحكم ويب                  |
 | Canvas الحي / الصوت        | ✅ (A2UI + TTS/STT)                  | —                                            | نسخ صوتي                              | TTS (4 مزودين)                 |
 | مزودو نماذج اللغة الكبيرة  | 10+                                  | 8 أصلي + 29 متوافق                          | 13+                                   | **20+**                        |
-| مساحات عمل لكل مستخدم      | ✅ (قائمة على الملفات)               | —                                            | —                                     | ✅ (PostgreSQL)                |
 | الأسرار المشفّرة           | — (متغيرات البيئة فقط)               | ✅ ChaCha20-Poly1305                         | — (JSON نص عادي)                      | ✅ AES-256-GCM في قاعدة البيانات |
 
 ## المعمارية
@@ -115,7 +108,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 ## البدء السريع
 
-**المتطلبات الأساسية:** Go 1.26+، PostgreSQL 18 مع pgvector، Docker (اختياري)
 
 ### من المصدر
 

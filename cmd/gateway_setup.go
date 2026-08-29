@@ -383,13 +383,15 @@ func wireTracingAndCron(
 // seedSystemConfigs ensures system_configs has all expected keys for all tenants.
 // Inserts missing keys from config.json without overwriting existing values.
 func seedSystemConfigs(sc store.SystemConfigStore, ts store.TenantStore, cfg *config.Config) {
-	syncSystemConfigs(sc, ts, cfg, true) // onlyMissing=true
+	// Database-backed settings are authoritative. Config files must not seed or
+	// overwrite them; only built-in defaults fill missing database keys.
+	syncSystemConfigs(sc, ts, config.Default(), true) // onlyMissing=true
 }
 
 // loadBootstrapFiles loads bootstrap files for the default agent's system prompt from DB.
 // Seeds if empty; falls back to filesystem as last resort.
 func loadBootstrapFiles(
-	pgStores *store.Stores,
+	stores *store.Stores,
 	workspace string,
 	agentCfg config.AgentDefaults,
 ) []bootstrap.ContextFile {
@@ -397,20 +399,20 @@ func loadBootstrapFiles(
 	// Seeds if empty; falls back to filesystem as last resort.
 	var contextFiles []bootstrap.ContextFile
 
-	if pgStores.Agents != nil {
+	if stores.Agents != nil {
 		bgCtx := context.Background()
-		defaultAgent, agErr := pgStores.Agents.GetByKey(bgCtx, "default")
+		defaultAgent, agErr := stores.Agents.GetByKey(bgCtx, "default")
 		if agErr == nil {
-			dbFiles := bootstrap.LoadFromStore(bgCtx, pgStores.Agents, defaultAgent.ID)
+			dbFiles := bootstrap.LoadFromStore(bgCtx, stores.Agents, defaultAgent.ID)
 			if len(dbFiles) > 0 {
 				contextFiles = dbFiles
 				slog.Info("bootstrap loaded from store", "count", len(dbFiles))
 			} else {
 				// DB empty → seed templates, then load
-				if _, seedErr := bootstrap.SeedToStore(bgCtx, pgStores.Agents, defaultAgent.ID, defaultAgent.AgentType); seedErr != nil {
+				if _, seedErr := bootstrap.SeedToStore(bgCtx, stores.Agents, defaultAgent.ID, defaultAgent.AgentType); seedErr != nil {
 					slog.Warn("failed to seed bootstrap to store", "error", seedErr)
 				} else {
-					contextFiles = bootstrap.LoadFromStore(bgCtx, pgStores.Agents, defaultAgent.ID)
+					contextFiles = bootstrap.LoadFromStore(bgCtx, stores.Agents, defaultAgent.ID)
 					slog.Info("bootstrap seeded and loaded from store", "count", len(contextFiles))
 				}
 			}
@@ -452,7 +454,7 @@ func setupSkillsSystem(
 	cfg *config.Config,
 	workspace string,
 	dataDir string,
-	pgStores *store.Stores,
+	stores *store.Stores,
 	toolsReg *tools.Registry,
 	providerRegistry *providers.Registry,
 	msgBus *bus.MessageBus,
@@ -471,8 +473,8 @@ func setupSkillsSystem(
 
 	// Wire skills-store directory into filesystem loader so agents
 	// can discover uploaded skills in their system prompt and BM25 search index.
-	if pgStores.Skills != nil {
-		storeDirs := pgStores.Skills.Dirs()
+	if stores.Skills != nil {
+		storeDirs := stores.Skills.Dirs()
 		if len(storeDirs) > 0 {
 			skillsLoader.SetManagedDir(storeDirs[0])
 			slog.Info("skills-store directory wired into loader", "dir", storeDirs[0])
@@ -483,7 +485,7 @@ func setupSkillsSystem(
 				bundledSkillsDir = ""
 			}
 			if bundledSkillsDir != "" {
-				if seederStore, ok := pgStores.Skills.(skills.SystemSkillStore); ok {
+				if seederStore, ok := stores.Skills.(skills.SystemSkillStore); ok {
 					seeder := skills.NewSeeder(bundledSkillsDir, storeDirs[0], seederStore)
 					seeded, skipped, seededSkills, err := seeder.Seed(context.Background())
 					if err != nil {
@@ -505,9 +507,9 @@ func setupSkillsSystem(
 
 	// Publish skill tool — lets agents install shared skills into the database.
 	// Available in all editions so chat sessions can promote reusable skills.
-	if pgStores.Skills != nil {
-		if manageStore, ok := pgStores.Skills.(store.SkillManageStore); ok {
-			storeDirs := pgStores.Skills.Dirs()
+	if stores.Skills != nil {
+		if manageStore, ok := stores.Skills.(store.SkillManageStore); ok {
+			storeDirs := stores.Skills.Dirs()
 			if len(storeDirs) > 0 {
 				toolsReg.Register(tools.NewPublishSkillTool(manageStore, storeDirs[0], dataDir, skillsLoader))
 				slog.Info("publish_skill tool registered")
@@ -520,8 +522,8 @@ func setupSkillsSystem(
 	}
 
 	// Wire per-agent access filtering for skill search.
-	if pgStores.Skills != nil {
-		if sas, ok := pgStores.Skills.(store.SkillAccessStore); ok {
+	if stores.Skills != nil {
+		if sas, ok := stores.Skills.(store.SkillAccessStore); ok {
 			skillSearchTool.SetSkillAccessStore(sas)
 		}
 	}

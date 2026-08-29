@@ -7,7 +7,7 @@ import (
 
 // DiscoverTenantTables is a no-op in the SQLite-only edition.
 // The tenant backup registry remains for compatibility, but there is no
-// schema discovery path to validate against a PostgreSQL catalog anymore.
+// schema discovery path to validate against a SQLite catalog anymore.
 func DiscoverTenantTables(_ context.Context, _ *sql.DB) (map[string]bool, error) {
 	return nil, nil
 }

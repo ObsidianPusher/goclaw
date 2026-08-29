@@ -3,6 +3,7 @@ package methods
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"github.com/titanous/json5"
@@ -18,21 +19,21 @@ import (
 // ConfigMethods handles config.get, config.apply, config.patch, config.schema.
 // Matching TS src/gateway/server-methods/config.ts.
 type ConfigMethods struct {
-	cfg          *config.Config
-	cfgPath      string
-	secretsStore store.ConfigSecretsStore
-	syncFn       func(ctx context.Context, cfg *config.Config) // nil-safe; syncs non-secret settings to system_configs
-	eventBus     bus.EventPublisher       // nil-safe; broadcasts config change events
+	cfg                *config.Config
+	cfgPath            string
+	secretsStore       store.ConfigSecretsStore
+	systemConfigLoader func(context.Context) (map[string]string, error)
+	eventBus           bus.EventPublisher // nil-safe; broadcasts config change events
 }
 
 func NewConfigMethods(cfg *config.Config, cfgPath string, secretsStore store.ConfigSecretsStore, eventBus bus.EventPublisher) *ConfigMethods {
 	return &ConfigMethods{cfg: cfg, cfgPath: cfgPath, secretsStore: secretsStore, eventBus: eventBus}
 }
 
-// SetSystemConfigSync sets a callback to sync config to system_configs after save.
-// The callback receives the final resolved config (with secrets + env applied).
-func (m *ConfigMethods) SetSystemConfigSync(fn func(ctx context.Context, cfg *config.Config)) {
-	m.syncFn = fn
+// SetSystemConfigLoader sets the authoritative database loader for settings
+// exposed through System Settings.
+func (m *ConfigMethods) SetSystemConfigLoader(fn func(context.Context) (map[string]string, error)) {
+	m.systemConfigLoader = fn
 }
 
 func (m *ConfigMethods) Register(router *gateway.MethodRouter) {
@@ -127,6 +128,10 @@ func (m *ConfigMethods) handleApply(ctx context.Context, client *gateway.Client,
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, newCfg)
 	newCfg.StripSecrets()
+	if err := m.ensureSystemConfigOverlayAvailable(ctx); err != nil {
+		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgInternalError, err.Error())))
+		return
+	}
 
 	// Save to disk
 	if err := config.Save(m.cfgPath, newCfg); err != nil {
@@ -142,7 +147,10 @@ func (m *ConfigMethods) handleApply(ctx context.Context, client *gateway.Client,
 		}
 	}
 	m.cfg.ApplyEnvOverrides()
-	m.syncToSystemConfigs(ctx)
+	if err := m.reloadSystemConfigOverlay(ctx); err != nil {
+		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgInternalError, err.Error())))
+		return
+	}
 	m.broadcastChanged()
 	emitAudit(m.eventBus, client, "config.applied", "config", "gateway")
 
@@ -201,6 +209,10 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, merged)
 	merged.StripSecrets()
+	if err := m.ensureSystemConfigOverlayAvailable(ctx); err != nil {
+		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgInternalError, err.Error())))
+		return
+	}
 
 	// Save to disk
 	if err := config.Save(m.cfgPath, merged); err != nil {
@@ -216,7 +228,10 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 		}
 	}
 	m.cfg.ApplyEnvOverrides()
-	m.syncToSystemConfigs(ctx)
+	if err := m.reloadSystemConfigOverlay(ctx); err != nil {
+		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInternal, i18n.T(locale, i18n.MsgInternalError, err.Error())))
+		return
+	}
 	m.broadcastChanged()
 	emitAudit(m.eventBus, client, "config.patched", "config", "gateway")
 
@@ -229,11 +244,27 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 	}))
 }
 
-// syncToSystemConfigs syncs the resolved config to system_configs table for the given tenant.
-func (m *ConfigMethods) syncToSystemConfigs(ctx context.Context) {
-	if m.syncFn != nil {
-		m.syncFn(ctx, m.cfg)
+func (m *ConfigMethods) ensureSystemConfigOverlayAvailable(ctx context.Context) error {
+	if m.systemConfigLoader == nil {
+		return nil
 	}
+	_, err := m.systemConfigLoader(ctx)
+	if err != nil {
+		return fmt.Errorf("load system configs: %w", err)
+	}
+	return nil
+}
+
+func (m *ConfigMethods) reloadSystemConfigOverlay(ctx context.Context) error {
+	if m.systemConfigLoader == nil {
+		return nil
+	}
+	configs, err := m.systemConfigLoader(ctx)
+	if err != nil {
+		return fmt.Errorf("load system configs: %w", err)
+	}
+	m.cfg.ApplySystemConfigs(configs)
+	return nil
 }
 
 // broadcastChanged notifies subscribers that config has been updated.

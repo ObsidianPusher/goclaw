@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ interface Props {
   onCancel: () => void;
 }
 
-function resolveInitial(raw: Record<string, unknown>): SttSettings {
+export function resolveInitial(raw: Record<string, unknown>): SttSettings {
   const el = (raw.elevenlabs as Record<string, unknown>) ?? {};
   const px = (raw.proxy as Record<string, unknown>) ?? {};
   return {
@@ -72,6 +72,18 @@ export function SttProviderForm({ initialSettings, onSave, onCancel }: Props) {
   const [whatsappEnabled, setWhatsappEnabled] = useState(init.whatsapp_enabled);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const next = resolveInitial(initialSettings);
+    setProviders(next.providers);
+    setElApiKey(next.elevenlabs.api_key);
+    setElLang(next.elevenlabs.default_language);
+    setProxyUrl(next.proxy.url);
+    setProxyApiKey(next.proxy.api_key);
+    setProxyTenantId(next.proxy.tenant_id);
+    setWhatsappEnabled(next.whatsapp_enabled);
+    setError("");
+  }, [initialSettings]);
 
   const toggleProvider = (name: SttProviderName) => {
     setProviders((prev) =>

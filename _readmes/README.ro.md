@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** este un gateway AI multi-agent care conectează LLM-uri la instrumentele, canalele și datele tale — implementat ca un singur binar Go fără dependențe de rulare. Orchestrează echipe de agenți și delegare inter-agent prin 20+ furnizori LLM cu izolare completă multi-tenant.
 
-Un port Go al [OpenClaw](https://github.com/openclaw/openclaw) cu securitate îmbunătățită, PostgreSQL multi-tenant și observabilitate la nivel de producție.
 
 🌐 **Limbi:**
 [🇺🇸 English](../README.md) ·
@@ -68,7 +65,6 @@ Un port Go al [OpenClaw](https://github.com/openclaw/openclaw) cu securitate îm
 ## Ce Îl Diferențiază
 
 - **Echipe de Agenți și Orchestrare** — Echipe cu panouri de sarcini partajate, delegare inter-agent (sincron/asincron) și descoperire hibridă a agenților
-- **PostgreSQL Multi-Tenant** — Spații de lucru per utilizator, fișiere de context per utilizator, chei API criptate (AES-256-GCM), sesiuni izolate
 - **Binar Unic** — Binar Go static de ~25 MB, fără Node.js runtime, pornire în <1s, rulează pe un VPS de $5
 - **Securitate la Nivel de Producție** — Sistem de permisiuni în 5 straturi (autentificare gateway → politică globală instrumente → per-agent → per-canal → doar proprietar), plus limitare rată, detectare injecție prompturi, protecție SSRF, tipare de refuzare comenzi shell și criptare AES-256-GCM
 - **20+ Furnizori LLM** — Anthropic (HTTP+SSE nativ cu cache prompturi), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP și orice endpoint compatibil OpenAI
@@ -91,20 +87,17 @@ Un port Go al [OpenClaw](https://github.com/openclaw/openclaw) cu securitate îm
 
 | Funcționalitate               | OpenClaw                             | ZeroClaw                                     | PicoClaw                              | **GoClaw**                     |
 | ----------------------------- | ------------------------------------ | -------------------------------------------- | ------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)     | —                                    | —                                            | —                                     | ✅                             |
 | Integrare MCP                 | — (folosește ACP)                    | —                                            | —                                     | ✅ (stdio/SSE/streamable-http) |
 | Echipe de agenți              | —                                    | —                                            | —                                     | ✅ Panou sarcini + cutie poștală |
 | Întărire securitate           | ✅ (SSRF, traversare cale, injecție) | ✅ (sandbox, limitare rată, injecție, asociere) | De bază (restricție spațiu lucru, refuz exec) | ✅ Apărare în 5 straturi |
 | Observabilitate OTel          | ✅ (extensie opțională)              | ✅ (Prometheus + OTLP)                       | —                                     | ✅ OTLP (etichetă build opțională) |
 | Cache prompturi               | —                                    | —                                            | —                                     | ✅ Anthropic + compat OpenAI   |
 | Graf de cunoaștere            | —                                    | —                                            | —                                     | ✅ Extragere LLM + traversare  |
-| Sistem skill-uri              | ✅ Embeddings/semantic               | ✅ SKILL.md + TOML                           | ✅ De bază                            | ✅ BM25 + hibrid pgvector      |
 | Programator bazat pe benzi    | ✅                                   | Concurență limitată                          | —                                     | ✅ (main/subagent/team/cron)   |
 | Canale de mesagerie           | 37+                                  | 15+                                          | 10+                                   | 7+                             |
 | Aplicații companion           | macOS, iOS, Android                  | Python SDK                                   | —                                     | Tablou de bord web             |
 | Canvas Live / Voce            | ✅ (A2UI + TTS/STT)                  | —                                            | Transcriere voce                      | TTS (4 furnizori)              |
 | Furnizori LLM                 | 10+                                  | 8 nativi + 29 compat                         | 13+                                   | **20+**                        |
-| Spații de lucru per utilizator | ✅ (bazat pe fișiere)               | —                                            | —                                     | ✅ (PostgreSQL)                |
 | Secrete criptate              | — (doar variabile env)               | ✅ ChaCha20-Poly1305                         | — (JSON text simplu)                  | ✅ AES-256-GCM în BD           |
 
 ## Arhitectură
@@ -115,7 +108,6 @@ Un port Go al [OpenClaw](https://github.com/openclaw/openclaw) cu securitate îm
 
 ## Pornire Rapidă
 
-**Condiții prealabile:** Go 1.26+, PostgreSQL 18 cu pgvector, Docker (opțional)
 
 ### Din Sursă
 

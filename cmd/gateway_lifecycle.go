@@ -74,10 +74,10 @@ func (d *gatewayDeps) runLifecycle(
 		if !ok {
 			return
 		}
-		if d.pgStores.ConfigSecrets != nil {
+		if d.stores.ConfigSecrets != nil {
 			// Use master tenant context to load global TTS secrets
 			masterCtx := store.WithTenantID(context.Background(), store.MasterTenantID)
-			if secrets, err := d.pgStores.ConfigSecrets.GetAll(masterCtx); err == nil && len(secrets) > 0 {
+			if secrets, err := d.stores.ConfigSecrets.GetAll(masterCtx); err == nil && len(secrets) > 0 {
 				updatedCfg.ApplyDBSecrets(secrets)
 			}
 		}
@@ -111,12 +111,12 @@ func (d *gatewayDeps) runLifecycle(
 
 	// Contact collector: auto-collect user info from channels with in-memory dedup cache.
 	var contactCollector *store.ContactCollector
-	if d.pgStores.Contacts != nil {
-		contactCollector = store.NewContactCollector(d.pgStores.Contacts, cache.NewInMemoryCache[bool]())
+	if d.stores.Contacts != nil {
+		contactCollector = store.NewContactCollector(d.stores.Contacts, cache.NewInMemoryCache[bool]())
 		d.channelMgr.SetContactCollector(contactCollector)
 	}
 
-	go consumeInboundMessages(ctx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, deps.quotaChecker, d.pgStores.Sessions, d.pgStores.Agents, contactCollector, nil, deps.subagentMgr)
+	go consumeInboundMessages(ctx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, deps.quotaChecker, d.stores.Sessions, d.stores.Agents, contactCollector, nil, deps.subagentMgr)
 
 	go func() {
 		sig := <-deps.sigCh

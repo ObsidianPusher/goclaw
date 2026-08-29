@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/oauth"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
@@ -107,7 +108,7 @@ func jsonToStringMap(data json.RawMessage) map[string]string {
 // gatewayAddr is used to inject GoClaw MCP bridge for Claude CLI providers.
 // mcpStore is optional; when provided, per-agent MCP servers are injected into CLI config.
 // cfg provides fallback api_base values from config/env when DB providers have none set.
-func registerProvidersFromDB(registry *providers.Registry, provStore store.ProviderStore, _ store.ConfigSecretsStore, _, _ string, _ store.MCPServerStore, cfg *config.Config, modelReg providers.ModelRegistry) {
+func registerProvidersFromDB(registry *providers.Registry, provStore store.ProviderStore, secretStore store.ConfigSecretsStore, gatewayAddr, gatewayToken string, mcpStore store.MCPServerStore, cfg *config.Config, modelReg providers.ModelRegistry) {
 	dbProviders, err := provStore.ListAllProviders(context.Background())
 	if err != nil {
 		slog.Warn("failed to load providers from DB", "error", err)
@@ -117,10 +118,56 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 		if !p.Enabled {
 			continue
 		}
-		if p.ProviderType != store.ProviderAnthropicNative &&
-			p.ProviderType != store.ProviderOpenAICompat &&
-			p.ProviderType != store.ProviderDeepSeek {
+		if !store.ValidProviderTypes[p.ProviderType] {
 			slog.Info("skipped unsupported provider from DB", "name", p.Name, "type", p.ProviderType)
+			continue
+		}
+		if p.ProviderType == store.ProviderACP {
+			registerACPFromDB(registry, p)
+			continue
+		}
+		if p.ProviderType == store.ProviderClaudeCLI {
+			cliPath := p.APIBase
+			if cliPath == "" {
+				cliPath = "claude"
+			}
+			if cliPath != "claude" && !filepath.IsAbs(cliPath) {
+				slog.Warn("security.claude_cli: invalid path, skipping provider", "path", cliPath, "provider", p.Name)
+				continue
+			}
+			if _, err := exec.LookPath(cliPath); err != nil {
+				slog.Warn("claude-cli: binary not found, skipping provider", "path", cliPath, "provider", p.Name, "error", err)
+				continue
+			}
+			opts := []providers.ClaudeCLIOption{
+				providers.WithClaudeCLIName(p.Name),
+				providers.WithClaudeCLISecurityHooks("", true),
+			}
+			if gatewayAddr != "" {
+				mcpData := providers.BuildCLIMCPConfigData(nil, gatewayAddr, gatewayToken)
+				mcpData.AgentMCPLookup = buildMCPServerLookup(mcpStore)
+				opts = append(opts, providers.WithClaudeCLIMCPConfigData(mcpData))
+			}
+			registry.RegisterForTenant(p.TenantID, providers.NewClaudeCLIProvider(cliPath, opts...))
+			continue
+		}
+		if p.ProviderType == store.ProviderOllama {
+			host := p.APIBase
+			if host == "" {
+				host = "http://localhost:11434/v1"
+			}
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(
+				p.Name, "ollama", config.DockerLocalhost(host), "llama3.3",
+			).WithProviderType(store.ProviderOllama))
+			continue
+		}
+		if p.ProviderType == store.ProviderChatGPTOAuth {
+			tokenSource := oauth.NewDBTokenSource(provStore, secretStore, p.Name).WithTenantID(p.TenantID)
+			codex := providers.NewCodexProvider(p.Name, tokenSource, p.APIBase, "")
+			if settings := store.ParseChatGPTOAuthProviderSettings(p.Settings); settings != nil {
+				codex.WithRoutingDefaults(settings.CodexPool.Strategy, settings.CodexPool.ExtraProviderNames)
+			}
+			registry.RegisterForTenant(p.TenantID, codex)
 			continue
 		}
 		if p.APIKey == "" {
@@ -139,10 +186,44 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 				providers.WithAnthropicName(p.Name),
 				providers.WithAnthropicBaseURL(p.APIBase),
 				providers.WithAnthropicRegistry(modelReg)))
+		case store.ProviderDashScope:
+			prov := providers.NewDashScopeProvider(p.Name, p.APIKey, p.APIBase, "")
+			prov.WithProviderType(store.ProviderDashScope)
+			registry.RegisterForTenant(p.TenantID, prov)
+		case store.ProviderBailian:
+			base := p.APIBase
+			if base == "" {
+				base = "https://coding-intl.dashscope.aliyuncs.com/v1"
+			}
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(
+				p.Name, p.APIKey, base, "qwen3.5-plus",
+			).WithProviderType(store.ProviderBailian))
+		case store.ProviderNovita:
+			base := p.APIBase
+			if base == "" {
+				base = store.NovitaDefaultAPIBase
+			}
+			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIProvider(
+				p.Name, p.APIKey, base, store.NovitaDefaultModel,
+			).WithProviderType(store.ProviderNovita))
 		case store.ProviderDeepSeek:
 			registry.RegisterForTenant(p.TenantID, providers.NewDeepSeekProvider(p.Name, p.APIKey, p.APIBase, "").WithRegistry(modelReg))
+		case store.ProviderMiniMax:
+			prov := providers.NewOpenAIProvider(p.Name, p.APIKey, p.APIBase, "").
+				WithProviderType(store.ProviderMiniMax)
+			prov.WithChatPath("/text/chatcompletion_v2")
+			registry.RegisterForTenant(p.TenantID, prov)
 		default:
-			registry.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, p.APIBase, "gpt-4o"))
+			if p.ProviderType == store.ProviderOpenAICompat {
+				registry.RegisterForTenant(p.TenantID, providers.NewOpenAIResponsesProvider(p.Name, p.APIKey, p.APIBase, "gpt-4o"))
+				break
+			}
+			prov := providers.NewOpenAIProvider(p.Name, p.APIKey, p.APIBase, "").
+				WithProviderType(p.ProviderType)
+			if p.ProviderType == store.ProviderOpenRouter {
+				prov.WithSiteInfo("https://goclaw.sh", "GoClaw")
+			}
+			registry.RegisterForTenant(p.TenantID, prov)
 		}
 		slog.Info("registered provider from DB", "name", p.Name)
 	}

@@ -7,7 +7,6 @@
 <p align="center"><strong>Enterprise AI Agent Platform</strong></p>
 
 <p align="center">
-Multi-agent AI gateway built in Go. 20+ LLM providers. 7 channels. Multi-tenant PostgreSQL.<br/>
 Single binary. Production-tested. Agents that orchestrate for you.
 </p>
 
@@ -19,7 +18,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" /></a>
-  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL_18-316192?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket"><img src="https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=socket.io&logoColor=white" alt="WebSocket" /></a>
   <a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white" alt="OpenTelemetry" /></a>
@@ -30,7 +28,6 @@ Single binary. Production-tested. Agents that orchestrate for you.
 
 **GoClaw** là cổng AI đa agent, kết nối các LLM với công cụ, kênh giao tiếp và dữ liệu của bạn — triển khai dưới dạng một tệp nhị phân Go duy nhất, không phụ thuộc runtime. GoClaw điều phối nhóm agent và ủy quyền giữa các agent trên hơn 20 nhà cung cấp LLM với multi-tenant isolation hoàn chỉnh.
 
-Phiên bản Go của [OpenClaw](https://github.com/openclaw/openclaw) với bảo mật nâng cao, multi-tenant PostgreSQL, và observability cấp production.
 
 🌐 **Ngôn ngữ:**
 [🇺🇸 English](../README.md) ·
@@ -46,7 +43,6 @@ Phiên bản Go của [OpenClaw](https://github.com/openclaw/openclaw) với b�
 ## Điểm Khác Biệt
 
 - **Nhóm agent và điều phối** — Nhóm với bảng nhiệm vụ dùng chung, ủy quyền giữa các agent (đồng bộ/bất đồng bộ), và khám phá agent hỗn hợp
-- **Multi-tenant PostgreSQL** — Không gian làm việc riêng theo người dùng, tệp ngữ cảnh riêng, khóa API được mã hóa (AES-256-GCM), session cô lập
 - **Một tệp nhị phân duy nhất** — Tệp nhị phân Go tĩnh khoảng 25 MB, không cần runtime Node.js, khởi động dưới 1 giây, chạy được trên VPS $5 (khuyến nghị tối thiểu 2 GB RAM khi chạy Docker)
 - **Bảo mật cấp production** — Hệ thống phân quyền 5 lớp (gateway auth → global tool policy → per-agent → per-channel → owner-only) cùng rate limiting, phát hiện prompt injection, chống SSRF, shell deny patterns, và mã hóa AES-256-GCM
 - **Hơn 20 nhà cung cấp LLM** — Anthropic (HTTP+SSE gốc với prompt caching), OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, xAI, MiniMax, Cohere, Perplexity, DashScope, Bailian, Zai, Ollama, Ollama Cloud, Claude CLI, Codex, ACP, và mọi OpenAI-compatible endpoint
@@ -69,20 +65,17 @@ Phiên bản Go của [OpenClaw](https://github.com/openclaw/openclaw) với b�
 
 | Tính năng                            | OpenClaw                             | ZeroClaw                                     | PicoClaw                                    | **GoClaw**                     |
 | ------------------------------------ | ------------------------------------ | -------------------------------------------- | ------------------------------------------- | ------------------------------ |
-| Multi-tenant (PostgreSQL)            | —                                    | —                                            | —                                           | ✅                             |
 | Tích hợp MCP                        | — (dùng ACP)                         | —                                            | —                                           | ✅ (stdio/SSE/streamable-http) |
 | Nhóm agent                          | —                                    | —                                            | —                                           | ✅ Bảng nhiệm vụ + hộp thư    |
 | Tăng cường bảo mật                  | ✅ (SSRF, path traversal, injection) | ✅ (sandbox, rate limit, injection, pairing)  | Cơ bản (giới hạn workspace, từ chối exec)   | ✅ Phòng thủ 5 lớp            |
 | Observability (OTel)                 | ✅ (phần mở rộng tùy chọn)          | ✅ (Prometheus + OTLP)                       | —                                           | ✅ OTLP (tùy chọn build tag)  |
 | Prompt caching                      | —                                    | —                                            | —                                           | ✅ Anthropic + OpenAI-compat   |
 | Knowledge graph                     | —                                    | —                                            | —                                           | ✅ Trích xuất LLM + duyệt đồ thị |
-| Hệ thống skill                      | ✅ Embedding/semantic                | ✅ SKILL.md + TOML                           | ✅ Cơ bản                                   | ✅ BM25 + pgvector hybrid      |
 | Bộ lập lịch theo lane               | ✅                                   | Đồng thời giới hạn                          | —                                           | ✅ (main/subagent/team/cron)   |
 | Kênh nhắn tin                       | 37+                                  | 15+                                          | 10+                                         | 7+                             |
 | Ứng dụng đồng hành                  | macOS, iOS, Android                  | Python SDK                                   | —                                           | Web dashboard                  |
 | Live Canvas / Giọng nói             | ✅ (A2UI + TTS/STT)                  | —                                            | Voice transcription                         | TTS (4 nhà cung cấp)          |
 | Nhà cung cấp LLM                    | 10+                                  | 8 gốc + 29 tương thích                      | 13+                                         | **20+**                        |
-| Workspace theo người dùng           | ✅ (dựa trên tệp)                   | —                                            | —                                           | ✅ (PostgreSQL)                |
 | Encrypted secrets                   | — (chỉ biến môi trường)             | ✅ ChaCha20-Poly1305                         | — (JSON không mã hóa)                      | ✅ AES-256-GCM trong CSDL     |
 
 ## Kiến Trúc
@@ -93,7 +86,6 @@ Phiên bản Go của [OpenClaw](https://github.com/openclaw/openclaw) với b�
 
 ## Bắt Đầu Nhanh
 
-**Yêu cầu:** Go 1.26+, PostgreSQL 18 với pgvector, Docker (tùy chọn, khuyến nghị tối thiểu 2 GB RAM)
 
 ### Từ mã nguồn
 

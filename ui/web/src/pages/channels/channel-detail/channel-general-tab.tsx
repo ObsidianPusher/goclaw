@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,26 +28,52 @@ interface ChannelGeneralTabProps {
   onUpdate: (updates: Record<string, unknown>) => Promise<void>;
 }
 
+export interface ChannelGeneralState {
+  displayName: string;
+  agentId: string;
+  enabled: boolean;
+  policyValues: Record<string, unknown>;
+}
+
+export function deriveChannelGeneralState(instance: ChannelInstanceData): ChannelGeneralState {
+  const essentialKeys = ESSENTIAL_CONFIG_KEYS[instance.channel_type] ?? ESSENTIAL_CONFIG_KEYS._default ?? [];
+  const config = (instance.config ?? {}) as Record<string, unknown>;
+  return {
+    displayName: instance.display_name ?? "",
+    agentId: instance.agent_id,
+    enabled: instance.enabled,
+    policyValues: Object.fromEntries(
+      essentialKeys
+        .filter((key) => config[key] !== undefined)
+        .map((key) => [key, config[key]]),
+    ),
+  };
+}
+
 export function ChannelGeneralTab({ instance, agents, onUpdate }: ChannelGeneralTabProps) {
   const { t } = useTranslation("channels");
+  const initialState = deriveChannelGeneralState(instance);
 
-  const [displayName, setDisplayName] = useState(instance.display_name ?? "");
-  const [agentId, setAgentId] = useState(instance.agent_id);
-  const [enabled, setEnabled] = useState(instance.enabled);
+  const [displayName, setDisplayName] = useState(initialState.displayName);
+  const [agentId, setAgentId] = useState(initialState.agentId);
+  const [enabled, setEnabled] = useState(initialState.enabled);
 
   // Essential config fields (policies)
   const allConfigFields = configSchema[instance.channel_type] ?? [];
   const essentialKeys = ESSENTIAL_CONFIG_KEYS[instance.channel_type] ?? ESSENTIAL_CONFIG_KEYS._default ?? [];
   const essentialFields = allConfigFields.filter((f) => essentialKeys.includes(f.key));
   const existingConfig = (instance.config ?? {}) as Record<string, unknown>;
-  const initialPolicyValues = Object.fromEntries(
-    essentialKeys
-      .filter((k) => existingConfig[k] !== undefined)
-      .map((k) => [k, existingConfig[k]]),
-  );
-  const [policyValues, setPolicyValues] = useState<Record<string, unknown>>(initialPolicyValues);
+  const [policyValues, setPolicyValues] = useState<Record<string, unknown>>(initialState.policyValues);
 
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const next = deriveChannelGeneralState(instance);
+    setDisplayName(next.displayName);
+    setAgentId(next.agentId);
+    setEnabled(next.enabled);
+    setPolicyValues(next.policyValues);
+  }, [instance]);
 
   const handlePolicyChange = useCallback((key: string, value: unknown) => {
     setPolicyValues((prev) => ({ ...prev, [key]: value }));

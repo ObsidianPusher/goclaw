@@ -2,11 +2,11 @@
 //
 // The package is split into default-build files (context builders, mock hooks)
 // and integration-tagged files (DB connection helper) so default `go test ./...`
-// never requires Postgres. Import paths stay consistent regardless of build tag.
+// never requires SQLite. Import paths stay consistent regardless of build tag.
 //
 // Helpers:
-//   - TestDB (integration tag): shared Postgres connection + migrations, once per binary.
+//   - TestDB (integration tag): shared SQLite connection + migrations, once per binary.
 //   - TenantCtx / UserCtx / AgentCtx / FullCtx: context builders mirroring store.With* setters.
 //   - Mock stores (generated via go:generate, see generate.go): gomock doubles
-//     for unit tests that need a store interface without hitting Postgres.
+//     for unit tests that need a store interface without hitting SQLite.
 package testutil

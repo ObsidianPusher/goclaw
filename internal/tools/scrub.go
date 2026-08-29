@@ -24,8 +24,8 @@ var credentialPatterns = []*regexp.Regexp{
 	// Generic key=value patterns (case-insensitive)
 	regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password|bearer|authorization)\s*[:=]\s*["']?\S{8,}["']?`),
 
-	// Connection strings (PostgreSQL, MySQL, MongoDB, Redis, AMQP)
-	regexp.MustCompile(`(?i)(postgres|postgresql|mysql|mongodb|redis|amqp)://[^\s"']+`),
+	// Connection strings for supported external services.
+	regexp.MustCompile(`(?i)(mysql|mongodb|redis|amqp)://[^\s"']+`),
 	// Generic KEY=/SECRET=/CREDENTIAL= env-var patterns (skip already-redacted [REDACTED] values)
 	regexp.MustCompile(`(?i)[A-Z_]*(KEY|SECRET|CREDENTIAL|PRIVATE)[A-Z_]*\s*=\s*[^\[\s]{8,}`),
 	// DSN/DATABASE_URL env vars (skip already-redacted values)

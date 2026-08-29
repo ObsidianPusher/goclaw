@@ -57,5 +57,25 @@ func collapseDeepSeekToolCallsWithoutReasoning(msgs []Message) []Message {
 		}
 		result = append(result, msg)
 	}
+	return mergeAdjacentDeepSeekUserMessages(result)
+}
+
+// mergeAdjacentDeepSeekUserMessages keeps fallback context valid for APIs that
+// require alternating conversation roles. It only runs after an unsupported
+// tool cycle has been reduced to ordinary user context.
+func mergeAdjacentDeepSeekUserMessages(msgs []Message) []Message {
+	result := make([]Message, 0, len(msgs))
+	for _, msg := range msgs {
+		if msg.Role == "user" && len(result) > 0 && result[len(result)-1].Role == "user" {
+			previous := &result[len(result)-1]
+			if previous.Content == "" {
+				previous.Content = msg.Content
+			} else if msg.Content != "" {
+				previous.Content += "\n\n" + msg.Content
+			}
+			continue
+		}
+		result = append(result, msg)
+	}
 	return result
 }

@@ -75,7 +75,7 @@ func isMemoryPath(path, workspace string) bool {
 type KGExtractFunc func(ctx context.Context, agentID, userID, content string)
 
 // MemoryInterceptor routes memory file reads/writes to the MemoryStore.
-// Keeps MEMORY.md and memory/* in Postgres.
+// Keeps MEMORY.md and memory/* in SQLite.
 type MemoryInterceptor struct {
 	memStore    store.MemoryStore
 	workspace   string

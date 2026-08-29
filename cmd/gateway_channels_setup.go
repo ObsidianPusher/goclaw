@@ -29,7 +29,7 @@ import (
 
 // registerConfigChannels registers config-based channels as fallback when no DB instances are loaded.
 // audioMgr is optional (nil = STT disabled for channels).
-func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, msgBus *bus.MessageBus, pgStores *store.Stores, instanceLoader *channels.InstanceLoader, audioMgr *audio.Manager) {
+func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, msgBus *bus.MessageBus, stores *store.Stores, instanceLoader *channels.InstanceLoader, audioMgr *audio.Manager) {
 	if instanceLoader != nil {
 		return
 	}
@@ -48,7 +48,7 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 	if cfg.Channels.Telegram.Enabled {
 		if cfg.Channels.Telegram.Token == "" {
 			recordMissingConfig(channels.TypeTelegram, "Set channels.telegram.token in config.")
-		} else if tg, err := telegram.New(cfg.Channels.Telegram, msgBus, pgStores.Pairing, audioMgr); err != nil {
+		} else if tg, err := telegram.New(cfg.Channels.Telegram, msgBus, stores.Pairing, audioMgr); err != nil {
 			channelMgr.RecordFailure(channels.TypeTelegram, "", err)
 			slog.Error("failed to initialize telegram channel", "error", err)
 		} else {
@@ -70,7 +70,7 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 	}
 
 	if cfg.Channels.WhatsApp.Enabled {
-		wa, err := whatsapp.New(cfg.Channels.WhatsApp, msgBus, pgStores.Pairing, pgStores.DB, pgStores.PendingMessages, "sqlite3", audioMgr, pgStores.BuiltinTools)
+		wa, err := whatsapp.New(cfg.Channels.WhatsApp, msgBus, stores.Pairing, stores.DB, stores.PendingMessages, "sqlite3", audioMgr, stores.BuiltinTools)
 		if err != nil {
 			channelMgr.RecordFailure(channels.TypeWhatsApp, "", err)
 			slog.Error("failed to initialize whatsapp channel", "error", err)
@@ -83,7 +83,7 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 	if cfg.Channels.Zalo.Enabled {
 		if cfg.Channels.Zalo.Token == "" {
 			recordMissingConfig(channels.TypeZaloOA, "Set channels.zalo.token in config.")
-		} else if z, err := zalo.New(cfg.Channels.Zalo, msgBus, pgStores.Pairing); err != nil {
+		} else if z, err := zalo.New(cfg.Channels.Zalo, msgBus, stores.Pairing); err != nil {
 			channelMgr.RecordFailure(channels.TypeZaloOA, "", err)
 			slog.Error("failed to initialize zalo channel", "error", err)
 		} else {
@@ -93,7 +93,7 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 	}
 
 	if cfg.Channels.ZaloPersonal.Enabled {
-		zp, err := zalopersonal.New(cfg.Channels.ZaloPersonal, msgBus, pgStores.Pairing, nil)
+		zp, err := zalopersonal.New(cfg.Channels.ZaloPersonal, msgBus, stores.Pairing, nil)
 		if err != nil {
 			channelMgr.RecordFailure(channels.TypeZaloPersonal, "", err)
 			slog.Error("failed to initialize zca channel", "error", err)
@@ -126,10 +126,10 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 			recordMissingConfig(channels.TypeFeishu, "Set channels.feishu.app_id in config.")
 		} else {
 			feishuOpts := []feishu.Option{
-				feishu.WithAgentStore(pgStores.Agents),
-				feishu.WithConfigPermStore(pgStores.ConfigPermissions),
+				feishu.WithAgentStore(stores.Agents),
+				feishu.WithConfigPermStore(stores.ConfigPermissions),
 			}
-			if f, err := feishu.New(cfg.Channels.Feishu, msgBus, pgStores.Pairing, nil, audioMgr, feishuOpts...); err != nil {
+			if f, err := feishu.New(cfg.Channels.Feishu, msgBus, stores.Pairing, nil, audioMgr, feishuOpts...); err != nil {
 				channelMgr.RecordFailure(channels.TypeFeishu, "", err)
 				slog.Error("failed to initialize feishu channel", "error", err)
 			} else {
@@ -141,26 +141,26 @@ func registerConfigChannels(cfg *config.Config, channelMgr *channels.Manager, ms
 }
 
 // wireChannelRPCMethods registers WS RPC methods for channels, instances, agent links, and teams.
-func wireChannelRPCMethods(server *gateway.Server, pgStores *store.Stores, channelMgr *channels.Manager, agentRouter *agent.Router, msgBus *bus.MessageBus, dataDir string) {
+func wireChannelRPCMethods(server *gateway.Server, stores *store.Stores, channelMgr *channels.Manager, agentRouter *agent.Router, msgBus *bus.MessageBus, dataDir string) {
 	// Register channels RPC methods (after channelMgr is initialized with all channels)
 	methods.NewChannelsMethods(channelMgr).Register(server.Router())
 
 	// Register channel instances WS RPC methods
-	if pgStores.ChannelInstances != nil {
-		methods.NewChannelInstancesMethods(pgStores.ChannelInstances, pgStores.Agents, msgBus, msgBus).Register(server.Router())
-		zalomethods.NewQRMethods(pgStores.ChannelInstances, msgBus).Register(server.Router())
-		zalomethods.NewContactsMethods(pgStores.ChannelInstances).Register(server.Router())
-		whatsapp.NewQRMethods(pgStores.ChannelInstances, channelMgr).Register(server.Router())
+	if stores.ChannelInstances != nil {
+		methods.NewChannelInstancesMethods(stores.ChannelInstances, stores.Agents, msgBus, msgBus).Register(server.Router())
+		zalomethods.NewQRMethods(stores.ChannelInstances, msgBus).Register(server.Router())
+		zalomethods.NewContactsMethods(stores.ChannelInstances).Register(server.Router())
+		whatsapp.NewQRMethods(stores.ChannelInstances, channelMgr).Register(server.Router())
 	}
 
 	// Register agent links WS RPC methods
-	if pgStores.AgentLinks != nil && pgStores.Agents != nil {
-		methods.NewAgentLinksMethods(pgStores.AgentLinks, pgStores.Agents, agentRouter, msgBus, msgBus).Register(server.Router())
+	if stores.AgentLinks != nil && stores.Agents != nil {
+		methods.NewAgentLinksMethods(stores.AgentLinks, stores.Agents, agentRouter, msgBus, msgBus).Register(server.Router())
 	}
 
 	// Register agent teams WS RPC methods
-	if pgStores.Teams != nil {
-		methods.NewTeamsMethods(pgStores.Teams, pgStores.Agents, pgStores.AgentLinks, agentRouter, msgBus, msgBus, dataDir).Register(server.Router())
+	if stores.Teams != nil {
+		methods.NewTeamsMethods(stores.Teams, stores.Agents, stores.AgentLinks, agentRouter, msgBus, msgBus, dataDir).Register(server.Router())
 	}
 }
 
@@ -169,7 +169,7 @@ func wireChannelRPCMethods(server *gateway.Server, pgStores *store.Stores, chann
 func wireChannelEventSubscribers(
 	msgBus *bus.MessageBus,
 	server *gateway.Server,
-	pgStores *store.Stores,
+	stores *store.Stores,
 	channelMgr *channels.Manager,
 	instanceLoader *channels.InstanceLoader,
 	pairingMethods *methods.PairingMethods,
@@ -224,8 +224,8 @@ func wireChannelEventSubscribers(
 	})
 
 	// Cascade: when an agent becomes inactive, disable its linked channel instances.
-	if pgStores.ChannelInstances != nil {
-		ciStore := pgStores.ChannelInstances
+	if stores.ChannelInstances != nil {
+		ciStore := stores.ChannelInstances
 		msgBus.Subscribe(bus.TopicAgentStatusChanged, func(event bus.Event) {
 			if event.Name != bus.EventAgentStatusChanged {
 				return
